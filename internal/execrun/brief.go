@@ -286,9 +286,12 @@ func (d Deps) briefAfterApproval(r *Run) (back []string, hold string) {
 			continue
 		}
 		picked, typed, err := d.Reviews.StepAnswer(r.ReviewStore, c.ID, "judge")
+		change := slices.Contains(picked, briefChange) || strings.TrimSpace(typed) != ""
 		switch {
 		case err != nil:
-		case slices.Contains(picked, briefChange) || strings.TrimSpace(typed) != "":
+		case change && d.Reviews.Handled(r.ReviewStore, c.ID):
+			// The agent acted on it during the review: no open request (#356).
+		case change:
 			where := c.File
 			if c.Line > 0 {
 				where += ":" + strconv.Itoa(c.Line)

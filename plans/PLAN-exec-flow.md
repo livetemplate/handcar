@@ -1,6 +1,6 @@
 # handcar exec: fewer stops, and only the questions that matter
 
-State: `Done: nothing. Next: this plan's review.`
+State: `Done: this plan's review, and Phase 1 on feat/exec-flow (#356, #372, #340 fixed; #348 tested, not reproduced). Next: Phase 2.`
 
 A run stops for the reviewer too often and asks too much, so the reviewer clicks through and misses the questions that matter. This plan gives every question a level, shows only the high ones, lets the run go on by itself until the pull request is ready to merge, and fixes the bugs that strand a run. It covers #354, #356, #358, #360, #361, #362, #364, #365, #372, #340 and #348.
 
@@ -233,12 +233,17 @@ Each phase is one pull request, and a run is better after each.
 - Audit: reproduce each of #356, #372, #340 and #348 in a browser test that fails.
 - Implementation: the four fixes.
 - Acceptance:
-  - [ ] `/simplify`
-  - [ ] `TestBrief_DoneCardDoesNotSendBack` passes (`go test ./internal/execrun/`)
-  - [ ] `TestE2E_QuizHoldsApprove`: the button shows "5 quiz questions left" and the review stays open
-  - [ ] `TestE2E_StillOpenListsItems`: the dialog lists a question on an HTML file, and a tap shows its card
-  - [ ] `TestE2E_ReplyOnDoneThread`: the reply is in `handcar watch`'s next snapshot
-- Learn: surprises only.
+  - [x] `/simplify` ✅ (four review agents; the dialog's count and its list now read the same lists)
+  - [x] `TestBrief_DoneCardDoesNotSendBack` passes (`go test ./internal/execrun/`) ✅
+  - [x] `TestE2E_QuizHoldsApprove` ✅: a phone's bar reads "Quiz: 4 left", the ⋯ menu "4 quiz questions left", and the review stays open
+  - [x] `TestE2E_StillOpenListsItems` ✅: the dialog lists a question on an HTML file, and a tap shows its card
+  - [x] `TestE2E_ReplyOnDoneThread` ✅: the reply is in `handcar watch`'s next snapshot
+  - [x] The full browser suite on the final code ✅ (`go test -tags browser ./...`, 1,733 s)
+- Learn:
+  - #355 had already fixed most of #356: an answer that sent the work back is asked again under a new id. What was left is a "Change it" the agent handles during the review.
+  - #348 did not reproduce in handcar. A reply on a done comment, a done and resolved comment, and a done question set each reach a blocked `handcar watch`. The stores of six runs show the agent answering such replies within 20 seconds. The reply is lost when the agent's turn has ended and nothing watches. See Known gaps.
+  - On an HTML file, a question shows under the preview block that holds its line. Only a line in no block (the head, a script) had no place; it now shows at the file head, and a quiz question does too.
+  - The page and `exec next` count open quiz questions with different code. They agree on withdrawn questions now, and can still differ when two quizzes cover one file.
 
 ### Phase 2: levels and the digest (5, 6, 8 to 14)
 
@@ -314,6 +319,7 @@ Each phase is one pull request, and a run is better after each.
 - Whether a change is one a user sees is the agent's judgement. A wrong `medium` is caught only by the digest before the merge and by "You should have asked".
 - No limit on how much work may rest on decisions the reviewer has not seen. The scope question (21) is the only brake.
 - Not in this plan: #346 (what the agent is doing, on the page), #349 (web push), #342, #339.
+- A reply that arrives after the agent's turn ended waits until someone nudges the agent (#348). handcar emits it; nothing wakes the agent. A Claude Code Stop hook could hold the turn open while a review has work for the agent. No phase owns it yet.
 
 ## Contract
 

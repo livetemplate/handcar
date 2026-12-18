@@ -33,6 +33,7 @@ type fakeReviews struct {
 	events  []ReviewEvents
 	watches int
 	acks    []string // what exec told the reviewer on a question's card
+	handled map[string]bool // the question sets the agent marked done
 }
 
 func (f *fakeReviews) Open(_ context.Context, o OpenRequest) (Review, error) {
@@ -50,6 +51,8 @@ func (f *fakeReviews) Ask(_ string, set review.QuestionSet) error {
 }
 
 func (f *fakeReviews) Settle(string) error { return nil }
+
+func (f *fakeReviews) Handled(_, id string) bool { return f.handled[id] }
 
 func (f *fakeReviews) Answer(string, string) ([]string, string, error) {
 	return f.picked, f.typed, nil

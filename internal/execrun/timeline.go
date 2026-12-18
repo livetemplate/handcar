@@ -100,6 +100,9 @@ type RunHeader struct {
 	// the reviewer approves the review. Empty at a pause, where the answer
 	// to the question moves the run on.
 	Approve string `json:"approve,omitempty"`
+	// QuizGate: the next step waits for the review's quiz, so the page holds
+	// its button until every question is answered (#372).
+	QuizGate bool `json:"quiz_gate,omitempty"`
 }
 
 // nextStepAt is the next step's button at stage s, for a document that
@@ -128,6 +131,7 @@ func HeaderFor(r *Run) RunHeader {
 		}
 	case StagePushReview:
 		h.Title, h.Approve = "Last review", "Push"
+		h.QuizGate = r.M3 && !quickSend(r)
 	case StageGoalChange:
 		h.Title, h.Approve = "A change to the goal", "Use the new goal"
 	case StageMerge:

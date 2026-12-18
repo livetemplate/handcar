@@ -192,7 +192,7 @@ func (s HandcarState) questionCards() []QuestionCard {
 func (s HandcarState) lineQuestionCards() []QuestionCard {
 	var out []QuestionCard
 	for _, c := range s.questionCards() {
-		if c.LineGrounded() {
+		if s.questionOnRow(c) {
 			out = append(out, c)
 		}
 	}
@@ -377,16 +377,35 @@ func (s HandcarState) QuestionsByEndLine() map[int][]QuestionCard {
 
 // FileQuestionCards is the open file's other question cards, for the file
 // head: file sets, and sets whose lines are not in the diff (shown with a
-// warning, never dropped). The complement of QuestionsByEndLine, except that a
+// warning, never dropped), or are in no block of the HTML preview. The
+// complement of lineQuestionCards, except that a
 // resolved one follows "Show resolved", as a file-level comment does.
 func (s HandcarState) FileQuestionCards() []QuestionCard {
 	var out []QuestionCard
 	for _, c := range s.questionCards() {
-		if !c.LineGrounded() && (!c.Resolved || s.ShowResolved()) {
+		if !s.questionOnRow(c) && (!c.Resolved || s.ShowResolved()) {
 			out = append(out, c)
 		}
 	}
 	return out
+}
+
+// questionOnRow reports whether the open view has a row or a block to show c
+// under. The HTML preview shows a card under the block that holds its line; a
+// line in no block (the head, a script) has nowhere there, so the card goes to
+// the file head, where it can be seen and answered (#340).
+func (s HandcarState) questionOnRow(c QuestionCard) bool {
+	return c.LineGrounded() && s.lineHasRow(c.ToLine)
+}
+
+// lineHasRow reports whether the open view has a row or a block for a line of
+// the diff. Only the HTML preview can lack one.
+func (s HandcarState) lineHasRow(line int) bool {
+	if !s.ShowRenderedHTML() {
+		return true
+	}
+	_, ok := s.previewBlockAt(line)
+	return ok
 }
 
 // BlockQuestions is the open file's line-grounded question cards grouped by

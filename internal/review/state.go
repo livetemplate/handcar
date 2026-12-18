@@ -436,6 +436,9 @@ type HandcarState struct {
 	// the way to approve: tapping it ends the review approved. Empty, the
 	// button reads Approve while an agent waits (ApproveLabel).
 	NextStep string `json:"next_step,omitempty" lvt:"persist"`
+	// QuizGate: the next step waits for the quiz (exec's last review), so its
+	// button is held while a quiz question is unanswered. Set at launch.
+	QuizGate bool `json:"quiz_gate,omitempty" lvt:"persist"`
 	// ConfirmNextStep shows the dialog that asks before the next step while
 	// something on the page still waits on the reviewer (NextStepWaits).
 	ConfirmNextStep bool `json:"confirm_next_step,omitempty"`

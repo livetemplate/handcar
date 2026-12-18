@@ -190,6 +190,25 @@ func TestBrief_ChangeItAsksAgain(t *testing.T) {
 	}
 }
 
+// A Change it the agent already handled on the review, and marked done, is no
+// open request: the approval goes on (#356).
+func TestBrief_DoneCardDoesNotSendBack(t *testing.T) {
+	s, r := toBuild(t, buildGoal)
+	work(t, r, "done.txt", "ok\n")
+	work(t, r, "login.go", "package login\n\nfunc f() { //nolint\n}\n")
+	_, r, _ = s.call(true)
+	s.reviews.steps = map[string][]string{"judge": {briefChange}}
+	s.reviews.handled = map[string]bool{r.Brief[0].ID: true}
+	s.approve()
+	out, r, _ := s.call(true)
+	if r.Stage != StageCheck && r.Stage != StageCommit {
+		t.Fatalf("a handled Change it sent the work back: stage %q\n%s", r.Stage, out)
+	}
+	if len(r.BriefBack) != 0 {
+		t.Errorf("the handled answer was counted as sent back: %v", r.BriefBack)
+	}
+}
+
 // fmt.Errorf ends in "t.Errorf", and is no assertion.
 func TestBrief_AssertionPattern(t *testing.T) {
 	for line, want := range map[string]bool{

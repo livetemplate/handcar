@@ -110,7 +110,7 @@ func (c *HandcarController) applyProcessed(state *HandcarState) {
 // == false for every comment — which is why --all-open kept re-marking work already done.
 func applyProcessedMarks(comments []Comment, csvPath string) {
 	applyImportSources(comments, csvPath) // the other id-keyed sidecar every read path needs
-	done := doneMarks(csvPath)
+	done := DoneMarks(csvPath)
 	ac := loadMarkCounts(AnsweredPath(csvPath)) // #205: a plain set, never netted
 	// No early return on an empty done set: a re-enqueue that cancels every
 	// mark must still clear the Processed flag it set before.
@@ -121,10 +121,10 @@ func applyProcessedMarks(comments []Comment, csvPath string) {
 	}
 }
 
-// doneMarks is every id the agent marked done (`handcar done`) that is still
+// DoneMarks is every id the agent marked done (`handcar done`) that is still
 // done: its processed marks outnumber its re-enqueue tombstones (#119). The
 // one rule for comments and question sets alike.
-func doneMarks(csvPath string) map[string]bool {
+func DoneMarks(csvPath string) map[string]bool {
 	pc := loadMarkCounts(ProcessedPath(csvPath))
 	if len(pc) == 0 {
 		return nil

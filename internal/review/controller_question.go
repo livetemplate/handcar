@@ -69,7 +69,7 @@ func loadQuestionAnswerState(csvPath string, state *HandcarState) {
 		return
 	}
 	state.QuestionAnswers = loadQuestionAnswers(QuestionAnswersPath(csvPath))
-	state.QuestionsDone = doneMarks(csvPath)
+	state.QuestionsDone = DoneMarks(csvPath)
 	state.QuestionStatus = loadQuestionStatus(QuestionStatusPath(csvPath))
 	// A question the learner asked shows the edit it is about, and is done once
 	// it is answered: no agent will mark it, and the answer is all it was for.

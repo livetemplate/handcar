@@ -33,6 +33,9 @@ type Reviews interface {
 	// option labels they chose, and what they typed instead of choosing. Both
 	// are empty when they have not answered it.
 	Answer(store, id string) (picked []string, typed string, err error)
+	// Handled reports whether the agent marked question set id done since the
+	// reviewer last answered it: a new answer takes the mark off.
+	Handled(store, id string) bool
 	// StepAnswer is the answer to one step of question set id.
 	StepAnswer(store, id, step string) (picked []string, typed string, err error)
 	// Acknowledge tells the reviewer, on question set id's card, what their
@@ -241,6 +244,10 @@ func closeEarlier(store, keep string) error {
 
 func (b BinReviews) Answer(store, id string) (picked []string, typed string, err error) {
 	return b.StepAnswer(store, id, "")
+}
+
+func (BinReviews) Handled(store, id string) bool {
+	return review.DoneMarks(filepath.Join(store, review.CommentsFileName))[id]
 }
 
 // StepAnswer reads one step's answer; step "" reads every step's.

@@ -4686,10 +4686,21 @@ header.bar a.tb-run-step { max-width: none; color: var(--accent); }
 .next-step-slot, .next-step { display: contents; }
 .next-step-hold, .next-step-why { flex: 1 1 0; min-width: 0; max-width: max-content; overflow: hidden; text-overflow: ellipsis; text-align: right; color: var(--text-muted); font-size: .8rem; white-space: nowrap; }
 @media (max-width: 899px) { header.bar :is(.next-step-hold, .next-step-why) { display: none; } }
+/* The quiz holds the next step: the count is a button that opens the quiz,
+   and it stays on a phone's bar, where the step's own button would be. */
+header.bar .next-step-quiz { flex: 0 0 auto; width: auto; margin: 0; padding: .15rem .5rem; font-size: .8rem; white-space: nowrap; }
+header.bar .next-step-quiz .next-step-short { display: none; }
+@media (min-width: 900px) { header.bar .next-step-quiz { order: 1; margin-left: var(--ctl-in); } }
+@media (max-width: 899px) { header.bar .next-step-quiz .next-step-label { display: none; } header.bar .next-step-quiz .next-step-short { display: inline; } }
 @media (min-width: 900px) {
   header.bar :is(.next-step-hold, .next-step-why, .next-step-go) { order: 1; }
   header.bar :is(.next-step-hold, .next-step-why, .next-step-go) { margin-left: var(--ctl-in); }
 }
+.next-step-confirm .still-open { list-style: none; margin: 0 0 var(--pico-spacing); padding: 0; display: grid; gap: .4rem; }
+.next-step-confirm .still-open li { list-style: none; margin: 0; }
+.next-step-confirm .still-open form { margin: 0; }
+.next-step-confirm .still-open-item { display: grid; width: 100%; margin: 0; padding: .4rem .6rem; text-align: left; }
+.next-step-confirm .still-open-item small { color: var(--text-muted); overflow-wrap: anywhere; }
 .next-step-confirm footer { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: .5rem; }
 .next-step-confirm footer form { margin: 0; }
 .next-step-confirm footer button { width: auto; margin: 0; }
@@ -4710,7 +4721,7 @@ header.bar .next-step-go:not(#_):is(:hover, :focus-visible):not([disabled]) { ba
 @media (min-width: 900px) { .next-step-go svg { display: none; } }
 @media (max-width: 899px) {
   header.bar .next-step-label { display: none; }
-  header.bar:has(.next-step-go) { flex-wrap: nowrap; gap: .2rem; }
+  header.bar:has(:is(.next-step-go, .next-step-quiz)) { flex-wrap: nowrap; gap: .2rem; }
   header.bar:has(.live-toggle):has(.next-step-go) .library-form { display: none; }
 }
 .more-menu .menu-next { display: flex; flex-wrap: wrap; align-items: center; gap: .15rem .4rem; }

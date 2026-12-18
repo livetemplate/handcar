@@ -71,6 +71,9 @@ func (d Deps) quizProblem(ctx context.Context, r *Run, store string) string {
 	open, wrong := 0, 0
 	for _, q := range quizzes {
 		for _, qu := range q.Questions {
+			if q.Withdrawn != "" || qu.Withdrawn != "" {
+				continue // the page does not show it, so it can't be answered
+			}
 			a, ok := answers[review.AnswerKey(q.ID, qu.ID)]
 			switch {
 			case !ok:

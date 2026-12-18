@@ -92,6 +92,15 @@ func (c *HandcarController) ApproveAndEnd(state HandcarState, ctx *livetemplate.
 // (internal/runpage).
 const runTimeline = "/_run/"
 
+// OpenStillOpen closes the dialog and opens one of the items it lists.
+func (c *HandcarController) OpenStillOpen(state HandcarState, ctx *livetemplate.Context) (HandcarState, error) {
+	state.ConfirmNextStep = false
+	if ctx.GetString("kind") == "suggestion" {
+		return c.JumpToSuggestion(state, ctx)
+	}
+	return c.JumpToQuestion(state, ctx)
+}
+
 // CancelNextStep closes the dialog ApproveAndEnd opened, so the reviewer can
 // answer what still waits.
 func (c *HandcarController) CancelNextStep(state HandcarState, ctx *livetemplate.Context) (HandcarState, error) {

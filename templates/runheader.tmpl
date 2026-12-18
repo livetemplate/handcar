@@ -5,13 +5,14 @@
      arrow; the ⋯ menu there names the step. End session is in the Queue menu. In a run, the step posts a plain
      form, so the page can move to the run's timeline; while something waits,
      it goes over the socket and opens the dialog, whose "anyway" posts. */}}
-{{define "nextStep"}}{{if and .ApproveLabel (not .SessionEnded)}}{{with .NextStepHold}}<span class="next-step-hold" role="status" title="{{.}}">{{.}}</span>{{else}}<form method="POST" class="next-step"{{if and $.RunStep (not $.NextStepWaits)}} lvt-form:no-intercept{{end}}>{{with $.NextStepBlock}}<small class="next-step-why" role="status" title="{{.}}">{{.}}</small> {{end}}<button type="submit" name="approveAndEnd" class="contrast next-step-go" aria-label="{{$.ApproveLabel}}"{{if $.NextStepBlock}} disabled{{end}}><span class="next-step-label">{{$.ApproveLabel}}</span>{{template "iconArrowRight"}}</button></form>{{end}}{{end}}{{end}}
+{{define "nextStep"}}{{if and .ApproveLabel (not .SessionEnded)}}{{with .NextStepHold}}{{if and $.QuizLeft (not $.ShowUnderstand)}}<form method="POST" class="next-step"><input type="hidden" name="tab" value="quiz"><button type="submit" name="toggleUnderstand" class="secondary next-step-quiz" aria-label="{{.}}" title="The next step waits for the quiz. Open it."><span class="next-step-label">{{.}}</span><span class="next-step-short" aria-hidden="true">Quiz: {{$.QuizLeft}} left</span></button></form>{{else}}<span class="next-step-hold" role="status" title="{{.}}">{{.}}</span>{{end}}{{else}}<form method="POST" class="next-step"{{if and $.RunStep (not $.NextStepWaits)}} lvt-form:no-intercept{{end}}>{{with $.NextStepBlock}}<small class="next-step-why" role="status" title="{{.}}">{{.}}</small> {{end}}<button type="submit" name="approveAndEnd" class="contrast next-step-go" aria-label="{{$.ApproveLabel}}"{{if $.NextStepBlock}} disabled{{end}}><span class="next-step-label">{{$.ApproveLabel}}</span>{{template "iconArrowRight"}}</button></form>{{end}}{{end}}{{end}}
 
 {{/* Asked when the next step's button is tapped while something still waits
      on the reviewer. Rendered open by the server, at the page's top level
      (outside every form), so the button and its shortcut both reach it. */}}
 {{define "nextStepDialog"}}{{if and .ConfirmNextStep .ApproveLabel (not .SessionEnded)}}<dialog id="confirm-next-step" class="next-step-confirm" open><article>
   <header><strong>Still open: {{.NextStepWaitText}}</strong></header>
+  <ul class="still-open">{{range .StillOpenItems}}<li><form method="POST"><input type="hidden" name="kind" value="{{.Kind}}"><input type="hidden" name="id" value="{{.ID}}"><button type="submit" name="openStillOpen" class="outline secondary still-open-item"><span class="still-open-label">{{.Label}}</span><small>{{.Where}}</small></button></form></li>{{end}}</ul>
   <footer>
     <form method="POST"><button type="submit" name="cancelNextStep" class="secondary">Go back</button></form>
     <form method="POST"{{if .RunStep}} lvt-form:no-intercept{{end}}><input type="hidden" name="anyway" value="1"><button type="submit" name="approveAndEnd" class="contrast">{{.ApproveLabel}} anyway</button></form>

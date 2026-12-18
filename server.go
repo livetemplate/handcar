@@ -257,7 +257,7 @@ func run(repo, base, host string, explicitHost, explicitBase bool, port int, pub
 			return fmt.Errorf("--run-header: %w", err)
 		}
 		initial.RunStep, initial.RunTitle = h.Step, h.Title
-		initial.NextStep = h.Approve
+		initial.NextStep, initial.QuizGate = h.Approve, h.QuizGate
 	}
 
 	mux := http.NewServeMux()
