@@ -166,4 +166,17 @@ h2{font-size:17px;margin:0;padding:12px 12px 4px}.sub{padding:0 12px 8px;color:#
 <div class="row"><span class="ok" style="color:#93a1a1">○</span><span class="t">Everything<small>each decision, as before this change</small></span></div></div>
 <div class="note">You reversed 2 decisions in this run, so the agent now asks design choices too, until the run ends. <a style="color:#268bd2">Undo</a></div>
 </section>
+<section class="screen" id="slow"><div class="bar"><span class="ib">☰</span><span class="ib"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg></span><span class="grow"></span><span class="ib dark">▤</span><span class="ib dark">▣</span><span class="ib dark">→</span><span class="ib">⋮</span></div>
+<div class="turn"><b>This run is slowing down</b><small>4 stops so far · it waited 3 h 10 min on you, and worked 40 min</small></div>
+<div class="card"><header>What should stop a run for you?</header><div class="b">
+<p>3 of the 4 stops were API questions, and you took the recommended answer each time. Tick what you want to be asked. The rest goes to the Decided for you list.</p>
+<div class="opt sel"><i>☑</i><span>A change a user sees<small>Asked once in this run.</small></span></div>
+<div class="opt sel"><i>☑</i><span>Stored data and its format<small>Not asked yet.</small></span></div>
+<div class="opt"><i>☐</i><span>Public API<small>Asked 3 times. You took the recommended answer 3 times.</small></span></div>
+<div class="opt sel"><i>☑</i><span>Architecture<small>Not asked yet.</small></span></div>
+<div class="opt sel"><i>☑</i><span>Scope: work the plan did not name<small>Not asked yet.</small></span></div>
+<div class="opt"><i>☐</i><span>Something else…</span></div></div>
+<div class="btns"><span class="btn">Save for this repository</span><span class="btn sec">Not now</span></div></div>
+<div class="note">Always asked, whatever you tick: a skipped test, a removed assertion, a CI or hook change, a merge and a release.</div>
+</section>
 <script>var h=location.hash.slice(1);var all=document.querySelectorAll('.screen');if(h){var el=document.getElementById(h);el.classList.add('on');el.style.minHeight='0';el.style.paddingBottom='14px';document.title='H'+el.scrollHeight}else{all.forEach(function(s){s.classList.add('on');s.style.minHeight='0';s.style.borderBottom='24px solid #073642'})}</script>

@@ -86,6 +86,9 @@ These four change what a run does without asking. Each is asked as a question on
 34. Two reversed decisions in a run, or one "You should have asked", means slow: the run asks medium questions too until it ends, and says so.
 35. Words in the task such as "keep it small" or "step by step" make the agent propose a setting in the settings card of the goal and plan page.
 36. handcar asks more on its own and asks less only when the reviewer says yes. A choice the reviewer made is kept per repository; a slow-down handcar made lasts for the run.
+37. handcar senses a run slowing down: a fourth stop, or the run has waited on the reviewer for longer than the agent has worked, and for more than an hour.
+38. It then asks once per run what should count as high: the kinds of question, each with how often it stopped this run and how the reviewer answered. An unticked kind becomes medium.
+39. The answer is kept per repository as the reviewer's high list, shown in the settings card. handcar's own findings stay high whatever is ticked.
 
 ### Answering
 
@@ -135,6 +138,12 @@ A review page leads with the cards that need a decision. Everything else is one 
 handcar offers to ask less when the answers show it, and anyone can set it by hand.
 
 ![The offer to ask less, the Ask me setting, and the note after two reversals](mockups/exec-flow/pace.png)
+
+### When a run slows down
+
+handcar asks what should count as high, with the run's own numbers beside each kind.
+
+![The question asked when a run slows down: which kinds of question should stop a run](mockups/exec-flow/slow.png)
 
 ### Answering one at a time
 
@@ -255,7 +264,7 @@ Each phase is one pull request, and a run is better after each.
   - [ ] `TestE2E_ExecExpectedChoices`: an answer given with the plan is not asked again at the review
 - Learn: surprises only.
 
-### Phase 4: the run goes on by itself (1 to 4, 7, 17 to 20, 22, 32 to 36)
+### Phase 4: the run goes on by itself (1 to 4, 7, 17 to 20, 22, 32 to 39)
 
 - Audit: replay r-e1a8's timeline against the new rules and write down each stop that stays and why.
 - Implementation: one review page, the push without a review, rounds without a stop, the quiet wait, skipped stops, `--ask` and `--review`.
@@ -267,6 +276,7 @@ Each phase is one pull request, and a run is better after each.
   - [ ] `TestE2E_ExecMergeDigest`: the merge page lists both unreviewed pushes and every digest entry
   - [ ] `TestWatch_UnchangedStopIsSkipped`, with the timeline note
   - [ ] `TestE2E_PaceOffer`: eight quick recommended answers show the offer once; Yes changes `ask` and is kept for the repository
+  - [ ] `TestE2E_SlowRunAsksHighKinds`: a fourth stop shows the question once; an unticked kind's next question goes to the digest; a skipped test still stops the run
   - [ ] `TestExec_ReversalsRaiseAsk`: two reversals make the next medium decision a card, for this run only
 - Learn: surprises only.
 
@@ -311,7 +321,7 @@ The level of a card is the highest that applies:
 
 - **high, set by handcar from the diff:** a CI or hook file, a locked or guarded path, a skipped test, a removed assertion, a lint suppression.
 - **high, set by handcar from the run:** a file outside the plan's files (21), a goal change, a release.
-- **high, set by the agent:** a change to what a user of the product sees or can do, a public API, stored data, scope.
+- **high, set by the agent:** a change to what a user of the product sees or can do, a public API, stored data, architecture, scope. These five are the kinds the reviewer ticks (38).
 - **medium, set by handcar:** a new dependency, a deleted file.
 - **medium, set by the agent:** a choice between two designs inside the code.
 - **low, set by the agent only:** tests, wording, refactors, tooling.
@@ -321,7 +331,7 @@ The level of a card is the highest that applies:
  "steps": [{"id": "a", "prompt": "…", "options": [{"label": "…", "detail": "…"}], "recommended": 0}]}
 ```
 
-Defaults: the fast signal is 8 recommended answers in a row within 15 seconds each, and the slow signal is 2 reversals or 1 "You should have asked". Also `--ask high`, `--review before-merge`, the quiet wait is two reads with nothing new (`settleReads`, as the merge uses today), at most 5 rounds (`DefaultMaxRounds`, unchanged).
+Defaults: a run is slowing down at its fourth stop, or when it has waited on the reviewer for over an hour and longer than the agent worked. The fast signal is 8 recommended answers in a row within 15 seconds each, and the slow signal is 2 reversals or 1 "You should have asked". Also `--ask high`, `--review before-merge`, the quiet wait is two reads with nothing new (`settleReads`, as the merge uses today), at most 5 rounds (`DefaultMaxRounds`, unchanged).
 
 ## Risks
 
@@ -337,6 +347,7 @@ Defaults: the fast signal is 8 recommended answers in a row within 15 seconds ea
 **4.** Rejected: the agent alone sets the level. Because the agent that made a decision is the one that would call it low.
 **33.** Rejected: time the reviewer spends on a page as the signal. Because a phone left open looks like careful reading.
 **36.** Rejected: lower what the run asks automatically. Because asking less by mistake hides a decision, and asking more by mistake costs one tap.
+**38.** Rejected: let the reviewer untick handcar's own findings. Because a skipped test or a removed assertion is how a wrong change passes its checks.
 **7.** Rejected: a setting in a config file only. Because a flag is what a user types anyway.
 **9.** Rejected: one card per kind of finding and one for decisions, as #358 asks. Because one digest is one tap, and each entry can still be pulled out.
 **11.** Rejected: the agent asks, and handcar adds no card. Because handcar's card works when the agent forgets to ask.
