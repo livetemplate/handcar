@@ -62,7 +62,7 @@ These four change what a run does without asking. Each is asked as a question on
 ### One digest, asked once
 
 9. One "Decided for you" card per review page lists every medium and low decision and finding. "Fine as is" settles all of them.
-10. The reviewer can pull one entry out of the digest. It becomes a card of its own with its options.
+10. The reviewer can reverse any entry of the digest until the merge: pull it out, and pick the option the agent did not build, or type another. See "Reversing a decision" below.
 11. handcar makes the only card for a decision, from the decisions file. The agent no longer runs `handcar ask` for each one.
 12. A card's id no longer holds its line number, so a card that moved keeps its answer.
 13. A settled card comes back only when the lines under it changed. It then says what changed since the answer.
@@ -122,6 +122,23 @@ Your turn · review before the merge
 │ [ Fine as is ]  [ Pull one out ]  │
 └───────────────────────────────────┘
 ```
+
+Reversing a decision. Each entry holds what the agent built, what it did not, and the cost to redo it, so pulling one out gives a card with both options:
+
+```
+┌ Pulled out of the digest ─────────┐
+│ One encode per action             │
+│ ● Encode once              built  │
+│ ○ Encode for each use             │
+│              redo: about 20 min   │
+│ ○ Something else…                 │
+└───────────────────────────────────┘
+```
+
+- Picking the option that was built settles the entry. Nothing is redone.
+- Picking another option sends the work back when the review is sent. The agent gets that answer first in its next task, rebuilds, and the checks run again.
+- The next page shows only what the redo changed. The entry reads "Changed at your word", and every other answer stands (13, 19).
+- A reversal after the merge is a new run: the merge page says this is the last place to reverse.
 
 The answer view:
 
@@ -239,6 +256,7 @@ Each phase is one pull request, and a run is better after each.
   - [ ] `TestBrief_Levels` covers every row of the contract's table
   - [ ] `TestBrief_AgentCannotLower`, `TestBrief_MovedCardKeepsAnswer`, `TestBrief_ChangedLinesAskAgain`
   - [ ] `TestE2E_ExecDigest`: 12 skipped tests and 20 decisions show as one digest card; Fine as is settles them; a pulled-out entry gets its own card
+  - [ ] `TestE2E_ExecReverseDecision`: picking the option that was not built sends the work back once, the next page shows only the redone lines, and the other answers stand
   - [ ] The render goldens are regenerated and the diff is read
 - Learn: surprises only.
 
