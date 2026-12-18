@@ -152,4 +152,18 @@ h2{font-size:17px;margin:0;padding:12px 12px 4px}.sub{padding:0 12px 8px;color:#
 <div class="btns"><span class="btn">Fine as is</span><span class="btn sec">Look through them</span></div></div>
 <div class="card"><header>Pull request text</header><div class="b"><p><b>Make tab sync something a field asks for</b></p><p style="color:#586e75;font-size:13px">persist now only means the field survives a reload. A field that should follow the session's other tabs is tagged persist,sync…</p></div></div>
 <div class="btns" style="border:0;background:none"><span class="btn">Merge</span></div></section>
+<section class="screen" id="pace"><div class="bar"><span class="ib">☰</span><span class="ib"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg></span><span class="grow"></span><span class="ib dark">▤</span><span class="ib dark">▣</span><span class="ib dark">→</span><span class="ib">⋮</span></div>
+<div class="turn"><b>Your turn · review before the merge</b><small>Ask me: only what matters · <a style="color:#268bd2">Change</a></small></div>
+<div class="card"><header>You accepted 8 recommendations in a row</header><div class="b">
+<p>Each took under 15 seconds. Should the agent decide questions like these from now on, and list them for you?</p>
+<div class="opt sel"><i>●</i><span>Yes, ask me only what matters<small>Design choices go to the Decided for you list.</small></span></div>
+<div class="opt"><i>○</i><span>No, keep asking me these</span></div></div>
+<div class="btns"><span class="btn">Save for this repository</span><span class="btn sec">This run only</span></div></div>
+<div class="cap">Or set it yourself, at any time</div>
+<div class="card"><header>Ask me</header>
+<div class="row"><span class="ok">●</span><span class="t">Only what matters<small>high questions · the default</small></span></div>
+<div class="row"><span class="ok" style="color:#93a1a1">○</span><span class="t">Design choices too<small>high and medium</small></span></div>
+<div class="row"><span class="ok" style="color:#93a1a1">○</span><span class="t">Everything<small>each decision, as before this change</small></span></div></div>
+<div class="note">You reversed 2 decisions in this run, so the agent now asks design choices too, until the run ends. <a style="color:#268bd2">Undo</a></div>
+</section>
 <script>var h=location.hash.slice(1);var all=document.querySelectorAll('.screen');if(h){var el=document.getElementById(h);el.classList.add('on');el.style.minHeight='0';el.style.paddingBottom='14px';document.title='H'+el.scrollHeight}else{all.forEach(function(s){s.classList.add('on');s.style.minHeight='0';s.style.borderBottom='24px solid #073642'})}</script>

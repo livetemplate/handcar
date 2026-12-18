@@ -79,6 +79,14 @@ These four change what a run does without asking. Each is asked as a question on
 21. When the work leaves the plan's files, the run asks once, as a high question: continue here, or split the rest into a follow-up.
 22. The merge page lists everything pushed since the reviewer's last approval, with the digest.
 
+### Pace
+
+32. The reviewer can change what stops the run at any time, on the run page and on every review page: "Ask me: only what matters, design choices too, or everything". This is `--ask`, and it takes effect from the next question.
+33. handcar reads the reviewer's own answers to sense the pace. Eight recommended answers in a row, each within 15 seconds, means fast: handcar offers to ask less.
+34. Two reversed decisions in a run, or one "You should have asked", means slow: the run asks medium questions too until it ends, and says so.
+35. Words in the task such as "keep it small" or "step by step" make the agent propose a setting in the settings card of the goal and plan page.
+36. handcar asks more on its own and asks less only when the reviewer says yes. A choice the reviewer made is kept per repository; a slow-down handcar made lasts for the run.
+
 ### Answering
 
 23. A review page has an answer view: one question on screen with its lines, the recommended option picked, high questions first.
@@ -121,6 +129,12 @@ A review page leads with the cards that need a decision. Everything else is one 
 - Picking another option sends the work back when the review is sent. The agent gets that answer first in its next task, rebuilds, and the checks run again.
 - The next page shows only what the redo changed. The entry reads "Changed at your word", and every other answer stands (13, 19).
 - A reversal after the merge is a new run: the merge page says this is the last place to reverse.
+
+### Going faster or slower
+
+handcar offers to ask less when the answers show it, and anyone can set it by hand.
+
+![The offer to ask less, the Ask me setting, and the note after two reversals](mockups/exec-flow/pace.png)
 
 ### Answering one at a time
 
@@ -173,6 +187,7 @@ handcar exec --review before-push "add persist,sync"
 | The agent cannot lower a level | `briefCards` takes the higher of the rule's level and the agent's; `TestBrief_AgentCannotLower` |
 | CI, hook and locked files stop before a push | `botRule` and `guardedPaths` in `internal/execrun/watch.go`, now run for every round; `TestWatch_GuardedPathStops` |
 | Nothing merges or releases without the reviewer | the merge stage is unchanged; `TestE2E_ExecWatch` |
+| handcar never asks less on its own | only the reviewer's answer to the offer lowers `ask`; `TestExec_PaceNeverLowersItself` |
 | Every decision is shown before the merge | the merge page carries the digest of all rounds; `TestE2E_ExecMergeDigest` |
 | A change a user sees is labelled high | the agent. See Known gaps |
 
@@ -240,7 +255,7 @@ Each phase is one pull request, and a run is better after each.
   - [ ] `TestE2E_ExecExpectedChoices`: an answer given with the plan is not asked again at the review
 - Learn: surprises only.
 
-### Phase 4: the run goes on by itself (1 to 4, 7, 17 to 20, 22)
+### Phase 4: the run goes on by itself (1 to 4, 7, 17 to 20, 22, 32 to 36)
 
 - Audit: replay r-e1a8's timeline against the new rules and write down each stop that stays and why.
 - Implementation: one review page, the push without a review, rounds without a stop, the quiet wait, skipped stops, `--ask` and `--review`.
@@ -251,6 +266,8 @@ Each phase is one pull request, and a run is better after each.
   - [ ] `TestE2E_ExecReviewBeforePush`: `--review before-push` stops before the first push
   - [ ] `TestE2E_ExecMergeDigest`: the merge page lists both unreviewed pushes and every digest entry
   - [ ] `TestWatch_UnchangedStopIsSkipped`, with the timeline note
+  - [ ] `TestE2E_PaceOffer`: eight quick recommended answers show the offer once; Yes changes `ask` and is kept for the repository
+  - [ ] `TestExec_ReversalsRaiseAsk`: two reversals make the next medium decision a card, for this run only
 - Learn: surprises only.
 
 ### Phase 5: answering (23 to 25)
@@ -304,7 +321,7 @@ The level of a card is the highest that applies:
  "steps": [{"id": "a", "prompt": "…", "options": [{"label": "…", "detail": "…"}], "recommended": 0}]}
 ```
 
-Defaults: `--ask high`, `--review before-merge`, the quiet wait is two reads with nothing new (`settleReads`, as the merge uses today), at most 5 rounds (`DefaultMaxRounds`, unchanged).
+Defaults: the fast signal is 8 recommended answers in a row within 15 seconds each, and the slow signal is 2 reversals or 1 "You should have asked". Also `--ask high`, `--review before-merge`, the quiet wait is two reads with nothing new (`settleReads`, as the merge uses today), at most 5 rounds (`DefaultMaxRounds`, unchanged).
 
 ## Risks
 
@@ -318,6 +335,8 @@ Defaults: `--ask high`, `--review before-merge`, the quiet wait is two reads wit
 **2.** Rejected: show every question, sorted by level. Because the audit shows the reviewer clicks through a long list and misses the high ones.
 **3.** Rejected: only bot rounds go on without a stop, as today. Because a comment from a person is most often the reviewer's own.
 **4.** Rejected: the agent alone sets the level. Because the agent that made a decision is the one that would call it low.
+**33.** Rejected: time the reviewer spends on a page as the signal. Because a phone left open looks like careful reading.
+**36.** Rejected: lower what the run asks automatically. Because asking less by mistake hides a decision, and asking more by mistake costs one tap.
 **7.** Rejected: a setting in a config file only. Because a flag is what a user types anyway.
 **9.** Rejected: one card per kind of finding and one for decisions, as #358 asks. Because one digest is one tap, and each entry can still be pulled out.
 **11.** Rejected: the agent asks, and handcar adds no card. Because handcar's card works when the agent forgets to ask.
