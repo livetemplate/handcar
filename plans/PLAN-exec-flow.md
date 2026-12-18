@@ -99,89 +99,58 @@ These four change what a run does without asking. Each is asked as a question on
 
 ## What the reviewer sees
 
-A review page with one high card and the digest:
+The mockups are phone screens, drawn from `mockups/exec-flow/mockups.html` with run r-e1a8's own decisions.
 
-```
-Your turn · review before the merge
-1 needs a decision · 21 decided for you
+### The decisions view
 
-┌ Needs a decision ─────────────────┐
-│ A session has one saved copy of   │
-│ each field. A tab shows what the  │
-│ last active tab saved.            │
-│ ● Keep it, explain it in the guide│
-│ ○ Save a copy for each tab        │
-│                 redo: about 1 hour│
-└───────────────────────────────────┘
+A review page leads with the cards that need a decision. Everything else is one "Decided for you" card.
 
-┌ Decided for you (21) ─────────────┐
-│ ✓ Tag accepts spaces and any order│
-│ ✓ One encode per action           │
-│ ✓ 5 skipped tests now run         │
-│ …                       Show all  │
-│ [ Fine as is ]  [ Pull one out ]  │
-└───────────────────────────────────┘
-```
+![The decisions view: one high card, then the Decided for you card](mockups/exec-flow/decisions.png)
 
-Reversing a decision. Each entry holds what the agent built, what it did not, and the cost to redo it, so pulling one out gives a card with both options:
+**Look through them** opens the whole list, grouped, with what the agent did not build under each entry.
 
-```
-┌ Pulled out of the digest ─────────┐
-│ One encode per action             │
-│ ● Encode once              built  │
-│ ○ Encode for each use             │
-│              redo: about 20 min   │
-│ ○ Something else…                 │
-└───────────────────────────────────┘
-```
+![The Decided for you list, opened](mockups/exec-flow/digest-open.png)
+
+### Reversing a decision
+
+**Pull out** gives the entry a card of its own with both options and the cost to redo it.
+
+![An entry pulled out of the list, with the built option and the other one](mockups/exec-flow/reverse.png)
 
 - Picking the option that was built settles the entry. Nothing is redone.
 - Picking another option sends the work back when the review is sent. The agent gets that answer first in its next task, rebuilds, and the checks run again.
 - The next page shows only what the redo changed. The entry reads "Changed at your word", and every other answer stands (13, 19).
 - A reversal after the merge is a new run: the merge page says this is the last place to reverse.
 
-The answer view:
+### Answering one at a time
 
-```
-Question 1 of 3 · 1 needs a decision
+The answer view shows one question with its lines, high questions first.
 
- mount.go:2492
- ┌───────────────────────────────┐
- │ (the lines the card is about) │
- └───────────────────────────────┘
- ● Only when its own Mount changed
-   a saved field        recommended
- ○ After each sync
- ○ Something else…
+![The answer view: question 1 of 3 with its lines and options](mockups/exec-flow/answer.png)
 
- [ Accept ]
- [ Accept the remaining 2 ]
-```
+### The goal and plan page
 
-The run page's status line, in its three states:
+Kept settings are one card, and the choices the agent expects are asked with the plan.
 
-```
-Your turn · review before the merge
-1 needs a decision · waiting 2 h 10 min
+![The goal and plan page with kept settings and two expected choices](mockups/exec-flow/plan-page.png)
 
-Agent is fixing · round 2 · 12 min so far
+### The run page
 
-Waiting on CI and bots · pull request 605
-```
+The status line says who the run waits on. The timeline says why a stop was skipped.
 
-The goal and plan page, on a repository handcar has seen before:
+![The run page while the run waits on CI and bots](mockups/exec-flow/run-page.png)
 
-```
-Your settings for this repository
-Run the checks · No stack · Update
-the issue                  [Change]
+### The review before the merge
 
-Choices the agent expects (2)
- high   What should an unknown tag
-        word do?
- medium Where does the browser test
-        live?
-```
+It lists what was pushed since the last approval, the digest of every round, and the pull request text.
+
+![The review before the merge](mockups/exec-flow/merge-page.png)
+
+While quiz questions are open, the button says so, and the still-open dialog lists each item.
+
+![The merge button while the quiz is open, and the still-open dialog](mockups/exec-flow/quiz-gate.png)
+
+### What the agent and the user type
 
 What the agent writes in the decisions file, and what a user types:
 
