@@ -1,0 +1,340 @@
+# handcar exec: fewer stops, and only the questions that matter
+
+State: `Done: nothing. Next: this plan's review.`
+
+A run stops for the reviewer too often and asks too much, so the reviewer clicks through and misses the questions that matter. This plan gives every question a level, shows only the high ones, lets the run go on by itself until the pull request is ready to merge, and fixes the bugs that strand a run. It covers #354, #356, #358, #360, #361, #362, #364, #365, #372, #340 and #348.
+
+## What the audit found
+
+Six runs from 14 to 18 December, read from their stores in `~/.config/handcar/runs`:
+
+| | Count |
+|---|---|
+| Questions and cards put to the reviewer | 286 |
+| Answered with the first or recommended option | 246 of 276 |
+| Time a run waited on the reviewer, against time the agent worked | 161 h against 12 h |
+| Stops in run r-e1a8 for one change | 15 |
+
+- In r-e1a8 the reviewer answered 25 questions in 4 minutes, all with the recommended option. Design questions sat among housekeeping ones, such as "A session has one saved copy of each field. Is this right?" beside "May the tag have spaces?".
+- The questions matter sometimes: in r-90c7 the reviewer overruled 8 of 23, all on behaviour, API or scope.
+- Each decision is asked twice: the agent asks it, and handcar adds a "The agent decided" card for the same line.
+- "Try the change in a dev stack?" got "No stack" 7 times out of 8. "Update the issue?" is asked three times per run.
+
+The prompts cause this. `prompts/build.md` says "Do not judge for the reviewer that one of them is fine to ship", and `prompts/code-review.md` says to ask each decision.
+
+## A run before and after
+
+Today r-e1a8 stopped 15 times. With this plan the same run stops three times: the goal and plan, one high question, and the merge.
+
+```mermaid
+flowchart LR
+  G[Goal and plan review] --> B[Build and checks]
+  B --> H{High question?}
+  H -->|yes| Q[Stop: one question]
+  Q --> B
+  H -->|no| P[Push a draft pull request]
+  P --> W[Wait for CI and bots to finish]
+  W --> F{Something to fix?}
+  F -->|yes| X[Fix round, checks pass]
+  X --> H
+  F -->|no| M[Stop: one review before the merge]
+  M --> D[Merged]
+```
+
+## Decisions for you
+
+These four change what a run does without asking. Each is asked as a question on this plan's review page.
+
+1. A run pushes a draft pull request without a review, and the one review is before the merge. `--review before-push` keeps today's review before the first push.
+2. Only a high question stops a run. For a medium or low one, the agent takes its recommended option and lists it for you.
+3. A fix round for a person's comment on the pull request is pushed without a stop, like a bot's today, when the checks pass and no high card comes up.
+4. handcar sets the lowest level a card can have, from the diff. The agent can raise a level and cannot lower it.
+
+## Decisions
+
+### Levels
+
+5. Every question set and brief card has a level: `high`, `medium` or `low`. The rules are in the contract below.
+6. A high card holds every approval and every push, as a high brief card holds the code review today.
+7. `--ask high|medium|all` sets which levels stop a run. The default is `high`. The answer is kept per repository.
+8. On a review page, the reviewer can mark a digest entry "You should have asked". The learning loop reads it, so the agent's levels improve.
+
+### One digest, asked once
+
+9. One "Decided for you" card per review page lists every medium and low decision and finding. "Fine as is" settles all of them.
+10. The reviewer can pull one entry out of the digest. It becomes a card of its own with its options.
+11. handcar makes the only card for a decision, from the decisions file. The agent no longer runs `handcar ask` for each one.
+12. A card's id no longer holds its line number, so a card that moved keeps its answer.
+13. A settled card comes back only when the lines under it changed. It then says what changed since the answer.
+14. Each review page says how many cards are new since the last round.
+15. The checks, stack and ticket answers are kept per repository after the first run. Later runs show them as one line with a Change link.
+16. The plan draft lists the choices the agent expects to meet, each with a level and a recommended option. The reviewer answers them with the plan.
+
+### Fewer stops
+
+17. The code review and the last review are one page: the change, the pull request text, the commit messages and the quiz.
+18. After a push, the run waits until CI and the bots are quiet, then fixes everything in one round.
+19. A stop is skipped when the tree and the card answers equal the ones the reviewer last approved. The timeline says so.
+20. A merge and a release always wait for the reviewer. A release of another repository during a run is a high question.
+21. When the work leaves the plan's files, the run asks once, as a high question: continue here, or split the rest into a follow-up.
+22. The merge page lists everything pushed since the reviewer's last approval, with the digest.
+
+### Answering
+
+23. A review page has an answer view: one question on screen with its lines, the recommended option picked, high questions first.
+24. "Accept the remaining recommendations" settles the rest. A summary shows every answer before anything is sent to the agent.
+25. After an answer the page scrolls to the next open card. Esc pauses that, and a toolbar control shows it and turns it back on.
+
+### The run page
+
+26. A status line says who the run waits on (you, the agent, CI, a bot), the round, and how long the wait has lasted.
+27. The run page shows how many steps of the plan's progress tracker are ticked.
+
+### Bugs
+
+28. A "Change it" answer on a card the agent marked done after that answer no longer sends the work back (#356).
+29. While quiz questions are open, the approve button says how many are left and does not approve (#372).
+30. The still-open dialog lists each open item with its file and line, and a tap opens it. A question on an HTML file shows at the head of the preview (#340).
+31. A reviewer's reply on a thread marked done reaches `handcar watch` without a nudge (#348).
+
+## What the reviewer sees
+
+A review page with one high card and the digest:
+
+```
+Your turn · review before the merge
+1 needs a decision · 21 decided for you
+
+┌ Needs a decision ─────────────────┐
+│ A session has one saved copy of   │
+│ each field. A tab shows what the  │
+│ last active tab saved.            │
+│ ● Keep it, explain it in the guide│
+│ ○ Save a copy for each tab        │
+│                 redo: about 1 hour│
+└───────────────────────────────────┘
+
+┌ Decided for you (21) ─────────────┐
+│ ✓ Tag accepts spaces and any order│
+│ ✓ One encode per action           │
+│ ✓ 5 skipped tests now run         │
+│ …                       Show all  │
+│ [ Fine as is ]  [ Pull one out ]  │
+└───────────────────────────────────┘
+```
+
+The answer view:
+
+```
+Question 1 of 3 · 1 needs a decision
+
+ mount.go:2492
+ ┌───────────────────────────────┐
+ │ (the lines the card is about) │
+ └───────────────────────────────┘
+ ● Only when its own Mount changed
+   a saved field        recommended
+ ○ After each sync
+ ○ Something else…
+
+ [ Accept ]
+ [ Accept the remaining 2 ]
+```
+
+The run page's status line, in its three states:
+
+```
+Your turn · review before the merge
+1 needs a decision · waiting 2 h 10 min
+
+Agent is fixing · round 2 · 12 min so far
+
+Waiting on CI and bots · pull request 605
+```
+
+The goal and plan page, on a repository handcar has seen before:
+
+```
+Your settings for this repository
+Run the checks · No stack · Update
+the issue                  [Change]
+
+Choices the agent expects (2)
+ high   What should an unknown tag
+        word do?
+ medium Where does the browser test
+        live?
+```
+
+What the agent writes in the decisions file, and what a user types:
+
+```
+- [high] One saved copy per session; not a copy per tab (about 1 hour to redo). docs/content/guides/sessions.md:154
+- [low] Tag accepts spaces and any order; not only persist,sync. livetemplate/state.go:366
+```
+
+```sh
+handcar exec "add persist,sync"                 # stops at the plan, a high question, the merge
+handcar exec --ask all "add persist,sync"       # asks everything, as today
+handcar exec --review before-push "add persist,sync"
+```
+
+## Guards
+
+| Promise | What enforces it |
+|---|---|
+| A high card unanswered holds the push and the merge | `briefAfterApproval` in `internal/execrun/brief.go`, called before every push; `TestBrief_HighHoldsPush` |
+| The agent cannot lower a level | `briefCards` takes the higher of the rule's level and the agent's; `TestBrief_AgentCannotLower` |
+| CI, hook and locked files stop before a push | `botRule` and `guardedPaths` in `internal/execrun/watch.go`, now run for every round; `TestWatch_GuardedPathStops` |
+| Nothing merges or releases without the reviewer | the merge stage is unchanged; `TestE2E_ExecWatch` |
+| Every decision is shown before the merge | the merge page carries the digest of all rounds; `TestE2E_ExecMergeDigest` |
+| A change a user sees is labelled high | the agent. See Known gaps |
+
+## Files
+
+- `internal/review/question.go`: `Level` on `QuestionSet`; `ValidateQuestionSet` accepts the three values.
+- `internal/review/state_queue.go`: `NextStepHold` counts open quiz items at a last review (29) and lists open items (30).
+- `internal/review/state_question.go`, `templates/partials.tmpl` (`questionCard`), `templates/runheader.tmpl` (`nextStepDialog`): the digest card, the answer view, the listed dialog.
+- `internal/review/controller_question.go`: pull one out, accept the remaining, "You should have asked", re-answer a done card (28).
+- `internal/execrun/brief.go`: levels, the digest, ids without the line (12), settled cards (13), the done mark (28).
+- `internal/execrun/ship.go`, `multi.go`, `sendround.go`, `quiz.go`: one review page (17), the push without a review (1).
+- `internal/execrun/watch.go`, `basemerge.go`: rounds without a stop (3), the quiet wait (18), the skipped stop (19), the merge page's list (22).
+- `internal/execrun/actions.go`, `stack.go`, `tracker.go`, `prstyle.go`: kept answers (15) in the library's `exec-repos.json`.
+- `internal/execrun/build.go`: the scope question (21).
+- `internal/execrun/prompts/build.md`, `code-review.md`, `fix.md`, `plan-draft.md`: the levels, no `handcar ask` per decision, the expected choices (16).
+- `internal/execrun/run.go`, `timeline.go`, `internal/runpage/runpage.go`, `internal/runpage/page.html`: the status line and the plan's progress.
+- `exec_cmd.go`: `--ask`, `--review`.
+- `internal/assets/handcar.css`, `skill/SKILL.md`, `skill/clients/body.md`, `docs/cli.md`, `docs/usage.md`.
+
+## Assumptions to verify before building
+
+- The work review's store keeps its answers between rounds, so a card with a stable id shows as settled. The code map says so; no test pins it.
+- A person's comment on a pull request can be told from a bot's on every host adapter (`newItems` in `watch.go`).
+- The livetemplate client can scroll to a card the server names, with no custom JavaScript. If not, the primitive goes into livetemplate first.
+- The cause of #348 is unknown. Phase 1's audit reads the events file and the agent's cursor of a failing session before any fix.
+- `plans/PLAN-exec-m4.md` forbids a "Skip the low ones" button and `PLAN-exec-learnings.md` says a decision the reviewer has not seen is made for them. Decision 2 replaces both, and those plans get a line saying so.
+
+## Phases
+
+Each phase is one pull request, and a run is better after each.
+
+### Phase 1: the bugs that strand a run (28 to 31)
+
+- Audit: reproduce each of #356, #372, #340 and #348 in a browser test that fails.
+- Implementation: the four fixes.
+- Acceptance:
+  - [ ] `/simplify`
+  - [ ] `TestBrief_DoneCardDoesNotSendBack` passes (`go test ./internal/execrun/`)
+  - [ ] `TestE2E_QuizHoldsApprove`: the button shows "5 quiz questions left" and the review stays open
+  - [ ] `TestE2E_StillOpenListsItems`: the dialog lists a question on an HTML file, and a tap shows its card
+  - [ ] `TestE2E_ReplyOnDoneThread`: the reply is in `handcar watch`'s next snapshot
+- Learn: surprises only.
+
+### Phase 2: levels and the digest (5, 6, 8 to 14)
+
+- Audit: count the cards of r-e1a8's store by the new rules; expect 1 to 4 high.
+- Implementation: the level field, the rules, the digest card, stable ids, settled cards, the prompts.
+- Acceptance:
+  - [ ] `/simplify`
+  - [ ] `TestBrief_Levels` covers every row of the contract's table
+  - [ ] `TestBrief_AgentCannotLower`, `TestBrief_MovedCardKeepsAnswer`, `TestBrief_ChangedLinesAskAgain`
+  - [ ] `TestE2E_ExecDigest`: 12 skipped tests and 20 decisions show as one digest card; Fine as is settles them; a pulled-out entry gets its own card
+  - [ ] The render goldens are regenerated and the diff is read
+- Learn: surprises only.
+
+### Phase 3: ask once (15, 16, 21)
+
+- Audit: list every question on the goal and plan page and where its answer is kept today.
+- Implementation: kept answers, the settings line, the expected choices, the scope question.
+- Acceptance:
+  - [ ] `/simplify`
+  - [ ] `TestE2E_ExecSecondRunAsksNoSettings`: a second run on the same repository shows the settings line and no checks, stack or ticket card
+  - [ ] `TestBuild_LeavesPlanFilesAsksOnce`
+  - [ ] `TestE2E_ExecExpectedChoices`: an answer given with the plan is not asked again at the review
+- Learn: surprises only.
+
+### Phase 4: the run goes on by itself (1 to 4, 7, 17 to 20, 22)
+
+- Audit: replay r-e1a8's timeline against the new rules and write down each stop that stays and why.
+- Implementation: one review page, the push without a review, rounds without a stop, the quiet wait, skipped stops, `--ask` and `--review`.
+- Acceptance:
+  - [ ] `/simplify`
+  - [ ] `TestE2E_ExecStopsThreeTimes`: a run with one high question, two bot rounds and a merge from main stops at the plan, the question and the merge
+  - [ ] `TestWatch_GuardedPathStops`, `TestBrief_HighHoldsPush`
+  - [ ] `TestE2E_ExecReviewBeforePush`: `--review before-push` stops before the first push
+  - [ ] `TestE2E_ExecMergeDigest`: the merge page lists both unreviewed pushes and every digest entry
+  - [ ] `TestWatch_UnchangedStopIsSkipped`, with the timeline note
+- Learn: surprises only.
+
+### Phase 5: answering (23 to 25)
+
+- Audit: confirm the scroll primitive (Assumptions).
+- Implementation: the answer view, accept the remaining, the summary, the scroll with its pause control.
+- Acceptance:
+  - [ ] `/simplify`
+  - [ ] `TestE2E_AnswerView` at 390 px: high first, one tap accepts and shows the next, the summary lists every answer, nothing reaches `handcar watch` before Send
+  - [ ] `TestE2E_AutoAdvancePause`: Esc stops the scroll, and the toolbar control turns it back on
+- Learn: surprises only.
+
+### Phase 6: the run page and the docs (26, 27)
+
+- Audit: list what the run page shows per stage today.
+- Implementation: the status line, the plan's progress, `docs/cli.md`, `docs/usage.md`, the skill.
+- Acceptance:
+  - [ ] `/simplify`
+  - [ ] `TestE2E_RunPageStatus`: the three states of the mockup, at 390 px with no scroll
+  - [ ] `handcar check docs/cli.md docs/usage.md skill/SKILL.md`
+  - [ ] The full browser suite passes on the final code
+- Learn: surprises only.
+
+## Constraints
+
+- No custom JavaScript: the livetemplate client only.
+- A run needs git only. A level rule may not assume a host.
+- A level rule may not assume a language. Rules read paths and diff lines, as the brief rules do today.
+- `exec` makes no commit. The agent commits, and exec checks the commit's tree against what was approved or checked.
+- A store written by v0.47 still opens: a set with no `level` reads as `high`.
+
+## Known gaps
+
+- Whether a change is one a user sees is the agent's judgement. A wrong `medium` is caught only by the digest before the merge and by "You should have asked".
+- No limit on how much work may rest on decisions the reviewer has not seen. The scope question (21) is the only brake.
+- Not in this plan: #346 (what the agent is doing, on the page), #349 (web push), #342, #339.
+
+## Contract
+
+The level of a card is the highest that applies:
+
+- **high, set by handcar from the diff:** a CI or hook file, a locked or guarded path, a skipped test, a removed assertion, a lint suppression.
+- **high, set by handcar from the run:** a file outside the plan's files (21), a goal change, a release.
+- **high, set by the agent:** a change to what a user of the product sees or can do, a public API, stored data, scope.
+- **medium, set by handcar:** a new dependency, a deleted file.
+- **medium, set by the agent:** a choice between two designs inside the code.
+- **low, set by the agent only:** tests, wording, refactors, tooling.
+
+```json
+{"id": "d-one-copy", "level": "high", "file": "docs/content/guides/sessions.md", "from_line": 154,
+ "steps": [{"id": "a", "prompt": "…", "options": [{"label": "…", "detail": "…"}], "recommended": 0}]}
+```
+
+Defaults: `--ask high`, `--review before-merge`, the quiet wait is two reads with nothing new (`settleReads`, as the merge uses today), at most 5 rounds (`DefaultMaxRounds`, unchanged).
+
+## Risks
+
+- A secret or a broken change reaches the remote before any review (decision 1). The guards above stop the cases handcar can see; `--review before-push` is the answer for a repository where that is not enough.
+- The agent labels too much as high, and the run stops as often as today. Phase 2's audit counts this on a real store before the prompts ship.
+- One review page with the change, the text and the quiz is long on a phone. Phase 4 checks it at 390 px.
+
+## Appendix: rejected alternatives
+
+**1.** Rejected: keep the review before the first push as the default. Because the reviewer asked for the run to go on until the merge, and a draft pull request can be closed.
+**2.** Rejected: show every question, sorted by level. Because the audit shows the reviewer clicks through a long list and misses the high ones.
+**3.** Rejected: only bot rounds go on without a stop, as today. Because a comment from a person is most often the reviewer's own.
+**4.** Rejected: the agent alone sets the level. Because the agent that made a decision is the one that would call it low.
+**7.** Rejected: a setting in a config file only. Because a flag is what a user types anyway.
+**9.** Rejected: one card per kind of finding and one for decisions, as #358 asks. Because one digest is one tap, and each entry can still be pulled out.
+**11.** Rejected: the agent asks, and handcar adds no card. Because handcar's card works when the agent forgets to ask.
+**12.** Rejected: keep the line in the id and copy answers across. Because the id is the simpler place to fix it.
+**15.** Rejected: ask every run, with the last answer picked. Because it is still a card to answer.
+**17.** Rejected: keep two pages and skip the second when nothing changed. Because the two pages show the same change.
+**21.** Rejected: stop on any file the plan did not name. Because a check often forces a small fix elsewhere; the rule is a new repository, or more than a fifth of the changed lines.
