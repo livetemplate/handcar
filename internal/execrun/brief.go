@@ -290,7 +290,10 @@ func (d Deps) briefAfterApproval(r *Run) (back []string, hold string) {
 		switch {
 		case err != nil:
 		case change && d.Reviews.Handled(r.ReviewStore, c.ID):
-			// The agent acted on it during the review: no open request (#356).
+			// The agent acted on it during the review, after the answer: no
+			// open request (#356). The timeline says so, since the agent's
+			// mark is what let the approval pass.
+			d.Store.record(r.ID, Entry{Note: "The reviewer asked for a change on a card (" + c.Rule + ": " + c.Text + "). The agent marked it done during the review, so the work was not sent back."})
 		case change:
 			where := c.File
 			if c.Line > 0 {

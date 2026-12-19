@@ -4,7 +4,9 @@ package e2e
 
 import (
 	"encoding/json"
+	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -127,4 +129,77 @@ func TestE2E_ReplyOnDoneThread(t *testing.T) {
 		}
 		return false
 	})
+}
+
+// TestE2E_StopHookHoldsTheTurn (#348): the reply is lost when the agent's turn
+// ended and nothing watches. Claude Code's Stop hook holds the turn once while
+// the review still hands the agent work, and names the watch command. It lets
+// the turn end when a watch is waiting, when the work is done, and on the retry.
+func TestE2E_StopHookHoldsTheTurn(t *testing.T) {
+	p := bootChromeAgainstPrereview(t, 1200, 800, "--agent")
+	p.waitReady()
+	diag := captureDiag(t, p)
+	p.clickFile("edited.go")
+	hook := func(active bool) (int, string) {
+		t.Helper()
+		in, _ := json.Marshal(map[string]any{"cwd": p.repo, "hook_event_name": "Stop", "stop_hook_active": active})
+		cmd := exec.Command(p.binary, "check", "--stop-hook")
+		cmd.Env = append(prefsIsolatedEnv(p.repo), "HANDCAR_STOP=")
+		cmd.Stdin = strings.NewReader(string(in))
+		var stderr strings.Builder
+		cmd.Stderr = &stderr
+		err := cmd.Run()
+		var exit *exec.ExitError
+		if errors.As(err, &exit) {
+			return exit.ExitCode(), stderr.String()
+		}
+		if err != nil {
+			t.Fatalf("run the hook: %v%s", err, diag())
+		}
+		return 0, stderr.String()
+	}
+	holds := func(want bool, what string) string {
+		t.Helper()
+		var code int
+		var msg string
+		for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); time.Sleep(200 * time.Millisecond) {
+			if code, msg = hook(false); (code == 2) == want {
+				return msg
+			}
+		}
+		t.Fatalf("%s: the hook exited %d, held=%v wanted %v: %s%s", what, code, code == 2, want, msg, diag())
+		return ""
+	}
+	holds(false, "a review with no comments")
+
+	addLineComment(t, p, 3, 3, "make the limit configurable")
+	cid := evalStr(t, p, `document.querySelector('.inline-comment').dataset.key`)
+	msg := holds(true, "a comment nobody watches for")
+	if !strings.Contains(msg, "1 item waits") || !strings.Contains(msg, "handcar watch --out") || !strings.Contains(msg, p.store) {
+		t.Errorf("the message does not name the work and the command: %s", msg)
+	}
+	if code, msg := hook(true); code != 0 {
+		t.Errorf("the hook held the retry too (exit %d): %s", code, msg)
+	}
+
+	// A watch blocked on the stream: the agent is already listening.
+	watching := make(chan struct{})
+	go func() {
+		defer close(watching)
+		// Past the comment's snapshot, so it blocks.
+		data, _ := os.ReadFile(filepath.Join(p.store, "events.jsonl"))
+		seq := 0
+		for _, e := range parseStreamEvents(string(data)) {
+			seq = max(seq, e.Seq)
+		}
+		runCLI(t, 6*time.Second, p.binary, "watch", "--out", p.store, "--since", strconv.Itoa(seq))
+	}()
+	holds(false, "a watch is waiting")
+	<-watching
+
+	// The work done: nothing waits.
+	if _, errb, code := runCLI(t, 10*time.Second, p.binary, "done", "--out", p.store, cid); code != 0 {
+		t.Fatalf("handcar done: %s%s", errb, diag())
+	}
+	holds(false, "the comment is done")
 }

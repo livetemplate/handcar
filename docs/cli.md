@@ -613,6 +613,35 @@ The hook is an entry in `~/.claude/settings.json` that runs
 `handcar check --ask-hook` before each question. `HANDCAR_ASK=terminal`
 keeps every question in the terminal.
 
+### An agent that stops too early
+
+A reply or a comment you leave after the agent ended its turn reaches no one:
+handcar emits it, and nothing is reading. So handcar adds a second hook to
+Claude Code, which runs when the agent is about to stop.
+
+The hook holds the turn when all of these are true:
+
+- a running review shows the agent's folder;
+- the review's latest snapshot still hands the agent work: a comment, a
+  reply, an answer or an accepted edit;
+- no `handcar watch` is waiting on that review.
+
+The agent is then told how many items wait, and the command that hands them to
+it:
+
+```
+handcar: the review of /home/u/app is still open, and 2 items wait on you there (a comment, a reply, an answer or an accepted edit).
+Read them and work them before you stop:  handcar watch --out "/home/u/app/.handcar" --since 41
+```
+
+It is said once per stop. If the agent stops again, the turn ends, so the hook
+cannot keep an agent running that you told to stop.
+
+The hook is an entry in `~/.claude/settings.json` that runs
+`handcar check --stop-hook` at each stop. `HANDCAR_STOP=allow` turns it off.
+Other agents have no such hook: for them the review page's stall banner still
+tells you to nudge the agent.
+
 ### The run page
 
 Each run has one address, kept for its whole life. `exec` prints it at every
