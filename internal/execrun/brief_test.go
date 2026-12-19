@@ -100,7 +100,7 @@ func TestBrief_Limit(t *testing.T) {
 		found = append(found, BriefCard{Rule: "new dependency", File: "go.mod", Line: i + 1, Side: "new", Text: "x"})
 	}
 	found = append(found, BriefCard{Rule: "lint suppression", High: true, File: "a.go", Line: 9, Side: "new", Text: "y"})
-	cards := r.briefCards(found, ds)
+	cards := r.briefCards(found, ds, "")
 	if len(cards) != 2 || !cards[0].high() || cards[1].Rule != digestRule || len(cards[1].Entries) != 10 {
 		t.Fatalf("cards = %+v", cards)
 	}
@@ -124,7 +124,7 @@ func TestBrief_Limit(t *testing.T) {
 	for i := 0; i < 7; i++ {
 		high = append(high, BriefCard{Rule: "the agent's decision", Agent: true, Level: review.LevelHigh, File: "a.go", Line: i + 1, Side: "new", Text: "Decision " + string(rune('A'+i))})
 	}
-	cards = r.briefCards(nil, high)
+	cards = r.briefCards(nil, high, "")
 	more := cards[len(cards)-1]
 	if len(cards) != briefMax || more.Rule != "more" || !more.high() {
 		t.Fatalf("cards = %+v", cards)
@@ -148,7 +148,7 @@ func TestBrief_Levels(t *testing.T) {
 	} {
 		// A finding as briefFindings makes it: high or not.
 		c := BriefCard{Rule: rule, High: want == review.LevelHigh, File: "x", Text: "t"}
-		if got := r.briefCards([]BriefCard{c}, nil); flat(got)[len(flat(got))-1].level() != want {
+		if got := r.briefCards([]BriefCard{c}, nil, ""); flat(got)[len(flat(got))-1].level() != want {
 			t.Errorf("%s: %+v, want %s", rule, got, want)
 		}
 	}
@@ -163,7 +163,7 @@ func TestBrief_Levels(t *testing.T) {
 	if ds[0].Alt != "a copy per tab" || ds[0].Cost != "about 1 hour to redo" {
 		t.Fatalf("alt %q cost %q", ds[0].Alt, ds[0].Cost)
 	}
-	cards := r.briefCards(nil, ds)
+	cards := r.briefCards(nil, ds, "")
 	if len(cards) != 2 || !cards[0].high() || len(cards[1].Entries) != 3 {
 		t.Fatalf("cards = %+v", cards)
 	}
@@ -193,7 +193,7 @@ func TestBrief_AgentCannotLower(t *testing.T) {
 	ci := BriefCard{Rule: "CI or hook change", High: true, File: ".github/ci.yml", Text: "The work changes a CI or hook file."}
 	ds := briefDecisions(r, "- [low] Skipped the flaky test. a_test.go:3\n- [low] Run CI on push only. .github/ci.yml:1\n- [low] A helper. b.go:1\n- [high] Raised by the agent. b.go:1\n")
 	levels := map[string]string{}
-	for _, c := range flat(r.briefCards([]BriefCard{skip, ci}, ds)) {
+	for _, c := range flat(r.briefCards([]BriefCard{skip, ci}, ds, "")) {
 		if c.Agent {
 			levels[c.said()] = c.level()
 		}
@@ -218,7 +218,7 @@ func TestBrief_MovedCardKeepsAnswer(t *testing.T) {
 	}
 	ids := func(found []BriefCard, decisions string) []string {
 		var out []string
-		for _, c := range flat(r.briefCards(found, briefDecisions(r, decisions))) {
+		for _, c := range flat(r.briefCards(found, briefDecisions(r, decisions), "")) {
 			if c.Rule != digestRule {
 				out = append(out, c.ID)
 			}
@@ -451,5 +451,113 @@ func TestBrief_QuotedPath(t *testing.T) {
 	}
 	if !ciFileRE.MatchString(diffPath(`"b/.github/wf \"x\".yml"`, "b/")) {
 		t.Error("a quoted CI path was not matched")
+	}
+}
+
+// A high decision that names no file still gets a card, on a changed file,
+// and holds the approval. One added while the review is open reopens it.
+func TestBrief_PlacelessHighIsShown(t *testing.T) {
+	s, r := toBuild(t, buildGoal)
+	work(t, r, "done.txt", "ok\n")
+	s.write(decisionsFile, "- [high] Dropped the old sign-in page; not kept it.\n")
+	if _, r, _ = s.call(true); r.Stage != StageCodeReview || len(r.Brief) != 1 || r.Brief[0].File == "" {
+		t.Fatalf("stage %q brief %+v", r.Stage, r.Brief)
+	}
+	if !slices.ContainsFunc(s.reviews.asked, func(q review.QuestionSet) bool { return q.ID == r.Brief[0].ID }) {
+		t.Fatalf("the card was not asked: %+v", s.reviews.asked)
+	}
+	s.approve()
+	if out, r, _ := s.call(true); r.Stage != StageCodeReview || !strings.Contains(out, "still to answer") {
+		t.Fatalf("an unanswered card with no place let the approval pass: stage %q\n%s", r.Stage, out)
+	}
+	// Answered; then the agent adds a decision with no place during the review.
+	s.reviews.cards = map[string][]string{r.Brief[0].ID: {briefFine}}
+	s.write(decisionsFile, "- [high] Dropped the old sign-in page; not kept it.\n- [low] Renamed a helper.\n")
+	s.approve()
+	_, r, _ = s.call(true)
+	if r.Stage != StageCodeReview || len(flat(r.Brief)) != 3 {
+		t.Fatalf("the new decision did not reopen the review: stage %q brief %+v", r.Stage, r.Brief)
+	}
+}
+
+// What the agent did not build is an option's label. One that reads as "Fine
+// as is" would be taken for it, so the card offers Change it instead.
+func TestBrief_AltCannotPoseAsFine(t *testing.T) {
+	c := briefDecisions(&Run{}, "- [high] Kept the page; not fine as is.\n")[0]
+	if c.Alt != "" {
+		t.Fatalf("alt = %q", c.Alt)
+	}
+	if q := c.question(); q.Steps[0].Options[1].Label != briefChange {
+		t.Errorf("options = %+v", q.Steps[0].Options)
+	}
+}
+
+// The same line in another function is another card: an answer to a skipped
+// test does not cover a different test skipped with the same words.
+func TestBrief_SameLineElsewhereAsksAgain(t *testing.T) {
+	a := BriefCard{Rule: "skipped test", File: "a_test.go", Key: `t.Skip("flaky")`, In: "func TestA(t *testing.T) {"}
+	b := a
+	b.In = "func TestB(t *testing.T) {"
+	moved := a
+	moved.Line = 40
+	if a.id() == b.id() || a.id() != moved.id() {
+		t.Errorf("ids: a %s, in another function %s, moved %s", a.id(), b.id(), moved.id())
+	}
+}
+
+// Work that leaves the plan's files is asked about once, as a high card: more
+// than a fifth of the changed lines in files the plan does not name.
+func TestBuild_LeavesPlanFilesAsksOnce(t *testing.T) {
+	s, r := toBuild(t, buildGoal)
+	s.write(planFile, "Change `login.go` and the files under `auth/`.\n")
+	work(t, r, "done.txt", "ok\n")
+	work(t, r, "login.go", "package login\n\nvar a = 1\n")
+	work(t, r, "login_test.go", "package login\n")
+	work(t, r, "auth/token.go", "package auth\n")
+	scope := func(r *Run) *BriefCard {
+		for i, c := range r.Brief {
+			if c.Rule == scopeRule {
+				return &r.Brief[i]
+			}
+		}
+		return nil
+	}
+	// done.txt alone is one line of seven: a small fix elsewhere is no card.
+	if _, r, _ = s.call(true); r.Stage != StageCodeReview || scope(r) != nil {
+		t.Fatalf("stage %q brief %+v", r.Stage, r.Brief)
+	}
+	// A file the plan does not name, with most of the lines.
+	r.Handed = false
+	if err := s.store.Save(r); err != nil {
+		t.Fatal(err)
+	}
+	work(t, r, "billing/invoice.go", "package billing\n\nvar a = 1\nvar b = 2\nvar c = 3\n")
+	_, r, _ = s.call(true)
+	c := scope(r)
+	if c == nil || !c.high() || c.File != "billing/invoice.go" || !strings.Contains(c.Text, "6 of the 11 changed lines") {
+		t.Fatalf("scope card = %+v\nbrief %+v", c, r.Brief)
+	}
+	q := c.question()
+	if got := q.Steps[0].Options[1].Label; got != "Split the rest into a follow-up" {
+		t.Errorf("the other option = %q", got)
+	}
+	// Answered once; more work outside the plan does not ask again.
+	id := c.ID
+	s.reviews.cards = map[string][]string{id: {briefFine}}
+	work(t, r, "billing/tax.go", "package billing\n")
+	r.Handed = false
+	if err := s.store.Save(r); err != nil {
+		t.Fatal(err)
+	}
+	_, r, _ = s.call(true)
+	if c = scope(r); c == nil || c.ID != id {
+		t.Fatalf("the card changed its id, so it is asked again: %+v", c)
+	}
+	// Split: the work goes back with the files to take out.
+	s.reviews.cards = map[string][]string{id: {"Split the rest into a follow-up"}}
+	s.approve()
+	out, r, _ := s.call(true)
+	if r.Stage != StageBuild || !strings.Contains(out, "wants the rest split off") || !strings.Contains(out, followUpFile) {
+		t.Fatalf("stage %q\n%s", r.Stage, out)
 	}
 }

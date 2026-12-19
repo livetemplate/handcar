@@ -40,6 +40,9 @@ type BriefCard struct {
 	// the line's number, so a card that moved keeps its answer (and one whose
 	// line changed is asked again).
 	Key string `json:"key,omitempty"`
+	// In is where a finding's line sits: the function or section git names
+	// for its hunk. The same text in another function is another card.
+	In string `json:"in,omitempty"`
 	// Nth tells apart cards that say the same about the same text of one file.
 	Nth int `json:"nth,omitempty"`
 	// Of is what the id of a card that lists others is made from: their ids.
@@ -65,6 +68,8 @@ const (
 	briefMax = 6
 	// digestRule names the one card that lists what was decided without asking.
 	digestRule = "decided for you"
+	// followUpFile is where the agent lists work the reviewer split off.
+	followUpFile = "follow-up.md"
 )
 
 // level is the card's level; a card saved before levels is high or medium.
@@ -89,6 +94,12 @@ func (c BriefCard) where() string {
 	return c.File
 }
 
+// fixedLabel reports whether s reads as one of a card's own labels.
+func fixedLabel(s string) bool {
+	s = strings.TrimSpace(s)
+	return strings.EqualFold(s, briefFine) || strings.EqualFold(s, briefChange)
+}
+
 // upperFirst is s with its first letter in upper case.
 func upperFirst(s string) string {
 	r, n := utf8.DecodeRuneInString(s)
@@ -106,7 +117,7 @@ var (
 	ciFileRE     = regexp.MustCompile(`^(\.github/|\.githooks/)|^lefthook\.ya?ml$`)
 	depFileRE    = regexp.MustCompile(`(^|/)(go\.mod|package\.json|Cargo\.toml)$|(^|/)requirements[^/]*\.txt$`)
 	depLineRE    = regexp.MustCompile(`^\s*((require\s+)?[a-z0-9.-]+\.[a-z]+/\S+\s+v\d|"[^"]+":\s*"[\^~]?\d|[A-Za-z0-9_.-]+\s*(==|>=|~=)|[a-z0-9_-]+\s*=\s*"\d)`)
-	hunkRE       = regexp.MustCompile(`^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@`)
+	hunkRE       = regexp.MustCompile(`^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@(.*)$`)
 	decisionAtRE = regexp.MustCompile(`\s(\S+?):(\d+)\.?\s*$`)
 	// A decision's line: "[high] What was built; not what was not (2 hours to redo). file:12"
 	decisionLevelRE = regexp.MustCompile(`^\[(high|medium|low)\]\s*`)
@@ -124,6 +135,16 @@ func lineKey(s string) string {
 	return s
 }
 
+// anyChanged is one file the work changes, or "" when it changes none.
+func anyChanged(ctx context.Context, r *Run, tree string) string {
+	names, err := gitRaw(ctx, r.Worktree, nil, "-c", "core.quotePath=false", "diff", "--name-only", "-z", "--no-renames", "--diff-filter=d", r.from(), tree)
+	if err != nil {
+		return ""
+	}
+	first, _, _ := strings.Cut(string(names), "\x00")
+	return first
+}
+
 // briefFindings is what exec's rules find in the diff between the run's base
 // and the work's tree in the repository r is on.
 func briefFindings(ctx context.Context, r *Run, tree string) ([]BriefCard, error) {
@@ -132,8 +153,17 @@ func briefFindings(ctx context.Context, r *Run, tree string) ([]BriefCard, error
 		return nil, err
 	}
 	var cards []BriefCard
+	var within string // the function or section git names for the hunk
+	// in is what tells a finding's line from another with the same text: where
+	// it sits, and all of its text when the card keeps only the start.
+	in := func(key string) string {
+		if lineKey(key) != strings.TrimSpace(key) {
+			return within + "\x00" + hashBytes([]byte(key))
+		}
+		return within
+	}
 	add := func(rule, level, file string, line int, side, text, key string) {
-		cards = append(cards, BriefCard{Rule: rule, Level: level, File: file, Line: line, Side: side, Text: text, Key: lineKey(key)})
+		cards = append(cards, BriefCard{Rule: rule, Level: level, File: file, Line: line, Side: side, Text: text, Key: lineKey(key), In: in(key)})
 	}
 	const high, medium = review.LevelHigh, review.LevelMedium
 	// Every changed path, a mode or binary change included, from git's own
@@ -176,6 +206,7 @@ func briefFindings(ctx context.Context, r *Run, tree string) ([]BriefCard, error
 			m := hunkRE.FindStringSubmatch(l)
 			oldLn, _ = strconv.Atoi(m[1])
 			newLn, _ = strconv.Atoi(m[2])
+			within = strings.TrimSpace(m[3])
 		case strings.HasPrefix(l, "+") && !strings.HasPrefix(l, "+++"):
 			text := l[1:]
 			switch {
@@ -192,7 +223,7 @@ func briefFindings(ctx context.Context, r *Run, tree string) ([]BriefCard, error
 			newLn++
 		case strings.HasPrefix(l, "-") && !strings.HasPrefix(l, "---"):
 			if !deleted && testFileRE.MatchString(file) && assertRE.MatchString(l[1:]) {
-				removedAsserts = append(removedAsserts, BriefCard{Rule: "removed assertion", Level: high, File: file, Line: oldLn, Side: "old", Text: "The work removes this assertion, and puts none in its place.", Key: lineKey(l[1:])})
+				removedAsserts = append(removedAsserts, BriefCard{Rule: "removed assertion", Level: high, File: file, Line: oldLn, Side: "old", Text: "The work removes this assertion, and puts none in its place.", Key: lineKey(l[1:]), In: in(l[1:])})
 			}
 			oldLn++
 		}
@@ -217,7 +248,9 @@ func briefDecisions(r *Run, decisions string) []BriefCard {
 			c.Level, text = m[1], text[len(m[0]):]
 		}
 		c.Text = text
-		if m := decisionAltRE.FindStringSubmatch(c.said()); m != nil {
+		// What was not built becomes an option's label. One that reads as a
+		// fixed label would be taken for it, so it is left off.
+		if m := decisionAltRE.FindStringSubmatch(c.said()); m != nil && !fixedLabel(m[1]) {
 			c.Alt, c.Cost = strings.TrimSpace(m[1]), strings.TrimSpace(m[2])
 		}
 		if m := decisionAtRE.FindStringSubmatch(" " + text); m != nil {
@@ -255,8 +288,17 @@ func lineOf(path string, n int) string {
 // reviewer can let stand with one tap. Each has an id named for what it says
 // and the text of its line, so a card asked again keeps its answer, unless
 // that answer sent the work back or its line changed.
-func (r *Run) briefCards(found, decisions []BriefCard) []BriefCard {
+//
+// anyFile is a changed file: a card with no place of its own is shown there,
+// so it is never left off the page.
+func (r *Run) briefCards(found, decisions []BriefCard, anyFile string) []BriefCard {
 	all := append(slices.Clone(found), decisions...)
+	for _, c := range all {
+		if c.File != "" {
+			anyFile = c.File // beside the other cards, when there are any
+			break
+		}
+	}
 	same := map[string]int{}
 	for i := range all {
 		c := &all[i]
@@ -305,18 +347,18 @@ func (r *Run) briefCards(found, decisions []BriefCard) []BriefCard {
 			lines = append(lines, c.listed())
 			ids = append(ids, c.id())
 		}
-		file := ""
+		file := anyFile
 		if len(placed) > 0 {
 			file = placed[0].File
 		}
 		placed = append(placed, BriefCard{Rule: "more", Level: review.LevelHigh, File: file, Text: strings.Join(lines, "\n"), Of: strings.Join(ids, " ")})
 	}
-	file := ""
+	file := anyFile
 	for i := range placed {
 		placed[i].ID = r.cardID(placed[i])
-		if file == "" {
-			file = placed[i].File
-		}
+	}
+	if len(placed) > 0 && placed[0].File != "" {
+		file = placed[0].File
 	}
 	if d, ok := r.digestCard(rest, file); ok {
 		placed = append(placed, d)
@@ -431,6 +473,9 @@ func (c BriefCard) id() string {
 	what := c.Of
 	if what == "" {
 		what = c.File + "\x00" + c.Key + "\x00" + c.said() + "\x00" + strconv.Itoa(c.Nth)
+		if c.In != "" {
+			what += "\x00" + c.In
+		}
 	}
 	return besideQuestion + "brief-" + hashBytes([]byte(c.Rule + "\x00" + what))[:10] + "-c"
 }
@@ -469,7 +514,9 @@ func (c BriefCard) question() review.QuestionSet {
 		prompt = "Asked again. " + c.Note + "\n\n" + prompt
 	}
 	other := review.QuestionOption{Label: briefChange, Detail: "The work goes back to the agent. Say what to change under Something else."}
-	if c.Alt != "" {
+	if c.Rule == scopeRule {
+		other = review.QuestionOption{Label: upperFirst(c.Alt), Detail: "The work goes back to the agent. It takes these changes out of this one and notes them for a later change."}
+	} else if c.Alt != "" {
 		// What the agent did not build is the other choice.
 		other = review.QuestionOption{Label: upperFirst(c.Alt), Detail: "The agent did not build this. The work goes back to the agent."}
 		if c.Cost != "" {
@@ -542,8 +589,9 @@ func (d Deps) briefQuestions(ctx context.Context, r *Run) ([]review.QuestionSet,
 	if err != nil {
 		return nil, err
 	}
+	found = append(found, d.outsidePlan(ctx, r, tree)...)
 	decisions, _ := os.ReadFile(d.path(r, decisionsFile))
-	r.Brief = r.briefCards(found, briefDecisions(r, string(decisions)))
+	r.Brief = r.briefCards(found, briefDecisions(r, string(decisions)), anyChanged(ctx, r, tree))
 	r.BriefFrom = tree + ":" + hashBytes(decisions)
 	// Which cards no earlier round carried, and the line each decision sat on.
 	first, fresh := r.BriefAsked == nil, 0
@@ -615,7 +663,10 @@ func (d Deps) briefAfterApproval(r *Run) (back []string, hold string) {
 			back = append(back, "The reviewer said about the decisions you made without asking: "+typed)
 		case change:
 			note := "The reviewer asked for a change at " + c.where() + " (" + c.Rule + ": " + c.Text + ")."
-			if len(picked) > 0 && picked[0] != briefChange {
+			switch {
+			case len(picked) > 0 && c.Rule == scopeRule:
+				note = "The work left the plan's files, and the reviewer wants the rest split off. Take the changes to the files below out of this work, and list them in " + d.path(r, followUpFile) + " as work for a later change, a line each. Keep a change a check of the goal needs.\n" + c.Text
+			case len(picked) > 0 && picked[0] != briefChange:
 				note += " They chose what you did not build: " + picked[0] + "."
 			}
 			if typed != "" {
@@ -677,13 +728,14 @@ func (d Deps) briefChanged(ctx context.Context, r *Run, tree string) (bool, erro
 	if err != nil {
 		return false, err
 	}
+	found = append(found, d.outsidePlan(ctx, r, tree)...)
 	carried := map[string]bool{}
 	for _, c := range flat(r.Brief) {
 		carried[c.ID] = true
 	}
 	// The digest's own id follows its entries; they are what counts.
-	for _, c := range flat(r.briefCards(found, briefDecisions(r, string(decisions)))) {
-		if c.Rule != digestRule && c.File != "" && !carried[c.ID] {
+	for _, c := range flat(r.briefCards(found, briefDecisions(r, string(decisions)), anyChanged(ctx, r, tree))) {
+		if c.Rule != digestRule && !carried[c.ID] {
 			return true, nil
 		}
 	}
