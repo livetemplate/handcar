@@ -52,9 +52,15 @@ func (r *Run) goesOn() bool {
 }
 
 // seen reports whether the reviewer approved the tree of commit in person.
+//
+// A merge of the base they did not review is not seen, whatever its tree: the
+// review before the merge then shows the branch against the merged base.
 func (r *Run) seen(ctx context.Context, commit string) bool {
 	if !r.goesOn() {
 		return true
+	}
+	if r.MergeTip != r.SeenMerge {
+		return false
 	}
 	tree, err := git(ctx, r.Worktree, "rev-parse", commit+"^{tree}")
 	return err == nil && tree == r.SeenTree
@@ -231,7 +237,7 @@ func (d Deps) reviewBeforeMerge(ctx context.Context, r *Run, also []review.Quest
 	if err != nil {
 		return "", false, err
 	}
-	r.SeenTree = tree
+	r.SeenTree, r.SeenMerge = tree, r.MergeTip
 	if tree != pushed {
 		// Their comments changed the work: it is sent as a round they have
 		// seen, and the merge then asks with nothing left to review.

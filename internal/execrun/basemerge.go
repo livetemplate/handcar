@@ -275,6 +275,6 @@ func (st *RepoState) sent(commit, target string, seen bool) {
 		st.Reviewed = st.Base
 	}
 	if st.MergeTip != "" {
-		st.Base, st.MergeTip, st.MergeFrom, st.ReviewBase = st.MergeTip, "", "", ""
+		st.Base, st.MergeTip, st.MergeFrom, st.ReviewBase, st.SeenMerge = st.MergeTip, "", "", "", ""
 	}
 }

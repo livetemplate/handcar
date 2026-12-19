@@ -149,6 +149,10 @@ type RepoState struct {
 	// SeenTree is the tree of the work the reviewer last approved in person.
 	// A push of exactly that is one they have seen.
 	SeenTree string `json:"seen_tree,omitempty"`
+	// SeenMerge is the base merge (its MergeTip) that approval was given
+	// with in progress, or "". A merge of the base is seen only when the
+	// reviewer approved that merge itself, not a tree that happens to match.
+	SeenMerge string `json:"seen_merge,omitempty"`
 	// SeenSend is the To be committed and pushed card of that approval.
 	SeenSend string `json:"seen_send,omitempty"`
 	// Draft says the pull request was opened as a draft, and is marked ready

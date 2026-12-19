@@ -175,16 +175,39 @@ func TestBaseMerge_ResolvedToTheBranchsOwnFiles(t *testing.T) {
 		t.Fatalf("the resolution changed files:\n%s", diff)
 	}
 	s.write(decisionsFile, "- [low] Kept the branch's login.go over main's.\n")
-	// The files are the ones the reviewer approved, so no review opens.
+	// The files are the ones the reviewer approved, and the review still
+	// opens, against the merge git makes: the result leaves the base's change
+	// to login.go out, and only the reviewer can allow that.
 	out, r, err := s.call(true)
-	if !errors.Is(err, ErrHandedOff) || r.Stage != StageCommit || !strings.Contains(out, "Skipped the code review") || !strings.Contains(out, "merge commit") {
+	if !errors.Is(err, ErrHandedOff) || r.Stage != StageCodeReview || strings.Contains(out, "Skipped the code review") {
 		t.Fatalf("stage %q paused %q err %v\n%s", r.Stage, r.PausedReason, err, out)
+	}
+	if base := s.reviews.bases[len(s.reviews.bases)-1]; base != r.ReviewBase {
+		t.Errorf("the code review diffs against %q, not the automatic merge %q", base, r.ReviewBase)
+	}
+	s.approve()
+	out, r, err = s.call(true)
+	if !errors.Is(err, ErrHandedOff) || r.Stage != StageCommit || !strings.Contains(out, "merge commit") || r.SeenMerge != tip {
+		t.Fatalf("stage %q seen merge %q paused %q err %v\n%s", r.Stage, r.SeenMerge, r.PausedReason, err, out)
 	}
 	commitMerge(t, s, r)
 	merge := execruntest.Git(t, r.Worktree, "rev-parse", "HEAD")
 	out, r, err = s.ship()
 	if !errors.Is(err, ErrHandedOff) || r.Stage != StageWatch || r.Pushed != merge || remoteHead(t, bare, r) != merge || r.Base != tip {
 		t.Fatalf("stage %q pushed %q paused %q err %v\n%s", r.Stage, r.Pushed, r.PausedReason, err, out)
+	}
+}
+
+// In a run that pushes without a review, a base merge the reviewer did not
+// approve is not "seen", even when its tree is one they approved: the review
+// before the merge shows it.
+func TestBaseMerge_UnreviewedMergeIsNotSeen(t *testing.T) {
+	r := &Run{ReviewAt: ReviewBeforeMerge, RepoState: RepoState{MergeTip: "abc", SeenTree: "t"}}
+	if !r.goesOn() {
+		t.Fatal("the fixture is not a run that goes on")
+	}
+	if r.seen(context.Background(), "HEAD") {
+		t.Error("a merge approved by nobody reads as seen")
 	}
 }
 

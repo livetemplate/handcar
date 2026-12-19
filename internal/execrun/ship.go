@@ -40,7 +40,11 @@ func (d Deps) codeReview(ctx context.Context, r *Run) (Stage, error) {
 	}
 	// The work and what would be sent are exactly what the reviewer already
 	// approved here: they are not asked a second time.
-	if !r.Handed && r.SeenTree != "" && r.SendCard == r.SeenSend {
+	//
+	// A merge of the base is never taken that way, even when its files equal
+	// the approved ones: resolved to the branch's side, it leaves the base's
+	// changes out, and the reviewer sees that against the merge git makes.
+	if !r.Handed && r.SeenTree != "" && r.SendCard == r.SeenSend && r.MergeTip == "" {
 		if tree, err := workTree(ctx, d.path(r, "approval.index"), r); err != nil {
 			return "", err
 		} else if tree == r.SeenTree {
@@ -103,7 +107,7 @@ func (d Deps) codeReview(ctx context.Context, r *Run) (Stage, error) {
 	if ship == "" {
 		return StageCodeReview, err
 	}
-	r.Ship, r.CodeApproved, r.SeenTree, r.SeenSend = ship, tree, tree, r.SendCard
+	r.Ship, r.CodeApproved, r.SeenTree, r.SeenSend, r.SeenMerge = ship, tree, tree, r.SendCard, r.MergeTip
 	// The reply this review's card showed is the one that may be posted.
 	r.ReplySeen = ""
 	if reply := d.reply(r); reply != "" && strings.Contains(r.SendCard, reply) {
