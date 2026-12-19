@@ -370,6 +370,14 @@ func (d Deps) mergeTexts(ctx context.Context, r *Run, names []string, outstandin
 	return strings.Join(texts, "\n\n"), strings.Join(cards, "\n\n"), err
 }
 
+// mergeApproval is what a merge approved at the one review holds: the tree,
+// and the pull request's title and body. The list of the run's other pull
+// requests under the body is handcar's, and not part of it.
+func mergeApproval(tree, text string) string {
+	text, _, _ = strings.Cut(text, together)
+	return tree + " " + hashBytes([]byte(strings.TrimSpace(text)))
+}
+
 // reviewAllBeforeMerge is the review before the merge of a run of several
 // repositories: one page for every repository whose pull request is open,
 // before the first of them is merged. Approving it as pushed approves each
@@ -412,8 +420,13 @@ func (d Deps) reviewAllBeforeMerge(ctx context.Context, r *Run) (next Stage, mer
 	if err != nil {
 		return "", false, err
 	}
-	pushed := map[string]string{}
-	if err := r.onNamed(names, func() (err error) {
+	pushed, texts := map[string]string{}, map[string]string{}
+	if err := r.onNamed(names, func() error {
+		text, err := os.ReadFile(d.path(r, d.prName(r)))
+		if err != nil {
+			return err
+		}
+		texts[r.Name] = string(text)
 		pushed[r.Name], err = git(ctx, r.Worktree, "rev-parse", r.Pushed+"^{tree}")
 		return err
 	}); err != nil {
@@ -444,8 +457,9 @@ func (d Deps) reviewAllBeforeMerge(ctx context.Context, r *Run) (next Stage, mer
 			continue
 		}
 		tree := trees[st.Name]
-		// The approval is for this tree: its code, and its merge.
-		st.SeenTree, st.SeenMerge, st.MergeTree = tree, st.MergeTip, tree
+		// The approval is for this tree: its code, and its merge with the
+		// pull request text the card showed.
+		st.SeenTree, st.SeenMerge, st.MergeTree = tree, st.MergeTip, mergeApproval(tree, texts[st.Name])
 		if tree != pushed[st.Name] {
 			// Their comments changed the work: it is sent as a round they
 			// have seen, and merged with no second page.

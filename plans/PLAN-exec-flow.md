@@ -391,7 +391,8 @@ Each phase is one pull request, and a run is better after each.
   - The first fix for #374 let a base merge skip the code review when its files equalled the approved ones. Such a merge drops the base's changes to those files, so the review always opens for a base merge, and an approval records which merge it saw (`SeenMerge`).
   - A paused run with no question yet said "Nothing needs you" under "Waiting on you". The line under the timeline now follows the status.
   - Guard for 41 and 42: the merge's approval is a tree (`MergeTree`), compared with the tree the pull request holds at the merge. `sent` clears it on any push the reviewer did not see and on any base merge.
-  - Guard for 42, added by `/simplify`: the merge also needs the pull request text to be the one sent (`SentText`), so a text edited after the review opens the merge page.
+  - Guard for 42: the approval holds the pull request's title and body too (`mergeApproval`, `TestMergeApproval_IsForTheTreeAndTheText`), so a text changed after the review opens the merge page.
+  - Guard for 40, from the security review: in the one review a path starts with its repository's name, and the CI-file rule missed it. It now reads the path inside the repository (`TestMultiRepo_CIChangeStopsARunThatGoesOn`). A page nobody reads cuts the pull request text at the reply heading, so the text cannot add a reply.
   - Left from `/simplify`: `goOnAll` and `reviewAllBeforeMerge` stand beside `goOn` and `reviewBeforeMerge` where one function taking the repositories' names would do; "print the note and record it" is written out at each site.
   - Guard for 43: the tags are fetched into a repository of exec's own, and `landed` decides whether a tag holds the change, the same test the watch uses for the base branch.
 

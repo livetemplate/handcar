@@ -74,6 +74,20 @@ func (r *Run) inOrder() *Run {
 
 func (r *Run) multi() bool { return len(r.More) > 0 }
 
+// repoPath is path inside its repository: in the one review of several
+// repositories, where a path starts with its repository's name, the rest.
+func (r *Run) repoPath(path string) string {
+	if r.held == nil {
+		return path
+	}
+	for _, st := range r.inOrder().Repos() {
+		if rest, ok := strings.CutPrefix(path, st.Name+"/"); ok && st.Name != "" {
+			return rest
+		}
+	}
+	return path
+}
+
 // suffix names the embedded repository in a file name or a title.
 func (r *Run) suffix(sep string) string {
 	if r.Name == "" {
@@ -387,6 +401,12 @@ func (d Deps) lastReviews(ctx context.Context, r *Run) (Stage, error) {
 						return err
 					}
 					body := strings.TrimSpace(string(text))
+					if auto && !quickSend(r) {
+						// Nobody reads this page. A reply comes from the replies
+						// file alone, which is empty here: the text cannot add one.
+						body, _, _ = strings.Cut(body, replyHeading)
+						body = strings.TrimSpace(body)
+					}
 					// What an earlier round of this review left stands, but not on
 					// Commit and push: what is sent is what the card showed.
 					if _, section, found := strings.Cut(string(data), repoHeading(r.Name)); found && !auto {

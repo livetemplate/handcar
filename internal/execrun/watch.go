@@ -758,11 +758,11 @@ func (d Deps) mergeOne(ctx context.Context, r *Run) (Stage, error) {
 		return "", err
 	}
 	// Approved at the one review of all repositories: the pull request holds
-	// the tree that review showed, with the text as it was sent. The merge
+	// the tree that review showed, and its text is the one it showed. The merge
 	// then has no page of its own, unless it has a question to ask.
 	allowed := false
-	if r.MergeTree != "" && also == nil && hashBytes(text) == r.SentText {
-		if tree, err := git(ctx, r.Worktree, "rev-parse", r.Pushed+"^{tree}"); err == nil && tree == r.MergeTree {
+	if r.MergeTree != "" && also == nil {
+		if tree, err := git(ctx, r.Worktree, "rev-parse", r.Pushed+"^{tree}"); err == nil && mergeApproval(tree, string(text)) == r.MergeTree {
 			allowed = true
 		}
 	}

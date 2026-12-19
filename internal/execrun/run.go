@@ -153,9 +153,10 @@ type RepoState struct {
 	// with in progress, or "". A merge of the base is seen only when the
 	// reviewer approved that merge itself, not a tree that happens to match.
 	SeenMerge string `json:"seen_merge,omitempty"`
-	// MergeTree is the tree whose merge the reviewer approved at the one
-	// review of a run of several repositories. A pull request that holds
-	// exactly it is merged with no page of its own.
+	// MergeTree is the merge the reviewer approved at the one review of a
+	// run of several repositories: the tree and the pull request text
+	// (mergeApproval). A pull request that holds exactly them is merged with
+	// no page of its own.
 	MergeTree string `json:"merge_tree,omitempty"`
 	// SeenSend is the To be committed and pushed card of that approval.
 	SeenSend string `json:"seen_send,omitempty"`

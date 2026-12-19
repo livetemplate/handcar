@@ -668,6 +668,39 @@ func TestMultiRepo_GoesOnToOneReviewBeforeTheFirstMerge(t *testing.T) {
 	}
 }
 
+// A CI file changed in one of several repositories is a high card, though its
+// path starts with the repository's name in the one review: the run does not
+// go on past it.
+func TestMultiRepo_CIChangeStopsARunThatGoesOn(t *testing.T) {
+	s, r, remotes := toTwoCodeReviews(t)
+	work(t, &Run{RepoState: *r.Repos()[1]}, ".github/workflows/ci.yml", "on: push\n")
+	r.ReviewAt, r.NoWatch, r.Handed = ReviewBeforeMerge, false, false
+	if err := s.store.Save(r); err != nil {
+		t.Fatal(err)
+	}
+	out, r, _ := s.call(false)
+	found := false
+	for _, c := range r.Brief {
+		found = found || (c.Rule == "CI or hook change" && c.File == "app/.github/workflows/ci.yml")
+	}
+	if r.Stage != StageCodeReview || !found || strings.Contains(out, "the run goes on") {
+		t.Fatalf("stage %q, CI card %v\n%s", r.Stage, found, out)
+	}
+	s.nothingPushed(r, remotes, "with a CI change nobody reviewed")
+}
+
+// The merge approved at the one review is for the tree and the pull request
+// text it showed: another text, or another tree, is not that merge.
+func TestMergeApproval_IsForTheTreeAndTheText(t *testing.T) {
+	seen := mergeApproval("t1", "Title\n\nBody.\n\n"+together+"\n- a\n- b\n")
+	if seen != mergeApproval("t1", "Title\n\nBody.\n") {
+		t.Error("the list of the other pull requests counts as text")
+	}
+	if seen == mergeApproval("t1", "Title\n\nAnother body.\n") || seen == mergeApproval("t2", "Title\n\nBody.\n") {
+		t.Error("another text or tree reads as the approved merge")
+	}
+}
+
 // A push after the one review brings the review back for what is new, and
 // only then is that repository merged.
 func TestMultiRepo_APushAfterTheReviewIsReviewedBeforeItsMerge(t *testing.T) {

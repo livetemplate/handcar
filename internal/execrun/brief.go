@@ -186,7 +186,9 @@ func briefFindings(ctx context.Context, r *Run, tree string) ([]BriefCard, error
 		if status == "D" {
 			add("deleted file", medium, path, 0, "", "The work deletes this file.", "")
 		}
-		if ciFileRE.MatchString(path) || guarded(path) {
+		// In the one review of several repositories a path starts with its
+		// repository's name: the rule reads the path inside the repository.
+		if in := r.repoPath(path); ciFileRE.MatchString(in) || guarded(in) {
 			add("CI or hook change", high, path, 0, "", "The work changes a CI or hook file.", "")
 		}
 	}
