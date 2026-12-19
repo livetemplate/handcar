@@ -275,6 +275,11 @@ func (st *RepoState) sent(commit, target string, seen bool) {
 		st.Reviewed = st.Base
 	}
 	if st.MergeTip != "" {
+		if !seen {
+			// The approval was for a tree on the old base. The same tree on
+			// the merged base is other work, so that approval ends here.
+			st.SeenTree, st.SeenSend = "", ""
+		}
 		st.Base, st.MergeTip, st.MergeFrom, st.ReviewBase, st.SeenMerge = st.MergeTip, "", "", "", ""
 	}
 }

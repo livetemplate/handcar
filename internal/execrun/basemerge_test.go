@@ -198,6 +198,26 @@ func TestBaseMerge_ResolvedToTheBranchsOwnFiles(t *testing.T) {
 	}
 }
 
+// A base merge pushed with no review ends the approval given before it: the
+// same tree pushed again is not one the reviewer has seen on the new base.
+func TestBaseMerge_UnseenMergeEndsTheOldApproval(t *testing.T) {
+	st := &RepoState{Base: "b0", Pushed: "c1", Reviewed: "c1", SeenTree: "t", SeenSend: "card", MergeTip: "m1", ReviewBase: "auto"}
+	st.sent("c2", "origin", false)
+	if st.SeenTree != "" || st.SeenSend != "" || st.Reviewed != "m1" || st.Base != "m1" || st.MergeTip != "" {
+		t.Fatalf("after an unseen merge: %+v", st)
+	}
+	r := &Run{ReviewAt: ReviewBeforeMerge, RepoState: *st}
+	if !r.unseenPushes() {
+		t.Error("the merge does not wait for the review before the merge")
+	}
+	// A merge the reviewer approved keeps their approval.
+	st = &RepoState{Base: "b0", Pushed: "c1", SeenTree: "t", SeenMerge: "m1", MergeTip: "m1"}
+	st.sent("c2", "origin", true)
+	if st.SeenTree != "t" || st.Reviewed != "c2" || st.SeenMerge != "" {
+		t.Fatalf("after a reviewed merge: %+v", st)
+	}
+}
+
 // In a run that pushes without a review, a base merge the reviewer did not
 // approve is not "seen", even when its tree is one they approved: the review
 // before the merge shows it.
