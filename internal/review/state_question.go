@@ -44,6 +44,11 @@ type QuestionCard struct {
 	Replaced bool
 	// Answer is the sent answers in one line, for the folded card.
 	Answer string
+	// DigestGroups is what a digest card lists (digest.go), DigestCount how
+	// many entries that is, and DigestOpen whether the list shows.
+	DigestGroups []DigestGroupView
+	DigestCount  int
+	DigestOpen   bool
 
 	Thread []ThreadEntry
 	// ReplyingID and ReplyDraft are set while the card's reply form is open;
@@ -141,6 +146,11 @@ func (s HandcarState) questionCard(set QuestionSet, threads map[string][]ThreadE
 		InThread: s.inThread(set), Replaced: s.questionReplaced(set)}
 	if s.ReplyingID == set.ID {
 		c.ReplyingID, c.ReplyDraft = set.ID, s.ReplyDraft
+	}
+	if c.DigestCount = len(set.Digest); c.DigestCount > 0 {
+		if c.DigestOpen = s.DigestOpen[set.ID]; c.DigestOpen {
+			c.DigestGroups = s.digestGroups(set)
+		}
 	}
 	if rec, ok := s.EditRecords[set.Edit]; ok {
 		c.Rewrite = &Rewrite{Before: rec.Before, After: rec.After}

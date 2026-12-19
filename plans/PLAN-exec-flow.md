@@ -1,6 +1,6 @@
 # handcar exec: fewer stops, and only the questions that matter
 
-State: `Done: this plan's review, and Phase 1 on feat/exec-flow (#356, #372, #340 fixed; a Stop hook for #348). Next: Phase 2.`
+State: `Done: this plan's review, and Phases 1 and 2 on feat/exec-flow (#356, #372, #340 fixed; a Stop hook for #348; levels and the "Decided for you" card). Next: Phase 3.`
 
 A run stops for the reviewer too often and asks too much, so the reviewer clicks through and misses the questions that matter. This plan gives every question a level, shows only the high ones, lets the run go on by itself until the pull request is ready to merge, and fixes the bugs that strand a run. It covers #354, #356, #358, #360, #361, #362, #364, #365, #372, #340 and #348.
 
@@ -249,16 +249,23 @@ Each phase is one pull request, and a run is better after each.
 
 ### Phase 2: levels and the digest (5, 6, 8 to 14)
 
-- Audit: count the cards of r-e1a8's store by the new rules; expect 1 to 4 high.
+- Audit: count the cards of r-e1a8's store by the new rules; expect 1 to 4 high. Counted: 31 decisions, 3 or 4 of them high.
 - Implementation: the level field, the rules, the digest card, stable ids, settled cards, the prompts.
 - Acceptance:
-  - [ ] `/simplify`
-  - [ ] `TestBrief_Levels` covers every row of the contract's table
-  - [ ] `TestBrief_AgentCannotLower`, `TestBrief_MovedCardKeepsAnswer`, `TestBrief_ChangedLinesAskAgain`
-  - [ ] `TestE2E_ExecDigest`: 12 skipped tests and 20 decisions show as one digest card; Fine as is settles them; a pulled-out entry gets its own card
-  - [ ] `TestE2E_ExecReverseDecision`: picking the option that was not built sends the work back once, the next page shows only the redone lines, and the other answers stand
-  - [ ] The render goldens are regenerated and the diff is read
-- Learn: surprises only.
+  - [x] `/simplify` ✅: one level field instead of two, one reader of `should-have-asked.jsonl` (`library.AskedMarks`), one jump to a question's card (`jumpToQuestionSet`)
+  - [x] `TestBrief_Levels` ✅ covers every row of the contract's table
+  - [x] `TestBrief_AgentCannotLower`, `TestBrief_MovedCardKeepsAnswer`, `TestBrief_ChangedLinesAskAgain` ✅, and `TestBrief_ReversedEntryGoesBackOnce`
+  - [x] `TestE2E_ExecDigest` ✅: 20 decisions show as one digest card and 12 skipped tests as one high card; Fine as is settles them; a pulled-out entry gets its own card
+  - [x] `TestE2E_ExecReverseDecision` ✅: picking the option that was not built sends the work back once, with the answer first in the next task, and the other answers stand
+  - [x] The template signature is regenerated; the render goldens did not change (`TestTemplate.*Golden` ✅)
+  - [x] The full browser suite on the final code ✅ (`go test -tags browser ./...`, 1,790 s)
+- Learn:
+  - Twelve skipped tests are one high card ("12 places."), not entries of the digest. A skipped test is high by the contract, so it must hold the approval. Findings of one rule share a card.
+  - "The next page shows only the redone lines" is not built: no view of one round's changes exists. The card of a redone line says what the line was. Owned by Phase 4's review before the merge.
+  - A new medium entry that appears during a review still opens a new digest in that review. It stops doing so when the digest moves to the review before the merge (Phase 4).
+  - A card's id is made from its line's text, not its number, and a second card with the same text takes a count. `run.json` keeps what each card's line said, so a changed line can say what it was.
+  - The agent no longer asks each decision with `handcar ask`: handcar reads the decisions file and makes the cards. One older test relied on a decision with no level becoming a card of its own; it now marks its decisions high.
+  - `/simplify` left three things. The digest is still one of the run's cards, so loops over cards skip it by its rule. An older digest is closed by the shape of its id. Each entry's answer is read with one load of the store. Each is a larger change than this phase.
 
 ### Phase 3: ask once (15, 16, 21)
 

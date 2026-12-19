@@ -596,6 +596,11 @@ type HandcarState struct {
 	// unanswered step.
 	QuestionView  map[string]int    `json:"question_view"`
 	QuestionOther map[string]string `json:"question_other"`
+	// DigestOpen is the digest cards whose list is open, by set id.
+	DigestOpen map[string]bool `json:"digest_open"`
+	// ShouldHaveAsked is the digest entries the reviewer marked "You should
+	// have asked", by entry id (should-have-asked.jsonl).
+	ShouldHaveAsked map[string]bool `json:"should_have_asked"`
 
 	// Explanations are the agent's walkthroughs of the change (#115,
 	// .handcar/explain.jsonl), newest last, grounded by applyExplain. Re-read

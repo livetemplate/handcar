@@ -10,6 +10,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/livetemplate/handcar/internal/library"
 	"github.com/livetemplate/handcar/internal/review"
@@ -23,23 +25,78 @@ import (
 
 // BriefCard is one card a code review carries.
 type BriefCard struct {
-	ID    string `json:"id"`
-	Rule  string `json:"rule"`
+	ID   string `json:"id"`
+	Rule string `json:"rule"`
+	// Level is high, medium or low. High is what a run saved before levels
+	// has instead: only level reads it.
 	High  bool   `json:"high,omitempty"`
+	Level string `json:"level,omitempty"`
 	File  string `json:"file"`
 	Line  int    `json:"line,omitempty"` // 0 for the file as a whole
 	Side  string `json:"side,omitempty"` // "new" or "old"
 	Text  string `json:"text"`
 	Agent bool   `json:"agent,omitempty"` // the agent's own words
+	// Key is the text of the card's line. The id is made from it and not from
+	// the line's number, so a card that moved keeps its answer (and one whose
+	// line changed is asked again).
+	Key string `json:"key,omitempty"`
+	// Nth tells apart cards that say the same about the same text of one file.
+	Nth int `json:"nth,omitempty"`
+	// Of is what the id of a card that lists others is made from: their ids.
+	Of string `json:"of,omitempty"`
+	// Alt is what the agent did not build, and Cost what building it takes.
+	Alt  string `json:"alt,omitempty"`
+	Cost string `json:"cost,omitempty"`
+	// Note says why a card the reviewer settled is asked again.
+	Note string `json:"note,omitempty"`
+	// New marks a card no earlier round of this review carried.
+	New bool `json:"new,omitempty"`
+	// Settled marks a digest entry the reviewer already let stand.
+	Settled bool `json:"settled,omitempty"`
+	// Entries are what a digest card lists: every medium and low card.
+	Entries []BriefCard `json:"entries,omitempty"`
 }
 
 const (
 	briefFine   = "Fine as is"
 	briefChange = "Change it"
-	// briefMax is how many cards a code review carries; past it, the rest go
-	// into one card that lists them.
+	// briefMax is how many high cards a code review carries; past it, the rest
+	// go into one card that lists them.
 	briefMax = 6
+	// digestRule names the one card that lists what was decided without asking.
+	digestRule = "decided for you"
 )
+
+// level is the card's level; a card saved before levels is high or medium.
+func (c BriefCard) level() string {
+	switch {
+	case c.Level != "":
+		return c.Level
+	case c.High:
+		return review.LevelHigh
+	}
+	return review.LevelMedium
+}
+
+// high reports whether the card stands alone and holds the approval.
+func (c BriefCard) high() bool { return c.level() == review.LevelHigh }
+
+// where is the card's place, as file or file:line.
+func (c BriefCard) where() string {
+	if c.Line > 0 {
+		return c.File + ":" + strconv.Itoa(c.Line)
+	}
+	return c.File
+}
+
+// upperFirst is s with its first letter in upper case.
+func upperFirst(s string) string {
+	r, n := utf8.DecodeRuneInString(s)
+	if n == 0 {
+		return s
+	}
+	return string(unicode.ToUpper(r)) + s[n:]
+}
 
 var (
 	testFileRE   = regexp.MustCompile(`(_test\.go|\.test\.[a-z]+|\.spec\.[a-z]+)$|(^|/)test_[^/]*\.py$`)
@@ -51,7 +108,21 @@ var (
 	depLineRE    = regexp.MustCompile(`^\s*((require\s+)?[a-z0-9.-]+\.[a-z]+/\S+\s+v\d|"[^"]+":\s*"[\^~]?\d|[A-Za-z0-9_.-]+\s*(==|>=|~=)|[a-z0-9_-]+\s*=\s*"\d)`)
 	hunkRE       = regexp.MustCompile(`^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@`)
 	decisionAtRE = regexp.MustCompile(`\s(\S+?):(\d+)\.?\s*$`)
+	// A decision's line: "[high] What was built; not what was not (2 hours to redo). file:12"
+	decisionLevelRE = regexp.MustCompile(`^\[(high|medium|low)\]\s*`)
+	decisionAltRE   = regexp.MustCompile(`;\s+not\s+(.+?)(?:\s*\(([^()]*to redo)\))?\.?$`)
 )
+
+// keyMax bounds the line text a card keeps.
+const keyMax = 200
+
+func lineKey(s string) string {
+	s = strings.TrimSpace(s)
+	if r := []rune(s); len(r) > keyMax {
+		s = string(r[:keyMax])
+	}
+	return s
+}
 
 // briefFindings is what exec's rules find in the diff between the run's base
 // and the work's tree in the repository r is on.
@@ -61,9 +132,10 @@ func briefFindings(ctx context.Context, r *Run, tree string) ([]BriefCard, error
 		return nil, err
 	}
 	var cards []BriefCard
-	add := func(rule string, high bool, file string, line int, side, text string) {
-		cards = append(cards, BriefCard{Rule: rule, High: high, File: file, Line: line, Side: side, Text: text})
+	add := func(rule, level, file string, line int, side, text, key string) {
+		cards = append(cards, BriefCard{Rule: rule, Level: level, File: file, Line: line, Side: side, Text: text, Key: lineKey(key)})
 	}
+	const high, medium = review.LevelHigh, review.LevelMedium
 	// Every changed path, a mode or binary change included, from git's own
 	// list: the line diff below has no header for those.
 	names, err := gitRaw(ctx, r.Worktree, nil, "diff", "--name-status", "-z", "--no-renames", r.from(), tree)
@@ -74,10 +146,10 @@ func briefFindings(ctx context.Context, r *Run, tree string) ([]BriefCard, error
 	for i := 0; i+1 < len(fields); i += 2 {
 		status, path := fields[i], fields[i+1]
 		if status == "D" {
-			add("deleted file", false, path, 0, "", "The work deletes this file.")
+			add("deleted file", medium, path, 0, "", "The work deletes this file.", "")
 		}
 		if ciFileRE.MatchString(path) {
-			add("CI or hook change", true, path, 0, "", "The work changes a CI or hook file.")
+			add("CI or hook change", high, path, 0, "", "The work changes a CI or hook file.", "")
 		}
 	}
 	var file string
@@ -108,11 +180,11 @@ func briefFindings(ctx context.Context, r *Run, tree string) ([]BriefCard, error
 			text := l[1:]
 			switch {
 			case testFileRE.MatchString(file) && skipRE.MatchString(text):
-				add("skipped test", true, file, newLn, "new", "This line skips a test.")
+				add("skipped test", high, file, newLn, "new", "This line skips a test.", text)
 			case suppressRE.MatchString(text):
-				add("lint suppression", true, file, newLn, "new", "This line turns a lint check off.")
+				add("lint suppression", high, file, newLn, "new", "This line turns a lint check off.", text)
 			case depFileRE.MatchString(file) && depLineRE.MatchString(text):
-				add("new dependency", false, file, newLn, "new", "This line adds a dependency.")
+				add("new dependency", medium, file, newLn, "new", "This line adds a dependency.", text)
 			}
 			if testFileRE.MatchString(file) && assertRE.MatchString(text) {
 				removedAsserts = nil // an assertion took the removed one's place
@@ -120,7 +192,7 @@ func briefFindings(ctx context.Context, r *Run, tree string) ([]BriefCard, error
 			newLn++
 		case strings.HasPrefix(l, "-") && !strings.HasPrefix(l, "---"):
 			if !deleted && testFileRE.MatchString(file) && assertRE.MatchString(l[1:]) {
-				removedAsserts = append(removedAsserts, BriefCard{Rule: "removed assertion", High: true, File: file, Line: oldLn, Side: "old", Text: "The work removes this assertion, and puts none in its place."})
+				removedAsserts = append(removedAsserts, BriefCard{Rule: "removed assertion", Level: high, File: file, Line: oldLn, Side: "old", Text: "The work removes this assertion, and puts none in its place.", Key: lineKey(l[1:])})
 			}
 			oldLn++
 		}
@@ -139,7 +211,15 @@ func briefDecisions(r *Run, decisions string) []BriefCard {
 		if text == "" || strings.HasPrefix(text, "#") {
 			continue
 		}
-		c := BriefCard{Rule: "the agent's decision", Text: text, Agent: true}
+		// The agent says how much the decision matters; unsaid, it is medium.
+		c := BriefCard{Rule: "the agent's decision", Agent: true, Level: review.LevelMedium}
+		if m := decisionLevelRE.FindStringSubmatch(text); m != nil {
+			c.Level, text = m[1], text[len(m[0]):]
+		}
+		c.Text = text
+		if m := decisionAltRE.FindStringSubmatch(c.said()); m != nil {
+			c.Alt, c.Cost = strings.TrimSpace(m[1]), strings.TrimSpace(m[2])
+		}
 		if m := decisionAtRE.FindStringSubmatch(" " + text); m != nil {
 			file := m[1]
 			if r.Name != "" {
@@ -148,6 +228,7 @@ func briefDecisions(r *Run, decisions string) []BriefCard {
 			n, _ := strconv.Atoi(m[2])
 			if _, err := os.Stat(filepath.Join(r.Worktree, filepath.FromSlash(file))); err == nil && n > 0 && !strings.Contains(path.Clean(file), "..") {
 				c.File, c.Line, c.Side = file, n, "new"
+				c.Key = lineKey(lineOf(filepath.Join(r.Worktree, filepath.FromSlash(file)), n))
 			}
 		}
 		cards = append(cards, c)
@@ -155,63 +236,203 @@ func briefDecisions(r *Run, decisions string) []BriefCard {
 	return cards
 }
 
-// briefCards is the code review's cards: high ones first, then low, at most
-// briefMax; the rest go into one card that lists them. Each has an id named
-// for what it says, so a card asked again keeps its answer, unless that answer
-// sent the work back.
+// lineOf is line n of the file at path, or "".
+func lineOf(path string, n int) string {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return ""
+	}
+	lines := strings.SplitN(string(data), "\n", n+1)
+	if n < 1 || n > len(lines) {
+		return ""
+	}
+	return lines[n-1]
+}
+
+// briefCards is the review's cards. A high card stands alone: findings of one
+// rule as one card, at most briefMax, the rest in one card that lists them.
+// Every medium and low card is an entry of one digest card, which the
+// reviewer can let stand with one tap. Each has an id named for what it says
+// and the text of its line, so a card asked again keeps its answer, unless
+// that answer sent the work back or its line changed.
 func (r *Run) briefCards(found, decisions []BriefCard) []BriefCard {
 	all := append(slices.Clone(found), decisions...)
-	slices.SortStableFunc(all, func(a, b BriefCard) int {
-		switch {
-		case a.High == b.High:
-			return 0
-		case a.High:
-			return -1
+	same := map[string]int{}
+	for i := range all {
+		c := &all[i]
+		c.Level = c.level()
+		if c.Agent && c.File != "" {
+			// The agent can raise a level, and cannot lower what a rule found
+			// at the same place.
+			for _, f := range found {
+				if f.File == c.File && (f.Line == 0 || f.Line == c.Line) {
+					c.Level = review.HigherLevel(c.Level, f.level())
+				}
+			}
+			if was, ok := r.BriefLines[c.stable()]; ok && was != c.Key {
+				c.Note = "Its line changed since you saw it. It was: " + was
+			}
 		}
-		return 1
-	})
-	var placed, rest []BriefCard
+		k := c.id()
+		c.Nth = same[k]
+		same[k]++
+		if r.BriefReversed[c.stable()] {
+			c.Note = "Changed at your word."
+		}
+	}
+	var high, rest []BriefCard
 	for _, c := range all {
-		if c.File != "" && len(placed) < briefMax-1 {
-			placed = append(placed, c)
+		if c.high() {
+			high = append(high, c)
 		} else {
 			rest = append(rest, c)
 		}
 	}
-	if len(rest) == 1 && rest[0].File != "" && len(placed) < briefMax {
-		placed, rest = append(placed, rest[0]), nil
+	var placed, over []BriefCard
+	for _, c := range groupFindings(high) {
+		if c.File != "" && len(placed) < briefMax-1 {
+			placed = append(placed, c)
+		} else {
+			over = append(over, c)
+		}
 	}
-	if rest != nil {
-		var lines []string
-		high := false
-		for _, c := range rest {
-			where := ""
-			if c.File != "" {
-				where = " (" + c.File + ":" + strconv.Itoa(c.Line) + ")"
-			}
-			// One line each: the card shows them as a list.
-			line := "• " + c.Rule + where + ": " + c.Text
-			if c.Agent {
-				line = "• " + c.Text + where
-			}
-			lines = append(lines, line)
-			high = high || c.High
+	if len(over) == 1 && over[0].File != "" && len(placed) < briefMax {
+		placed, over = append(placed, over[0]), nil
+	}
+	if over != nil {
+		var lines, ids []string
+		for _, c := range over {
+			lines = append(lines, c.listed())
+			ids = append(ids, c.id())
 		}
 		file := ""
 		if len(placed) > 0 {
 			file = placed[0].File
 		}
-		placed = append(placed, BriefCard{Rule: "more", High: high, File: file, Text: strings.Join(lines, "\n")})
+		placed = append(placed, BriefCard{Rule: "more", Level: review.LevelHigh, File: file, Text: strings.Join(lines, "\n"), Of: strings.Join(ids, " ")})
 	}
+	file := ""
 	for i := range placed {
 		placed[i].ID = r.cardID(placed[i])
+		if file == "" {
+			file = placed[i].File
+		}
+	}
+	if d, ok := r.digestCard(rest, file); ok {
+		placed = append(placed, d)
 	}
 	return placed
 }
 
-// id names the card for what it says, so a card asked again keeps its answer.
+// listed is the card as one line of a card that lists several.
+func (c BriefCard) listed() string {
+	where := ""
+	if c.File != "" {
+		where = " (" + c.where() + ")"
+	}
+	if c.Agent {
+		return "• " + c.Text + where
+	}
+	return "• " + c.Rule + where + ": " + c.Text
+}
+
+// groupFindings puts the findings of one rule on one card when there are
+// several, at the first one's line: twelve skipped tests are one judgment.
+func groupFindings(cards []BriefCard) []BriefCard {
+	by := map[string][]BriefCard{}
+	for _, c := range cards {
+		if !c.Agent {
+			by[c.Rule] = append(by[c.Rule], c)
+		}
+	}
+	var out []BriefCard
+	for _, c := range cards {
+		g := by[c.Rule]
+		switch {
+		case c.Agent || len(g) == 1:
+			out = append(out, c)
+		case g != nil:
+			var lines, ids []string
+			for _, m := range g {
+				line := "• " + m.where()
+				if m.Line > 0 {
+					line += "  " + m.Key
+				}
+				lines = append(lines, line)
+				ids = append(ids, m.id())
+			}
+			out = append(out, BriefCard{Rule: c.Rule, Level: review.LevelHigh, File: c.File, Line: c.Line, Side: c.Side,
+				Text: strconv.Itoa(len(g)) + " places.\n" + strings.Join(lines, "\n"), Of: strings.Join(ids, " ")})
+			by[c.Rule] = nil // listed
+		}
+	}
+	return out
+}
+
+// digestCard is the one card that lists entries, the medium and low cards,
+// on file. Its id names the entries the reviewer has not let stand yet, so
+// it is asked again only when there is one.
+func (r *Run) digestCard(entries []BriefCard, file string) (BriefCard, bool) {
+	if len(entries) == 0 {
+		return BriefCard{}, false
+	}
+	var open, ids []string
+	for i := range entries {
+		e := &entries[i]
+		e.ID = r.cardID(*e)
+		e.Settled = r.BriefSettled[e.ID]
+		ids = append(ids, e.ID)
+		if !e.Settled {
+			open = append(open, e.ID)
+		}
+		if file == "" {
+			file = e.File
+		}
+	}
+	id := r.BriefDigest
+	if len(open) > 0 || id == "" {
+		if len(open) == 0 {
+			open = ids
+		}
+		// No "-c": every digest is of one family, so a newer one closes the older.
+		id = besideQuestion + "brief-digest-" + hashBytes([]byte(strings.Join(open, " ")))[:10]
+	}
+	return BriefCard{ID: id, Rule: digestRule, Level: review.LevelMedium, File: file, Entries: entries}, true
+}
+
+// flat is the cards with the digest's entries beside them.
+func flat(cards []BriefCard) []BriefCard {
+	var out []BriefCard
+	for _, c := range cards {
+		out = append(out, c)
+		out = append(out, c.Entries...)
+	}
+	return out
+}
+
+// said is the card's text without the place it names.
+func (c BriefCard) said() string {
+	if c.Agent {
+		if loc := decisionAtRE.FindStringIndex(" " + c.Text); loc != nil {
+			return strings.TrimSpace((" " + c.Text)[:loc[0]])
+		}
+	}
+	return c.Text
+}
+
+// stable names what the card says, whatever its line holds.
+func (c BriefCard) stable() string {
+	return hashBytes([]byte(c.Rule + "\x00" + c.File + "\x00" + c.said()))[:16]
+}
+
+// id names the card for what it says and the text of its line, never the
+// line's number, so a card that moved keeps its answer.
 func (c BriefCard) id() string {
-	return besideQuestion + "brief-" + hashBytes([]byte(c.Rule + "\x00" + c.File + "\x00" + strconv.Itoa(c.Line) + "\x00" + c.Text))[:10] + "-c"
+	what := c.Of
+	if what == "" {
+		what = c.File + "\x00" + c.Key + "\x00" + c.said() + "\x00" + strconv.Itoa(c.Nth)
+	}
+	return besideQuestion + "brief-" + hashBytes([]byte(c.Rule + "\x00" + what))[:10] + "-c"
 }
 
 // cardID is c's id on the review. An answer that sent the work back is used up,
@@ -227,25 +448,83 @@ func (r *Run) cardID(c BriefCard) string {
 
 // question is the card as a question on the review.
 func (c BriefCard) question() review.QuestionSet {
+	if c.Rule == digestRule {
+		return c.digestQuestion()
+	}
 	prompt := c.Rule + ": " + c.Text
 	if c.Agent {
-		prompt = "The agent decided: " + c.Text
+		// On its line, the card needs no path; listed with others, it keeps it.
+		prompt = "The agent decided: " + c.said()
 	}
 	ask := " Fine as is?"
-	switch c.Rule {
-	case "more":
+	switch {
+	case c.Rule == "more":
 		prompt, ask = "More for you to judge:\n"+c.Text, "\n\nFine as is?"
-	case sendRule:
+	case c.Rule == sendRule:
 		prompt, ask = sendRule+":\n"+c.Text, "\n\nFine as is?"
+	case strings.Contains(c.Text, "\n"):
+		ask = "\n\nFine as is?"
 	}
-	q := review.QuestionSet{ID: c.ID, File: c.File, NoWork: true, Kind: review.QuestionKindFile,
-		Steps: []review.QuestionStep{{ID: "judge", Header: map[bool]string{true: "Check this", false: "Worth a look"}[c.High],
-			Prompt: prompt + ask,
-			Options: []review.QuestionOption{{Label: briefFine},
-				{Label: briefChange, Detail: "The work goes back to the agent. Say what to change under Something else."}}}}}
+	if c.Note != "" {
+		prompt = "Asked again. " + c.Note + "\n\n" + prompt
+	}
+	other := review.QuestionOption{Label: briefChange, Detail: "The work goes back to the agent. Say what to change under Something else."}
+	if c.Alt != "" {
+		// What the agent did not build is the other choice.
+		other = review.QuestionOption{Label: upperFirst(c.Alt), Detail: "The agent did not build this. The work goes back to the agent."}
+		if c.Cost != "" {
+			other.Detail = "The agent did not build this: " + c.Cost + ". The work goes back to the agent."
+		}
+	}
+	q := review.QuestionSet{ID: c.ID, File: c.File, NoWork: true, Kind: review.QuestionKindFile, Level: c.level(),
+		Steps: []review.QuestionStep{{ID: "judge", Header: map[bool]string{true: "Check this", false: "Worth a look"}[c.high()],
+			Prompt:  prompt + ask,
+			Options: []review.QuestionOption{{Label: briefFine}, other}}}}
 	if c.Line > 0 {
 		q.Kind, q.FromLine, q.ToLine, q.Side = review.QuestionKindLine, c.Line, c.Line, c.Side
 	}
+	return q
+}
+
+// digestQuestion is the digest card as a question: one tap lets every entry
+// stand, and each entry carries the question it becomes when pulled out.
+func (c BriefCard) digestQuestion() review.QuestionSet {
+	decided, found, fresh := 0, 0, 0
+	q := review.QuestionSet{ID: c.ID, File: c.File, NoWork: true, Kind: review.QuestionKindFile, Level: c.level()}
+	for _, e := range c.Entries {
+		entry := review.DigestEntry{Text: e.said(), Alt: e.Alt, Cost: e.Cost, New: e.New, Settled: e.Settled, Note: e.Note}
+		if e.Agent {
+			decided++
+			entry.Group = "The agent decided"
+		} else {
+			found++
+			entry.Group = upperFirst(e.Rule)
+			if e.Key != "" {
+				entry.Text = e.Key
+			}
+		}
+		if e.New {
+			fresh++
+		}
+		if e.File == "" {
+			e.File = c.File // nowhere of its own: asked on the digest's file
+		}
+		entry.Set = e.question()
+		q.Digest = append(q.Digest, entry)
+	}
+	var parts []string
+	if decided > 0 {
+		parts = append(parts, fmt.Sprintf("The agent made %d decision%s without asking", decided, library.Plural(decided)))
+	}
+	if found > 0 {
+		parts = append(parts, fmt.Sprintf("handcar found %d thing%s worth a look", found, library.Plural(found)))
+	}
+	prompt := strings.Join(parts, ", and ") + "."
+	if fresh > 0 {
+		prompt += fmt.Sprintf(" %d %s new since the last round.", fresh, map[bool]string{true: "is", false: "are"}[fresh == 1])
+	}
+	q.Steps = []review.QuestionStep{{ID: "judge", Header: "Decided for you", Prompt: prompt + " Fine as is?",
+		Options: []review.QuestionOption{{Label: briefFine}}}}
 	return q
 }
 
@@ -266,6 +545,37 @@ func (d Deps) briefQuestions(ctx context.Context, r *Run) ([]review.QuestionSet,
 	decisions, _ := os.ReadFile(d.path(r, decisionsFile))
 	r.Brief = r.briefCards(found, briefDecisions(r, string(decisions)))
 	r.BriefFrom = tree + ":" + hashBytes(decisions)
+	// Which cards no earlier round carried, and the line each decision sat on.
+	first, fresh := r.BriefAsked == nil, 0
+	if first {
+		r.BriefAsked = map[string]bool{}
+	}
+	if r.BriefLines == nil {
+		r.BriefLines = map[string]string{}
+	}
+	mark := func(c *BriefCard) {
+		if c.New = !first && !r.BriefAsked[c.ID] && c.Rule != digestRule; c.New {
+			fresh++
+		}
+		r.BriefAsked[c.ID] = true
+		if c.Agent && c.File != "" {
+			r.BriefLines[c.stable()] = c.Key
+		}
+	}
+	for i := range r.Brief {
+		c := &r.Brief[i]
+		for k := range c.Entries {
+			mark(&c.Entries[k])
+		}
+		mark(c)
+		if c.Rule == digestRule {
+			r.BriefDigest = c.ID
+		}
+	}
+	r.BriefReversed = nil // said once, on the cards just made
+	if fresh > 0 {
+		fmt.Fprintf(d.Out, "BRIEF  %d new since the last round\n", fresh)
+	}
 	var out []review.QuestionSet
 	for _, c := range r.Brief {
 		if c.File == "" {
@@ -277,39 +587,65 @@ func (d Deps) briefQuestions(ctx context.Context, r *Run) ([]review.QuestionSet,
 }
 
 // briefAfterApproval is what the cards say once the reviewer approved the code:
-// notes to send the work back with when any card says Change it, or why the
-// approval cannot count yet when a high card has no answer.
+// notes to send the work back with when any card asks for a change, or why the
+// approval cannot count yet when a high card has no answer. An entry of the
+// digest is answered only when the reviewer pulled it out; unanswered, it stands.
 func (d Deps) briefAfterApproval(r *Run) (back []string, hold string) {
 	open := 0
-	for _, c := range r.Brief {
-		if c.File == "" {
-			continue
+	settle := func(id string) {
+		if r.BriefSettled == nil {
+			r.BriefSettled = map[string]bool{}
 		}
+		r.BriefSettled[id] = true
+	}
+	// judge reads c's answer: whether it lets c stand, or asks for a change.
+	judge := func(c BriefCard) (fine, changed bool) {
 		picked, typed, err := d.Reviews.StepAnswer(r.ReviewStore, c.ID, "judge")
-		change := slices.Contains(picked, briefChange) || strings.TrimSpace(typed) != ""
+		typed = strings.TrimSpace(typed)
+		change := typed != "" || (len(picked) > 0 && !slices.Contains(picked, briefFine))
 		switch {
 		case err != nil:
+			return false, false
 		case change && d.Reviews.Handled(r.ReviewStore, c.ID):
 			// The agent acted on it during the review, after the answer: no
 			// open request (#356). The timeline says so, since the agent's
 			// mark is what let the approval pass.
 			d.Store.record(r.ID, Entry{Note: "The reviewer asked for a change on a card (" + c.Rule + ": " + c.Text + "). The agent marked it done during the review, so the work was not sent back."})
+		case change && c.Rule == digestRule:
+			back = append(back, "The reviewer said about the decisions you made without asking: "+typed)
 		case change:
-			where := c.File
-			if c.Line > 0 {
-				where += ":" + strconv.Itoa(c.Line)
+			note := "The reviewer asked for a change at " + c.where() + " (" + c.Rule + ": " + c.Text + ")."
+			if len(picked) > 0 && picked[0] != briefChange {
+				note += " They chose what you did not build: " + picked[0] + "."
 			}
-			note := "The reviewer asked for a change at " + where + " (" + c.Rule + ": " + c.Text + ")."
-			if t := strings.TrimSpace(typed); t != "" {
-				note += " They said: " + t
+			if typed != "" {
+				note += " They said: " + typed
 			}
 			back = append(back, note)
 			if r.BriefBack == nil {
 				r.BriefBack = map[string]int{}
 			}
 			r.BriefBack[c.id()]++
-		case len(picked) == 0 && c.High:
+			// The next review says so on the card, whatever its line holds then.
+			if r.BriefReversed == nil {
+				r.BriefReversed = map[string]bool{}
+			}
+			r.BriefReversed[c.stable()] = true
+		case len(picked) == 0 && c.high():
 			open++
+		}
+		return len(picked) > 0 && !change, change
+	}
+	for _, c := range r.Brief {
+		if c.File == "" {
+			continue
+		}
+		stands, _ := judge(c)
+		for _, e := range c.Entries {
+			// Let stand by its own answer, or with the whole digest.
+			if fine, changed := judge(e); fine || (stands && !changed) {
+				settle(e.ID)
+			}
 		}
 	}
 	if back != nil || open == 0 {
@@ -342,11 +678,12 @@ func (d Deps) briefChanged(ctx context.Context, r *Run, tree string) (bool, erro
 		return false, err
 	}
 	carried := map[string]bool{}
-	for _, c := range r.Brief {
+	for _, c := range flat(r.Brief) {
 		carried[c.ID] = true
 	}
-	for _, c := range r.briefCards(found, briefDecisions(r, string(decisions))) {
-		if c.File != "" && !carried[c.ID] {
+	// The digest's own id follows its entries; they are what counts.
+	for _, c := range flat(r.briefCards(found, briefDecisions(r, string(decisions)))) {
+		if c.Rule != digestRule && c.File != "" && !carried[c.ID] {
 			return true, nil
 		}
 	}

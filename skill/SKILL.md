@@ -625,6 +625,16 @@ JSON
   one-line `detail` on what it means for the user. **Always set `recommended`** to the
   option you would pick. The reviewer can always type their own answer, so don't add
   an "other" option.
+- **Say how much it matters** with `"level"`:
+  - `high`: a change to what a user of the product sees or can do, a public
+    API, stored data, the architecture or the scope.
+  - `medium` (the default): a choice between two designs inside the code.
+  - `low`: tests, wording, a refactor or tooling.
+
+  In a `handcar exec` run only a high question stops the reviewer. For a medium
+  or low one, take the option you would recommend. Note it in the run's
+  decisions file, as the task says. The reviewer sees those as one list and can
+  reverse any of them.
 - **Several things to settle at once?** Put up to four questions in one set's `steps`
   (give each a short `header`); the reviewer steps through them and sends them
   together. Use `"multi": true` for a question with any number of answers.

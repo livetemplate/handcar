@@ -15,7 +15,8 @@ import (
 
 // TestE2E_ExecBrief: the code review carries the decisions brief. A line
 // that turns a lint check off gets a card on that line, at phone width; it
-// holds the approval until answered, and Fine as is lets the work go on.
+// holds the approval until answered, and Fine as is lets the work go on. The
+// agent's decisions that name no high line are listed on one digest card.
 func TestE2E_ExecBrief(t *testing.T) {
 	e := newExecRun(t)
 	e.goal = "## Done when\n- `test -f done.txt` exits 0.\n\n## Must stay true\n- `a.txt` stays as it is.\n"
@@ -46,23 +47,21 @@ func TestE2E_ExecBrief(t *testing.T) {
 	if err := chromedp.Run(ctx, chromedp.WaitVisible(card, chromedp.ByQuery), chromedp.Evaluate(`[...document.querySelectorAll('`+card+`')].map(c => c.innerText.replace(/\n/g, ' ')).join(' | ')`, &cards)); err != nil {
 		t.Fatalf("no brief card on the review: %v%s", err, diag())
 	}
+	// The decision on the suppressed line is high with it: the agent cannot
+	// lower what a rule found there.
 	if !strings.Contains(cards, "lint suppression: This line turns a lint check off.") || !strings.Contains(cards, "The agent decided: Kept the name Login.") || !strings.Contains(cards, "L3") {
 		t.Errorf("cards: %s", cards)
 	}
-	// Decisions with no line of their own share one card, one line each.
-	var more string
-	if err := chromedp.Run(ctx, chromedp.Evaluate(`(() => { const p = [...document.querySelectorAll('`+card+` .question-prompt')].find(p => p.innerText.startsWith('More for you to judge')); return p ? p.innerText : '' })()`, &more)); err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(more, "\n• Chose a map over a slice.\n• Rounded the lifetime up.") {
-		t.Errorf("the shared card is not a list: %q%s", more, diag())
+	// The other decisions are one digest card.
+	if !strings.Contains(cards, "The agent made 2 decisions without asking. Fine as is?") || !strings.Contains(cards, "Look through them (2)") {
+		t.Errorf("no digest card: %s%s", cards, diag())
 	}
 	// Approved with the high card unanswered: the review opens again, saying why.
 	if err := chromedp.Run(p.ctx, chromedp.EmulateReset()); err != nil {
 		t.Fatal(err)
 	}
 	e.end(p, "approveAndEnd", execrun.ReviewApproved, diag)
-	if out = e.exec("next", e.id); !strings.Contains(out, "BRIEF  1 marked card still to answer") {
+	if out = e.exec("next", e.id); !strings.Contains(out, "BRIEF  2 marked cards still to answer") {
 		t.Fatalf("the approval counted with a card unanswered:\n%s", out)
 	}
 	p, diag = e.review(out, "code-review.log")
@@ -72,8 +71,9 @@ func TestE2E_ExecBrief(t *testing.T) {
 	if err := chromedp.Run(ctx, chromedp.WaitVisible(high, chromedp.ByQuery)); err != nil {
 		t.Fatalf("the card is not on the reopened review: %v%s", err, diag())
 	}
-	// Answer each card Fine as is, allow the commit, approve: the work goes on.
-	for i := 0; i < 2; i++ {
+	// Answer each card Fine as is (the digest and the two high ones), allow
+	// the commit, approve: the work goes on.
+	for i := 0; i < 3; i++ {
 		tapIn(t, p, high+` .question-option-form:nth-of-type(1) button[name='pickQuestionOption']`, "Fine as is", diag)
 		_ = chromedp.Run(ctx, chromedp.Sleep(400*time.Millisecond))
 	}

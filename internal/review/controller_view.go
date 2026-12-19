@@ -495,10 +495,14 @@ func (c *HandcarController) JumpToQuestion(state HandcarState, ctx *livetemplate
 	if err != nil {
 		return state, fmt.Errorf("jumpToQuestion: %w", err)
 	}
-	id, line := set.ID, set.ToLine
-	state, err = c.selectFileForJump(state, set.File)
+	return c.jumpToQuestionSet(state, *set)
+}
+
+// jumpToQuestionSet opens set's file and scrolls its card into view.
+func (c *HandcarController) jumpToQuestionSet(state HandcarState, set QuestionSet) (HandcarState, error) {
+	state, err := c.selectFileForJump(state, set.File)
 	if err == nil {
-		state.scrollToQuestion(id, line)
+		state.scrollToQuestion(set.ID, set.ToLine)
 	}
 	return state, err
 }

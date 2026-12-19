@@ -34,6 +34,9 @@ type fakeReviews struct {
 	watches int
 	acks    []string        // what exec told the reviewer on a question's card
 	handled map[string]bool // the question sets the agent marked done
+	// cards and cardTyped are the answers to single brief cards, by id.
+	cards     map[string][]string
+	cardTyped map[string]string
 }
 
 func (f *fakeReviews) Open(_ context.Context, o OpenRequest) (Review, error) {
@@ -58,7 +61,10 @@ func (f *fakeReviews) Answer(string, string) ([]string, string, error) {
 	return f.picked, f.typed, nil
 }
 
-func (f *fakeReviews) StepAnswer(_, _, step string) ([]string, string, error) {
+func (f *fakeReviews) StepAnswer(_, id, step string) ([]string, string, error) {
+	if picked, ok := f.cards[id]; ok {
+		return picked, f.cardTyped[id], nil
+	}
 	if picked, ok := f.steps[step]; ok {
 		return picked, "", nil
 	}

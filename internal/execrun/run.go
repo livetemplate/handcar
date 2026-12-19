@@ -221,6 +221,18 @@ type Run struct {
 	Brief []BriefCard `json:"brief,omitempty"`
 	// BriefBack counts, for each card, the answers that sent the work back.
 	BriefBack map[string]int `json:"brief_back,omitempty"`
+	// BriefSettled is the digest entries the reviewer let stand, by id.
+	BriefSettled map[string]bool `json:"brief_settled,omitempty"`
+	// BriefDigest is the id of the last digest card asked.
+	BriefDigest string `json:"brief_digest,omitempty"`
+	// BriefAsked is every card a round of the review carried, by id.
+	BriefAsked map[string]bool `json:"brief_asked,omitempty"`
+	// BriefLines is the text of the line each of the agent's decisions sat on
+	// when it was last asked.
+	BriefLines map[string]string `json:"brief_lines,omitempty"`
+	// BriefReversed is the cards whose answer sent the work back, until the
+	// next review says so on them.
+	BriefReversed map[string]bool `json:"brief_reversed,omitempty"`
 	// BriefFrom names the work and decisions the cards were made from: when
 	// the approved work is the same, the cards need no second look.
 	BriefFrom string `json:"brief_from,omitempty"`

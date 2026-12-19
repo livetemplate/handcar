@@ -491,6 +491,44 @@ leaves the ticket as the run last moved it and prints the command that puts it
 back. `resume` and `next` on a detached run say there is nothing to continue,
 and print the command that adopts its worktree to make it a run again.
 
+### What you are asked at the code review
+
+The code review stops you only for what matters. Every decision has a level:
+
+| Level | Who sets it | What |
+|---|---|---|
+| high | handcar, from the change | a CI or hook file, a skipped test, a removed assertion, a lint check turned off |
+| high | the agent | a change to what a user of the product sees or can do, a public API, stored data, the architecture, the scope |
+| medium | handcar, from the change | a new dependency, a deleted file |
+| medium | the agent | a choice between two designs inside the code |
+| low | the agent | tests, wording, a refactor, tooling |
+
+The agent can raise a level and cannot lower one: a decision it calls low, on
+a line where handcar found something high, is high.
+
+- **A high decision gets a card of its own** on its line, and holds your
+  approval until you answer it. Several findings of one kind, such as twelve
+  skipped tests, share one card. The agent's card offers what it built
+  (**Fine as is**) and what it did not build, with what it takes to redo.
+- **Everything else is one card, "Decided for you".** One tap on
+  **Fine as is** lets all of it stand. **Look through them** opens the list.
+- **Pull out** gives a line of the list its own card, with both options. Pick
+  what the agent did not build and the work goes back to it once, with your
+  answer first in its next task. Your other answers stand.
+- **You should have asked** tells the agent that a line should have stopped
+  for you. It changes nothing in this review; handcar's learning reads it.
+
+A card you answered is not asked again when it only moved. It is asked again
+when its line changed, and then says what the line was. Each round says how
+many cards are new.
+
+The agent writes its decisions in the run's decisions file, one line each:
+
+```
+- [high] One saved copy per session; not a copy per tab (about 1 hour to redo). docs/guides/sessions.md:154
+- [low] The tag accepts spaces and any order; not only persist,sync. state.go:366
+```
+
 ### Several repositories
 
 A task can span repositories that sit side by side. You name none of them. The
@@ -1131,6 +1169,7 @@ Alongside `comments.csv`, `.handcar/` holds a set of sidecar files. Those the
 | `questions.jsonl` | **agent** (`handcar ask`) | question sets with options, deduped by set id, last write wins (durable, append-only) |
 | `question-answers.jsonl` | server | the reviewer's picks per question set (durable) |
 | `question-status.jsonl` | server | the reviewer's resolve and hide per question set (durable) |
+| `should-have-asked.jsonl` | server | the decisions the reviewer marked "You should have asked" on a digest card (durable) |
 | `agent-replies.jsonl` | **agent** (`handcar reply`) | agent thread replies (durable) |
 | `reviewer-replies.jsonl` | server | reviewer thread replies (durable) |
 | `llm-status.json` | **agent** (`handcar status`) | the agent's live working/done status (reset each launch) |

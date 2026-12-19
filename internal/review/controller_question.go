@@ -65,8 +65,11 @@ func loadQuestionState(csvPath string, state *HandcarState) {
 // no sets reads none of them.
 func loadQuestionAnswerState(csvPath string, state *HandcarState) {
 	if len(state.QuestionSets) == 0 {
-		state.QuestionAnswers, state.QuestionsDone, state.QuestionStatus = nil, nil, nil
+		state.QuestionAnswers, state.QuestionsDone, state.QuestionStatus, state.ShouldHaveAsked = nil, nil, nil, nil
 		return
+	}
+	if slices.ContainsFunc(state.QuestionSets, func(s QuestionSet) bool { return len(s.Digest) > 0 }) {
+		state.ShouldHaveAsked = loadShouldHaveAsked(csvPath)
 	}
 	state.QuestionAnswers = loadQuestionAnswers(QuestionAnswersPath(csvPath))
 	state.QuestionsDone = DoneMarks(csvPath)

@@ -226,6 +226,8 @@ func (s HandcarState) evidenceWhere(e library.Evidence) string {
 		w = "your edit"
 	case library.EvidenceAnswer:
 		w = "your reason for an edit"
+	case library.EvidenceAsked:
+		w = "a decision you wanted to be asked about"
 	}
 	if e.File != "" {
 		w += " · " + e.File

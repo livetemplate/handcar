@@ -26,6 +26,9 @@ const (
 	// about an edit: why they made it, as the option they picked or the reason
 	// they typed. One edit and its answer are enough for a lesson.
 	EvidenceAnswer = "answer"
+	// EvidenceAsked is a decision the agent made without asking that the
+	// reviewer marked "You should have asked": the agent rated it too low.
+	EvidenceAsked = "should-have-asked"
 )
 
 // Evidence is one real record a learning cites — a comment, a suggestion or a
@@ -57,6 +60,7 @@ const (
 	QuizFile            = "quiz.jsonl"
 	QuestionsFile       = "questions.jsonl"
 	QuestionAnswersFile = "question-answers.jsonl"
+	ShouldHaveAskedFile = "should-have-asked.jsonl"
 	VersionsDirName     = "versions"
 	TimelineFileName    = "timeline.jsonl"
 	// TargetsDir is where a directory's per-target (single-file review) stores
@@ -162,7 +166,55 @@ func Resolve(ref string) (Evidence, error) {
 		return Evidence{Store: abs, ID: id, Kind: EvidenceEdit, File: rec.File, Line: rec.Line,
 			Quote: editQuote(rec), At: rec.At, Before: rec.Before, After: rec.After}, nil
 	}
+	if m, ok := r.shouldHaveAsked(id); ok {
+		return Evidence{Store: abs, ID: id, Kind: EvidenceAsked, Quote: "You should have asked: " + m.Text, At: unixAt(m.At)}, nil
+	}
 	return refuse("no comment, suggestion, reply, edit or answer with that id in " + abs)
+}
+
+// AskedMark is one line of ShouldHaveAskedFile: the reviewer's "You should
+// have asked" on a decision that was made for them, or its taking back.
+type AskedMark struct {
+	ID    string `json:"id"`     // the entry's id
+	SetID string `json:"set_id"` // the digest it was listed in
+	Text  string `json:"text"`
+	Level string `json:"level,omitempty"` // the level it was given
+	At    int64  `json:"at"`
+	Undo  bool   `json:"undo,omitempty"`
+}
+
+// AskedMarks reads the marks of the store at dir that stand: the last one
+// written per entry, without the ones the reviewer took back.
+func AskedMarks(dir string) []AskedMark {
+	last := map[string]AskedMark{}
+	var order []string
+	eachLine(filepath.Join(dir, ShouldHaveAskedFile), func(b []byte) {
+		var m AskedMark
+		if json.Unmarshal(b, &m) != nil || m.ID == "" {
+			return
+		}
+		if _, seen := last[m.ID]; !seen {
+			order = append(order, m.ID)
+		}
+		last[m.ID] = m
+	})
+	var out []AskedMark
+	for _, id := range order {
+		if m := last[id]; !m.Undo {
+			out = append(out, m)
+		}
+	}
+	return out
+}
+
+// shouldHaveAsked is the mark on entry id that stands.
+func (r storeReader) shouldHaveAsked(id string) (AskedMark, bool) {
+	for _, m := range AskedMarks(r.dir) {
+		if m.ID == id {
+			return m, true
+		}
+	}
+	return AskedMark{}, false
 }
 
 // LearnerQuestion is the part of a question set the library reads: a set the

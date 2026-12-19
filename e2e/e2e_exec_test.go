@@ -930,7 +930,7 @@ func TestE2E_ExecLongQuestion(t *testing.T) {
 	mustWrite(t, r.Worktree, "done.txt", "ok\n")
 	mustWrite(t, r.Worktree, "login.go", "package login\n\nfunc Login() {}\n")
 	long := "Left: make test fails in its ./e2e package when E2E_BASE_URL is unset. " + strings.Repeat("Those tests then load the staging site, which does not serve this branch. ", 4)
-	mustWrite(t, filepath.Join(e.runs, e.id), "decisions.md", "- Kept Login small. login.go:3\n- "+long+"\n")
+	mustWrite(t, filepath.Join(e.runs, e.id), "decisions.md", "- [high] Kept Login small. login.go:3\n- [high] "+long+"\n")
 	if out = e.exec("next", e.id); !strings.Contains(out, "DO     code-review") {
 		t.Fatalf("code review not opened:\n%s", out)
 	}

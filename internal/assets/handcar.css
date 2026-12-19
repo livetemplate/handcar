@@ -4744,6 +4744,19 @@ header.bar .tb-menu-trigger.is-on { color: var(--accent); border-color: var(--ac
 .tb-dropdown-panel a.menu-item .menu-icon svg { display: block; }
 .queue-run-ready { padding: .5rem .7rem; font-weight: 600; border-bottom: 1px solid var(--pico-muted-border-color); }
 .question-noted { display: block; opacity: .8; }
+/* The digest card's list: what was decided without asking, by heading. */
+.digest { margin-top: .4rem; }
+.digest .digest-toggle, .digest-actions button { width: auto; margin: 0; padding: .2rem .55rem; font-size: .78rem; }
+.digest-group { margin: .6rem 0 .2rem; font-weight: 600; font-size: .78rem; color: var(--text-muted); }
+.digest-list { list-style: none; margin: 0; padding: 0; }
+.digest-list > li { list-style: none; margin: 0; padding: .4rem 0; border-top: 1px solid color-mix(in srgb, var(--accent) 18%, transparent); }
+.digest-entry p { margin: 0; overflow-wrap: anywhere; }
+.digest-entry.is-settled .digest-text { opacity: .7; }
+.digest-new { padding: 0 .3rem; border-radius: var(--radius-sm, 4px); background: var(--accent); color: var(--pico-primary-inverse, var(--surface)); font-weight: 600; }
+.digest-where { color: var(--text-muted); font-family: var(--mono); }
+.digest-alt, .digest-note { color: var(--text-muted); font-size: .78rem; }
+.digest-actions { display: flex; flex-wrap: wrap; gap: .3rem; margin: .3rem 0 0; }
+.digest-actions button.is-on { border-color: var(--accent); color: var(--accent); }
 .queue-end-btn.is-run { margin: 0 0 .5rem; padding: .55rem .6rem; font-size: .9rem; font-weight: 600; border-color: var(--accent); background: var(--accent); color: var(--pico-primary-inverse, var(--surface)); }
 .queue-end-btn.is-run:hover { color: var(--pico-primary-inverse, var(--surface)); border-color: var(--accent); filter: brightness(1.08); }
 
