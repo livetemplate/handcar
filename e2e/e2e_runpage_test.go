@@ -24,6 +24,10 @@ func TestE2E_RunPage(t *testing.T) {
 	e.goal = "## Done when\n- `test -f done.txt` exits 0.\n\n## Must stay true\n- The login still works.\n- `NewContext(request).WithTrustForwardedHeadersDisabledForTests()` keeps its name.\n"
 	// The reviewer's saved look, which the timeline must share with the review.
 	mustWrite(t, filepath.Dir(e.repo), "prereview-ui-prefs.json", `{"scheme_name":"catppuccin","theme_mode":"light"}`)
+	// The folder kept an old name: the remote names the repository (#339).
+	bare := filepath.Join(t.TempDir(), "renamed.git")
+	runCmd(t, filepath.Dir(bare), "git", "init", "-q", "--bare", bare)
+	runCmd(t, e.repo, "git", "remote", "add", "origin", bare)
 	out := e.start("--repo", e.repo, "retry the login once")
 	p, diag := e.review(out, "goal-review.log")
 	address := p.url
@@ -89,7 +93,7 @@ func TestE2E_RunPage(t *testing.T) {
 	// The first run on this repository also asks how its pull requests are
 	// written, once, beside the goal's question.
 	const styleCard = `[id^="qs-exec-page-pr-style-"]`
-	see("the pull request style question", styleCard, "How are pull requests written in", "handcar's guide", "Asked once")
+	see("the pull request style question", styleCard, "How are pull requests written in renamed?", "handcar's guide", "Asked once")
 	tapIn(t, p, styleCard+` .question-option-form:nth-of-type(1) button[name='pickQuestionOption']`, "pick handcar's guide", full)
 	// And how changes are sent from it, asked once: this repository has no
 	// GitHub remote and the plan proposed nothing, so the branch alone is offered.
