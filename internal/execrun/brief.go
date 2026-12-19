@@ -43,6 +43,9 @@ type BriefCard struct {
 	// In is where a finding's line sits: the function or section git names
 	// for its hunk. The same text in another function is another card.
 	In string `json:"in,omitempty"`
+	// Chosen is the reviewer's answer to the plan choice this decision
+	// carries out (choices.go): it is theirs, so it is listed as settled.
+	Chosen string `json:"chosen,omitempty"`
 	// Nth tells apart cards that say the same about the same text of one file.
 	Nth int `json:"nth,omitempty"`
 	// Of is what the id of a card that lists others is made from: their ids.
@@ -246,6 +249,23 @@ func briefDecisions(r *Run, decisions string) []BriefCard {
 		c := BriefCard{Rule: "the agent's decision", Agent: true, Level: review.LevelMedium}
 		if m := decisionLevelRE.FindStringSubmatch(text); m != nil {
 			c.Level, text = m[1], text[len(m[0]):]
+		} else if m := choiceRefRE.FindStringSubmatch(text); m != nil {
+			// A choice the reviewer answered with the plan is theirs, not the
+			// agent's: it is listed as settled. One they left open, or one the
+			// plan never listed, is asked as high: the mark alone settles nothing.
+			text = text[len(m[0]):]
+			n, _ := strconv.Atoi(m[1])
+			switch answer, level, ok := r.chosen(n); {
+			case ok && answer != "":
+				c.Level, c.Chosen = review.LevelLow, answer
+				c.Note = "You chose this with the plan: " + answer + "."
+			case ok:
+				c.Level = review.HigherLevel(level, review.LevelMedium)
+				c.Note = "Listed with the plan as choice " + m[1] + ", and not answered there."
+			default:
+				c.Level = review.LevelHigh
+				c.Note = "Marked as choice " + m[1] + " of the plan, which lists no such choice."
+			}
 		}
 		c.Text = text
 		// What was not built becomes an option's label. One that reads as a
@@ -325,6 +345,9 @@ func (r *Run) briefCards(found, decisions []BriefCard, anyFile string) []BriefCa
 	var high, rest []BriefCard
 	for _, c := range all {
 		if c.high() {
+			if !c.Agent && c.File == "" {
+				c.File = anyFile // a finding about no one file is shown on a changed one
+			}
 			high = append(high, c)
 		} else {
 			rest = append(rest, c)
@@ -418,11 +441,14 @@ func (r *Run) digestCard(entries []BriefCard, file string) (BriefCard, bool) {
 	if len(entries) == 0 {
 		return BriefCard{}, false
 	}
+	if !slices.ContainsFunc(entries, func(e BriefCard) bool { return e.Chosen == "" }) {
+		return BriefCard{}, false // only what the reviewer chose with the plan: nothing to look through
+	}
 	var open, ids []string
 	for i := range entries {
 		e := &entries[i]
 		e.ID = r.cardID(*e)
-		e.Settled = r.BriefSettled[e.ID]
+		e.Settled = r.BriefSettled[e.ID] || e.Chosen != ""
 		ids = append(ids, e.ID)
 		if !e.Settled {
 			open = append(open, e.ID)
@@ -536,11 +562,14 @@ func (c BriefCard) question() review.QuestionSet {
 // digestQuestion is the digest card as a question: one tap lets every entry
 // stand, and each entry carries the question it becomes when pulled out.
 func (c BriefCard) digestQuestion() review.QuestionSet {
-	decided, found, fresh := 0, 0, 0
+	decided, found, fresh, chose := 0, 0, 0, 0
 	q := review.QuestionSet{ID: c.ID, File: c.File, NoWork: true, Kind: review.QuestionKindFile, Level: c.level()}
 	for _, e := range c.Entries {
 		entry := review.DigestEntry{Text: e.said(), Alt: e.Alt, Cost: e.Cost, New: e.New, Settled: e.Settled, Note: e.Note}
-		if e.Agent {
+		if e.Chosen != "" {
+			chose++
+			entry.Group = "You chose with the plan"
+		} else if e.Agent {
 			decided++
 			entry.Group = "The agent decided"
 		} else {
@@ -567,12 +596,26 @@ func (c BriefCard) digestQuestion() review.QuestionSet {
 		parts = append(parts, fmt.Sprintf("handcar found %d thing%s worth a look", found, library.Plural(found)))
 	}
 	prompt := strings.Join(parts, ", and ") + "."
+	if chose > 0 {
+		prompt += fmt.Sprintf(" The list also holds the %d you chose with the plan.", chose)
+	}
 	if fresh > 0 {
 		prompt += fmt.Sprintf(" %d %s new since the last round.", fresh, map[bool]string{true: "is", false: "are"}[fresh == 1])
 	}
 	q.Steps = []review.QuestionStep{{ID: "judge", Header: "Decided for you", Prompt: prompt + " Fine as is?",
 		Options: []review.QuestionOption{{Label: briefFine}}}}
 	return q
+}
+
+// cardsFor is the cards for the work at tree and the agent's decisions: what
+// the rules find in the diff, the scope card, and each decision.
+func (d Deps) cardsFor(ctx context.Context, r *Run, tree, decisions string) ([]BriefCard, error) {
+	found, err := briefFindings(ctx, r, tree)
+	if err != nil {
+		return nil, err
+	}
+	found = append(found, d.outsidePlan(ctx, r, tree)...)
+	return r.briefCards(found, briefDecisions(r, decisions), anyChanged(ctx, r, tree)), nil
 }
 
 // briefQuestions finds the code review's cards for the repository r is on,
@@ -585,13 +628,10 @@ func (d Deps) briefQuestions(ctx context.Context, r *Run) ([]review.QuestionSet,
 	if err != nil {
 		return nil, err
 	}
-	found, err := briefFindings(ctx, r, tree)
-	if err != nil {
+	decisions, _ := os.ReadFile(d.path(r, decisionsFile))
+	if r.Brief, err = d.cardsFor(ctx, r, tree, string(decisions)); err != nil {
 		return nil, err
 	}
-	found = append(found, d.outsidePlan(ctx, r, tree)...)
-	decisions, _ := os.ReadFile(d.path(r, decisionsFile))
-	r.Brief = r.briefCards(found, briefDecisions(r, string(decisions)), anyChanged(ctx, r, tree))
 	r.BriefFrom = tree + ":" + hashBytes(decisions)
 	// Which cards no earlier round carried, and the line each decision sat on.
 	first, fresh := r.BriefAsked == nil, 0
@@ -602,7 +642,7 @@ func (d Deps) briefQuestions(ctx context.Context, r *Run) ([]review.QuestionSet,
 		r.BriefLines = map[string]string{}
 	}
 	mark := func(c *BriefCard) {
-		if c.New = !first && !r.BriefAsked[c.ID] && c.Rule != digestRule; c.New {
+		if c.New = !first && !r.BriefAsked[c.ID] && c.Rule != digestRule && c.Chosen == ""; c.New {
 			fresh++
 		}
 		r.BriefAsked[c.ID] = true
@@ -724,17 +764,16 @@ func (d Deps) briefChanged(ctx context.Context, r *Run, tree string) (bool, erro
 	if !r.M4 || r.BriefFrom == tree+":"+hashBytes(decisions) {
 		return false, nil // the cards were made from this very work
 	}
-	found, err := briefFindings(ctx, r, tree)
+	cards, err := d.cardsFor(ctx, r, tree, string(decisions))
 	if err != nil {
 		return false, err
 	}
-	found = append(found, d.outsidePlan(ctx, r, tree)...)
 	carried := map[string]bool{}
 	for _, c := range flat(r.Brief) {
 		carried[c.ID] = true
 	}
 	// The digest's own id follows its entries; they are what counts.
-	for _, c := range flat(r.briefCards(found, briefDecisions(r, string(decisions)), anyChanged(ctx, r, tree))) {
+	for _, c := range flat(cards) {
 		if c.Rule != digestRule && !carried[c.ID] {
 			return true, nil
 		}

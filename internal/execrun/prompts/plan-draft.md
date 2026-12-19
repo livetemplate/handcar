@@ -67,7 +67,21 @@ reviewer confirms the list when they approve the plan.
 {{with .KnownRules}}Earlier runs here used these. Check each still holds, and look for new ones:
 {{.}}
 {{end}}
-{{end}}If the plan promises anything about safety, such as "nothing is deleted" or
+{{end}}If the work holds choices that are the reviewer's to make, add a part headed
+"## Choices", one line each:
+
+  - [high] The question? | The option you recommend (recommended) | Another option
+
+Give two to four options, each a few words, and at most six choices. The
+level is:
+  - high: a change to what a user of the product sees or can do, a public
+    API, stored data, the architecture or the scope;
+  - medium: a choice between two designs inside the code.
+List only choices you can see from here and that change what you build. The
+reviewer answers them with the plan, and you are told the answers when you
+build. Leave the part out when there are none.
+
+If the plan promises anything about safety, such as "nothing is deleted" or
 "the old rows are kept", add a part headed "## Guards": a table with the
 columns Guard and Enforced by, one row per promise. In Enforced by, name what
 enforces it: a test or a file in backticks, with "new" before one the work

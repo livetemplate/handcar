@@ -1,6 +1,6 @@
 # handcar exec: fewer stops, and only the questions that matter
 
-State: `Done: this plan's review, and Phases 1 and 2 on feat/exec-flow (#356, #372, #340 fixed; a Stop hook for #348; levels and the "Decided for you" card). Next: Phase 3.`
+State: `Done: this plan's review, and Phases 1 to 3 on feat/exec-flow (#356, #372, #340 fixed; a Stop hook for #348; levels and the "Decided for you" card; kept settings, plan choices, the scope question). Next: Phase 4.`
 
 A run stops for the reviewer too often and asks too much, so the reviewer clicks through and misses the questions that matter. This plan gives every question a level, shows only the high ones, lets the run go on by itself until the pull request is ready to merge, and fixes the bugs that strand a run. It covers #354, #356, #358, #360, #361, #362, #364, #365, #372, #340 and #348.
 
@@ -269,14 +269,25 @@ Each phase is one pull request, and a run is better after each.
 
 ### Phase 3: ask once (15, 16, 21)
 
-- Audit: list every question on the goal and plan page and where its answer is kept today.
+- Audit: list every question on the goal and plan page and where its answer is kept today. Found: the pull request style, the way to send, the git host, the release and the ticket's states were already kept. Only the checks, the dev stack and the ticket's Send or Skip were asked on every run.
 - Implementation: kept answers, the settings line, the expected choices, the scope question.
 - Acceptance:
-  - [ ] `/simplify`
-  - [ ] `TestE2E_ExecSecondRunAsksNoSettings`: a second run on the same repository shows the settings line and no checks, stack or ticket card
-  - [ ] `TestBuild_LeavesPlanFilesAsksOnce`
-  - [ ] `TestE2E_ExecExpectedChoices`: an answer given with the plan is not asked again at the review
-- Learn: surprises only.
+  - [x] `/simplify` ✅: one writer for a tracker's kept answers (`updateTicket`), one card build (`cardsFor`), the plan's parts read by `planSection`, one fewer run field
+  - [x] `TestE2E_ExecSecondRunAsksNoSettings` ✅: a second run on the same repository shows the settings card and no checks or stack card; `TestKept_SecondRunAsksNoSettings`, `TestKept_TicketSendSurvivesTheStates` ✅ cover the ticket and Ask me again
+  - [x] `TestBuild_LeavesPlanFilesAsksOnce` ✅
+  - [x] `TestE2E_ExecExpectedChoices` ✅: an answer given with the plan is not asked again at the review; `TestBuild_PlanChoicesAskedOnce` ✅
+  - [x] The full browser suite on the final code ✅ (`go test -tags browser ./...`, 1,805 s)
+- Learn:
+  - A kept "Run them" covers only the commands the reviewer answered it for. A goal with a command they have not let run is asked about, also when the goal is edited on the page (`TestKept_GoalEditedOnThePageAsks`).
+  - The kept answers are one card, not one line: a card is what the page has for a thing the reviewer can answer. Left alone, the answers stand. "Ask me again" forgets them and the page opens again.
+  - A goal edited on the page so that it names other commands used to stop the run until someone ran `resume`. On the goal and plan page the review now opens again by itself.
+  - The agent marks a decision that carries out a plan choice with `[choice N]`. The mark settles nothing alone: handcar lists it as settled only when the plan has that choice and the reviewer answered it. A mark for a choice left open, or for none, is asked (`TestBuild_PlanChoicesAskedOnce`).
+  - The scope card is made when more than a fifth of the changed lines, and at least ten, are outside the plan's files. Ten is new: a fifth of a five-line change is one line. A binary file outside the plan always makes it. The paths come from the plan as approved, kept in `run.json`, since the agent can write the plan's file.
+  - "A new repository" (the appendix's other trigger for 21) needs no rule: only the repositories the plan lists get a worktree, and the build task already says to pause for another.
+  - The review of the Phase 2 commit found four gaps in how cards gate an approval. All four are closed in c7d592fa: a high decision that names no file, a placeless decision added during a review, an alternative that read as "Fine as is", and the same words in another function.
+  - `/simplify` found that the first run on a tracker lost its kept Send: the states were saved over it.
+  - The first full browser run failed on two tests the targeted run had passed. One read `exec-repos.json` as text only. The other tapped while the page still moved to phone width; it had passed only because a screenshot waited for the layout.
+  - Left for later: the kept-answers branches in `approvePlanAndGoal` (five places), and the four `git diff` calls of one card build.
 
 ### Phase 4: the run goes on by itself (1 to 4, 7, 17 to 20, 22, 32 to 39)
 

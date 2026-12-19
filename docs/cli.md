@@ -491,6 +491,42 @@ leaves the ticket as the run last moved it and prints the command that puts it
 back. `resume` and `next` on a detached run say there is nothing to continue,
 and print the command that adopts its worktree to make it a run again.
 
+### What a run asks once
+
+The goal and plan page asks about the run's settings the first time a
+repository is used, and shows the kept answers as one card after that:
+
+```
+Kept from the last run here:
+• Checks: handcar runs `go test ./...` after each round of work.
+• Dev stack: none.
+• Ticket: https://github.com/acme/app/issues/12 is moved and gets a note at each step.
+
+Keep them?
+```
+
+- **Leave the card alone** and the kept answers stand.
+- **Ask me again** forgets them, and the page opens again with each question.
+- **A command you have not let run before is still asked about.** A kept "Run
+  them" covers only the commands you answered it for.
+- The answers are kept per repository in `exec-repos.json`, and the ticket's
+  per tracker in `exec-tickets.json`, in your library folder.
+
+The plan can list the choices the agent expects to meet, under a "Choices"
+heading:
+
+```
+## Choices
+
+- [high] Where is the saved copy kept? | One per session (recommended) | One per tab
+```
+
+Each is a card on its line of the page, with the agent's pick marked. You
+answer it before any code exists, and the agent builds what you chose. At the
+code review that decision is in the list under **You chose with the plan**,
+and has no card of its own. A choice you leave open is built as the agent
+recommended and asked at the code review.
+
 ### What you are asked at the code review
 
 The code review stops you only for what matters. Every decision has a level:
@@ -498,6 +534,7 @@ The code review stops you only for what matters. Every decision has a level:
 | Level | Who sets it | What |
 |---|---|---|
 | high | handcar, from the change | a CI or hook file, a skipped test, a removed assertion, a lint check turned off |
+| high | handcar, from the run | work outside the plan's files: more than a fifth of the changed lines, and at least ten |
 | high | the agent | a change to what a user of the product sees or can do, a public API, stored data, the architecture, the scope |
 | medium | handcar, from the change | a new dependency, a deleted file |
 | medium | the agent | a choice between two designs inside the code |
@@ -517,6 +554,10 @@ a line where handcar found something high, is high.
   answer first in its next task. Your other answers stand.
 - **You should have asked** tells the agent that a line should have stopped
   for you. It changes nothing in this review; handcar's learning reads it.
+
+The card for work outside the plan is asked once. **Fine as is** keeps that
+work in this change. **Split the rest into a follow-up** sends it back to the
+agent, which takes those changes out and lists them for a later change.
 
 A card you answered is not asked again when it only moved. It is asked again
 when its line changed, and then says what the line was. Each round says how

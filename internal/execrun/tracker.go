@@ -181,12 +181,40 @@ func (d Deps) keepTicketAnswers(ctx context.Context, r *Run, store string, asked
 				mapping[step.ID] = picked[0]
 			}
 		}
-		all := loadTicketMaps(d.Library)
-		all[key] = mapping
-		if err := saveLibJSON(d.Library, ticketsFile, all); err != nil {
-			fmt.Fprintf(d.Out, "NOTE   the ticket's states were not kept: %v\n", err)
-		}
+		d.updateTicket(key, func(m map[string]string) map[string]string {
+			if send, ok := m[ticketSendKey]; ok {
+				mapping[ticketSendKey] = send // kept beside the states (kept.go)
+			}
+			return mapping
+		})
 	}
+	// Send or Skip, for later runs: kept only when the reviewer answered it.
+	if picked, _, err := d.Reviews.StepAnswer(store, sendQuestionID(r, stepStarted), "send"); err == nil && len(picked) > 0 {
+		d.updateTicket(key, func(m map[string]string) map[string]string {
+			m[ticketSendKey] = map[bool]string{true: keptSend, false: keptSkip}[slices.Contains(picked, ticketSend)]
+			return m
+		})
+	}
+}
+
+// updateTicket changes what is kept for the tracker key and saves it.
+func (d Deps) updateTicket(key string, change func(map[string]string) map[string]string) {
+	all := loadTicketMaps(d.Library)
+	m := all[key]
+	if m == nil {
+		m = map[string]string{}
+	}
+	all[key] = change(m)
+	if err := saveLibJSON(d.Library, ticketsFile, all); err != nil {
+		fmt.Fprintf(d.Out, "NOTE   the ticket's answers were not kept: %v\n", err)
+	}
+}
+
+// asksTicket reports whether a page asks Send or Skip for the run's ticket:
+// there is a ticket, and no answer kept from an earlier run (kept.go).
+func (d Deps) asksTicket(r *Run) bool {
+	_, _, ok := d.tracker(r)
+	return ok && r.KeptTicket == ""
 }
 
 // sendQuestionID is the id of step's Send or Skip question in run r.
@@ -196,6 +224,9 @@ func sendQuestionID(r *Run, step string) string {
 
 // sendApproved reports whether the reviewer picked Send on step's question.
 func (d Deps) sendApproved(r *Run, store, step string) bool {
+	if r.KeptTicket != "" {
+		return r.KeptTicket == keptSend // kept from an earlier run, not asked (kept.go)
+	}
 	picked, _, err := d.Reviews.StepAnswer(store, sendQuestionID(r, step), "send")
 	return err == nil && slices.Contains(picked, ticketSend)
 }

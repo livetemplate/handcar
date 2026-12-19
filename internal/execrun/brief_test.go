@@ -509,7 +509,11 @@ func TestBrief_SameLineElsewhereAsksAgain(t *testing.T) {
 // than a fifth of the changed lines in files the plan does not name.
 func TestBuild_LeavesPlanFilesAsksOnce(t *testing.T) {
 	s, r := toBuild(t, buildGoal)
-	s.write(planFile, "Change `login.go` and the files under `auth/`.\n")
+	// What the approved plan named; the run keeps it, not the plan's file.
+	r.PlanPaths = planPaths("Change `login.go` and the files under `auth/`. See e.g. v1.2.\n")
+	if err := s.store.Save(r); err != nil {
+		t.Fatal(err)
+	}
 	work(t, r, "done.txt", "ok\n")
 	work(t, r, "login.go", "package login\n\nvar a = 1\n")
 	work(t, r, "login_test.go", "package login\n")
@@ -531,10 +535,10 @@ func TestBuild_LeavesPlanFilesAsksOnce(t *testing.T) {
 	if err := s.store.Save(r); err != nil {
 		t.Fatal(err)
 	}
-	work(t, r, "billing/invoice.go", "package billing\n\nvar a = 1\nvar b = 2\nvar c = 3\n")
+	work(t, r, "billing/invoice.go", "package billing\n"+strings.Repeat("\nvar a = 1", 11)+"\n")
 	_, r, _ = s.call(true)
 	c := scope(r)
-	if c == nil || !c.high() || c.File != "billing/invoice.go" || !strings.Contains(c.Text, "6 of the 11 changed lines") {
+	if c == nil || !c.high() || c.File == "" || !strings.Contains(c.Text, "14 of the 19 changed lines") || !strings.Contains(c.Text, "billing/invoice.go (13)") {
 		t.Fatalf("scope card = %+v\nbrief %+v", c, r.Brief)
 	}
 	q := c.question()

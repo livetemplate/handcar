@@ -428,13 +428,26 @@ func (d Deps) approvePlanAndGoal(ctx context.Context, r *Run) (Stage, error) {
 	if ask != nil {
 		ask.File = approvalFile
 	}
-	// The first time a repository is used: how its pull requests are written.
 	var also []review.QuestionSet
+	// Answers an earlier run here left: one card shows them, and the page
+	// asks none of the three again.
+	keptNow := d.keptFor(ctx, r, ParseGoal(top))
+	var keptQ review.QuestionSet
+	if keptNow != nil {
+		ask, keptQ = nil, keptNow.question(r)
+		also = append(also, keptQ)
+	}
+	// The choices the agent expects to meet, asked before any code exists.
+	also = append(also, choiceQuestions(r, string(data))...)
+	// The first time a repository is used: how its pull requests are written.
 	prQ, prKeys := d.prStyleQuestion(ctx, r, planText)
 	if prQ != nil {
 		also = append(also, *prQ)
 	}
-	ticketQs := d.ticketQuestions(ctx, r)
+	var ticketQs []review.QuestionSet
+	if keptNow == nil {
+		ticketQs = d.ticketQuestions(ctx, r)
+	}
 	also = append(also, ticketQs...)
 	sendQs, sendKeys, sendProps := d.sendWayQuestion(ctx, r, planText)
 	if sendQs != nil {
@@ -465,16 +478,36 @@ func (d Deps) approvePlanAndGoal(ctx context.Context, r *Run) (Stage, error) {
 	}
 	goal := strings.TrimSpace(strings.TrimSuffix(strings.TrimSpace(body), "---")) + "\n"
 	g := ParseGoal(goal)
+	if keptNow != nil {
+		if d.askAgain(r, keptQ) {
+			if err := d.forgetAnswers(ctx, r); err != nil {
+				return "", err
+			}
+			return "", &LookAgain{File: approvalFile, Why: "the reviewer asked for the settings questions"}
+		}
+		// The goal can be edited on the page: the kept answers must cover the
+		// commands it names now, or the reviewer is shown them.
+		if keptNow = d.keptFor(ctx, r, g); keptNow == nil {
+			return "", &LookAgain{File: approvalFile, Why: "the goal names a command the reviewer has not let run before"}
+		}
+		r.SkipChecks, r.Stack, r.KeptTicket = keptNow.skip, keptNow.stack, keptNow.ticket
+	}
+	asked := goalQuestion(r, g)
+	if keptNow != nil {
+		asked = nil
+	}
+	// The page asked about the commands it was opened with. A goal edited on
+	// it can name others: the review opens again and asks about those.
+	if asked != nil && asked.ID != r.AskedQuestion {
+		return "", &LookAgain{File: approvalFile, Why: "the goal names commands the reviewer was not asked about"}
+	}
 	if problems := goalProblems(goal); len(problems) > 0 {
 		r.Notes = append([]string{"The goal the reviewer approved cannot be used:"}, problems...)
 		return StageGoalDraft, nil
 	}
 	if r.Workspace != "" && r.Dir() == "" {
-		// The repositories are taken once: not while the approval can still be
-		// sent back for its commands.
-		if q := goalQuestion(r, g); q != nil && q.ID != r.AskedQuestion {
-			return "", &StopError{Reason: "The commands in the goal changed during its review, so the reviewer has not been shown the list that would run. `" + r.resume + "` opens the review again with the new list."}
-		}
+		// The repositories are taken once, after the check above: not while
+		// the approval can still be sent back for its commands.
 		if err := takeRepositories(ctx, r, plan); err != nil {
 			return "", &StopError{Reason: err.Error() + " Fix the list and run `" + r.resume + "`."}
 		}
@@ -482,9 +515,14 @@ func (d Deps) approvePlanAndGoal(ctx context.Context, r *Run) (Stage, error) {
 			fmt.Fprintf(d.Out, "REPO   %s   worktree %s\n", filepath.Base(st.Repo), st.Worktree)
 		}
 	}
-	if err := d.acceptGoal(ctx, r, g, goalQuestion(r, g)); err != nil {
+	if err := d.acceptGoal(ctx, r, g, asked); err != nil {
 		return "", err
 	}
+	if keptNow == nil {
+		d.keepAnswers(ctx, r, g, asked)
+	}
+	r.PlanPaths = planPaths(plan)
+	d.keepChoices(r, plan)
 	if err := d.keepPRStyles(r.ReviewStore, prQ, prKeys); err != nil {
 		fmt.Fprintf(d.Out, "NOTE   the pull request styles were not kept: %v\n", err)
 	}
@@ -616,9 +654,11 @@ func (d Deps) planDraft(ctx context.Context, r *Run) (Stage, error) {
 }
 
 func (d Deps) planReview(ctx context.Context, r *Run) (Stage, error) {
-	if _, err := d.reviewStage(ctx, r, d.path(r, planFile), "the plan", nil, ""); err != nil {
+	plan, err := d.reviewStage(ctx, r, d.path(r, planFile), "the plan", nil, "")
+	if err != nil {
 		return "", err
 	}
+	r.PlanPaths = planPaths(withoutBanner(plan))
 	fmt.Fprintln(d.Out, "PLAN   approved")
 	return StageBuild, nil
 }
@@ -646,7 +686,7 @@ func (d Deps) reviewOutcome(ctx context.Context, r *Run, file, what string, ask 
 // lastReviewStage is reviewStage for a last review: it carries the quiz.
 func (d Deps) lastReviewStage(ctx context.Context, r *Run, file, what, extra string) (string, error) {
 	var also []review.QuestionSet
-	if _, _, ok := d.tracker(r); ok {
+	if d.asksTicket(r) {
 		also = append(also, sendQuestion(r, stepReview, nil, filepath.Base(file)))
 	}
 	text, _, err := d.reviewWith(ctx, r, file, what, nil, extra, true, also)
@@ -697,9 +737,14 @@ func approved(r *Run, out ReviewOutcome, what string, current map[string]string)
 // differs from what the reviewer's page showed. Nothing is wrong that anyone
 // has to act on outside the review, so the run does not stop: it opens the
 // review again, showing the file as it is.
-type LookAgain struct{ File string }
+//
+// Why, when set, is another reason to open it again, in a sentence.
+type LookAgain struct{ File, Why string }
 
 func (e *LookAgain) Error() string {
+	if e.Why != "" {
+		return e.Why
+	}
 	return e.File + " is not as the reviewer last saw it"
 }
 

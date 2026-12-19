@@ -26,9 +26,9 @@ import (
 const hostCard = `[id^="qs-exec-page-host-"]`
 
 // keptRepos is the library's exec-repos.json for repo, by remote.
-func keptRepos(t *testing.T, repo string) map[string]map[string]string {
+func keptRepos(t *testing.T, repo string) map[string]map[string]any {
 	t.Helper()
-	kept := map[string]map[string]string{}
+	kept := map[string]map[string]any{}
 	if data, err := os.ReadFile(filepath.Join(libraryDirFor(repo), "exec-repos.json")); err == nil {
 		if err := json.Unmarshal(data, &kept); err != nil {
 			t.Fatal(err)
@@ -43,7 +43,7 @@ func keepRepo(t *testing.T, repo, remote, key, value string) {
 	t.Helper()
 	kept := keptRepos(t, repo)
 	if kept[remote] == nil {
-		kept[remote] = map[string]string{}
+		kept[remote] = map[string]any{}
 	}
 	kept[remote][key] = value
 	data, err := json.Marshal(kept)

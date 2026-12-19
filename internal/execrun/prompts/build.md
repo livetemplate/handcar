@@ -80,3 +80,9 @@ lines reach them as one list, which they can let stand with one tap, or open
 to reverse a line. So write each line to be read alone, on a phone.
 Do not leave a decision out because you think it is fine to ship, and do not
 call one low to keep the reviewer from seeing it.
+{{with .Choices}}
+The reviewer answered the plan's choices before you started:
+{{.}}Build what they chose. Note each in the decisions file with its number in
+place of a level, as "- [choice 1] What you built. path:line": the reviewer is
+then not asked about it again. Use that mark only for these choices.
+{{end}}

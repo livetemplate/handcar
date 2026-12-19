@@ -735,7 +735,7 @@ func TestPromptsRender_ReleaseIsNotAStop(t *testing.T) {
 // The build task tells the agent to ask with exec ask: headless it has no
 // options UI, and a question left in its reply reads as finished work.
 func TestPromptsRender_BuildAsksWithExecAsk(t *testing.T) {
-	data := map[string]any{"Run": "r-1", "Cmd": "handcar", "Repos": "", "Dir": "d", "GoalPath": "g", "PlanPath": "", "Checks": []string(nil), "DecisionsPath": "x", "PlanFirst": false, "Stack": "", "Evidence": "e", "BuildRules": "", "ReviewRules": "", "HouseChecks": "h"}
+	data := map[string]any{"Run": "r-1", "Cmd": "handcar", "Repos": "", "Dir": "d", "GoalPath": "g", "PlanPath": "", "Checks": []string(nil), "DecisionsPath": "x", "PlanFirst": false, "Choices": "", "Stack": "", "Evidence": "e", "BuildRules": "", "ReviewRules": "", "HouseChecks": "h"}
 	if p := prompt("build", data); !strings.Contains(p, "come after the plan: where they conflict with it, follow them") {
 		t.Errorf("the build task does not put the reviewer's instructions over the plan:\n%s", p)
 	}

@@ -44,6 +44,12 @@ type RepoSettings struct {
 	// Published a check that succeeds once a release is out.
 	Release   string `json:"release,omitempty"`
 	Published string `json:"published,omitempty"`
+	// Checks are the goal commands the reviewer let run here, NoChecks that
+	// they chose to run none, and Stack the dev stack's command or "none"
+	// (kept.go). A later run shows them on one card and asks nothing.
+	Checks   []string `json:"checks,omitempty"`
+	NoChecks bool     `json:"no_checks,omitempty"`
+	Stack    string   `json:"stack,omitempty"`
 	// Rules are the house rules the last approved plan here listed.
 	Rules []HouseRule `json:"rules,omitempty"`
 }

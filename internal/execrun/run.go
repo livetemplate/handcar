@@ -230,6 +230,14 @@ type Run struct {
 	// BriefLines is the text of the line each of the agent's decisions sat on
 	// when it was last asked.
 	BriefLines map[string]string `json:"brief_lines,omitempty"`
+	// Choices are the choices the plan listed, with what the reviewer
+	// answered on the goal and plan page (choices.go).
+	Choices []PlanChoice `json:"choices,omitempty"`
+	// PlanPaths is the files and folders the approved plan names (scope.go).
+	PlanPaths []string `json:"plan_paths,omitempty"`
+	// KeptTicket is the Send or Skip kept from an earlier run, which this
+	// run uses for its ticket without asking (kept.go).
+	KeptTicket string `json:"kept_ticket,omitempty"`
 	// BriefReversed is the cards whose answer sent the work back, until the
 	// next review says so on them.
 	BriefReversed map[string]bool `json:"brief_reversed,omitempty"`
@@ -748,8 +756,12 @@ func (m Machine) Drive(ctx context.Context, id string) (*Run, error) {
 		var again *LookAgain
 		if errors.As(err, &again) {
 			// The review opens again, on the work as it is now.
-			fmt.Fprintf(m.out(), "REVIEW opens again: %s differs from what the review showed\n", again.File)
-			m.Store.record(r.ID, Entry{Note: "The review opened again: " + again.File + " differs from what it showed."})
+			why := again.File + " differs from what the review showed"
+			if again.Why != "" {
+				why = again.Why
+			}
+			fmt.Fprintf(m.out(), "REVIEW opens again: %s\n", why)
+			m.Store.record(r.ID, Entry{Note: "The review opened again: " + why + "."})
 			next, err = r.Stage, nil
 		}
 		if err != nil {

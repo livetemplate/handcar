@@ -680,7 +680,7 @@ func (d Deps) mergeOne(ctx context.Context, r *Run) (Stage, error) {
 	}
 	// The last merge of the run is the one that finishes the ticket.
 	var also []review.QuestionSet
-	if _, _, ok := d.tracker(r); ok && openPRs(r) == 1 {
+	if d.asksTicket(r) && openPRs(r) == 1 {
 		also = append(also, sendQuestion(r, stepDone, nil, r.mergeName()))
 	}
 	relQ := d.releaseAsk(ctx, r, !(r.Handed && d.Next))
