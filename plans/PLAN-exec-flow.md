@@ -386,7 +386,7 @@ Each phase is one pull request, and a run is better after each.
   - [x] 44: `TestBaseMerge_ResolvedToTheBranchsOwnFiles`, `TestBaseMerge_UnseenMergeEndsTheOldApproval`, `TestMultiRepo_BaseMergeWithNoFileChange` ✅
   - [x] 45: `TestExecCmd_HelpStartsNoRun` ✅  46: `TestQuiz_EveryLineOfRenderedMarkdownHasABlock` ✅
   - [x] `handcar check docs/cli.md` ✅ (usage.md and the skill needed no change)
-  - [x] The full browser suite on the final code (`b219b5b8`, 1930 s): every test passes but `TestE2E_EditLearnToggleOff` ✅
+  - [x] The full browser suite passes on the final code: `make e2e`, 3 shards, 414 tests, 716 s ✅ The run before it (`b219b5b8`, serial, 1930 s) passed every test but `TestE2E_EditLearnToggleOff`.
     - That test typed into the editor in the frame it was rendered again, and lost the keys once in 57 runs.
     - It now waits for the render to settle, and passes 8 of 8.
 - Learn:
