@@ -524,8 +524,9 @@ heading:
 Each is a card on its line of the page, with the agent's pick marked. You
 answer it before any code exists, and the agent builds what you chose. At the
 code review that decision is in the list under **You chose with the plan**,
-and has no card of its own. A choice you leave open is built as the agent
-recommended and asked at the code review.
+with your answer beside what the agent built, and has no card of its own. A
+choice you leave open is built as the agent recommended and asked at the code
+review.
 
 ### What you are asked at the code review
 

@@ -431,11 +431,19 @@ func (d Deps) approvePlanAndGoal(ctx context.Context, r *Run) (Stage, error) {
 	var also []review.QuestionSet
 	// Answers an earlier run here left: one card shows them, and the page
 	// asks none of the three again.
-	keptNow := d.keptFor(ctx, r, ParseGoal(top))
-	var keptQ review.QuestionSet
-	if keptNow != nil {
-		ask, keptQ = nil, keptNow.question(r)
-		also = append(also, keptQ)
+	// r.KeptAsked is the card this page was opened with: its id holds what
+	// it showed, and after the approval only that is used.
+	if !(r.Handed && d.Next) {
+		r.KeptAsked = ""
+		if k := d.keptFor(ctx, r, ParseGoal(top)); k != nil {
+			q := k.question(r)
+			r.KeptAsked = q.ID
+			also = append(also, q)
+		}
+	}
+	showedKept := r.KeptAsked != ""
+	if showedKept {
+		ask = nil
 	}
 	// The choices the agent expects to meet, asked before any code exists.
 	also = append(also, choiceQuestions(r, string(data))...)
@@ -445,7 +453,7 @@ func (d Deps) approvePlanAndGoal(ctx context.Context, r *Run) (Stage, error) {
 		also = append(also, *prQ)
 	}
 	var ticketQs []review.QuestionSet
-	if keptNow == nil {
+	if !showedKept {
 		ticketQs = d.ticketQuestions(ctx, r)
 	}
 	also = append(also, ticketQs...)
@@ -478,22 +486,29 @@ func (d Deps) approvePlanAndGoal(ctx context.Context, r *Run) (Stage, error) {
 	}
 	goal := strings.TrimSpace(strings.TrimSuffix(strings.TrimSpace(body), "---")) + "\n"
 	g := ParseGoal(goal)
-	if keptNow != nil {
-		if d.askAgain(r, keptQ) {
+	r.KeptTicket = "" // set again below, only from a card this page showed
+	var keptNow *kept
+	if showedKept {
+		// Not knowing the answer must not turn into using the kept ones.
+		again, err := d.askAgain(r, r.KeptAsked)
+		if err != nil {
+			return "", err
+		}
+		if again {
 			if err := d.forgetAnswers(ctx, r); err != nil {
 				return "", err
 			}
 			return "", &LookAgain{File: approvalFile, Why: "the reviewer asked for the settings questions"}
 		}
-		// The goal can be edited on the page: the kept answers must cover the
-		// commands it names now, or the reviewer is shown them.
-		if keptNow = d.keptFor(ctx, r, g); keptNow == nil {
-			return "", &LookAgain{File: approvalFile, Why: "the goal names a command the reviewer has not let run before"}
+		// The kept answers must still be the ones the card showed, for the
+		// goal as approved: it can be edited on the page, and another run
+		// can change what is kept. If not, the reviewer is shown them.
+		if keptNow = d.keptFor(ctx, r, g); keptNow == nil || keptNow.question(r).ID != r.KeptAsked {
+			return "", &LookAgain{File: approvalFile, Why: "the kept settings are not the ones the page showed, or the goal names a command the reviewer has not let run before"}
 		}
-		r.SkipChecks, r.Stack, r.KeptTicket = keptNow.skip, keptNow.stack, keptNow.ticket
 	}
 	asked := goalQuestion(r, g)
-	if keptNow != nil {
+	if showedKept {
 		asked = nil
 	}
 	// The page asked about the commands it was opened with. A goal edited on
@@ -515,10 +530,13 @@ func (d Deps) approvePlanAndGoal(ctx context.Context, r *Run) (Stage, error) {
 			fmt.Fprintf(d.Out, "REPO   %s   worktree %s\n", filepath.Base(st.Repo), st.Worktree)
 		}
 	}
+	if keptNow != nil {
+		r.SkipChecks, r.Stack, r.KeptTicket = keptNow.skip, keptNow.stack, keptNow.ticket
+	}
 	if err := d.acceptGoal(ctx, r, g, asked); err != nil {
 		return "", err
 	}
-	if keptNow == nil {
+	if !showedKept {
 		d.keepAnswers(ctx, r, g, asked)
 	}
 	r.PlanPaths = planPaths(plan)

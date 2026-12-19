@@ -66,6 +66,7 @@ func TestBuild_PlanChoicesAskedOnce(t *testing.T) {
 	s.write(decisionsFile, "- [choice 1] The login retries three times. login.go:3\n"+
 		"- [choice 2] The count is in a cookie. login.go:4\n"+
 		"- [choice 7] Dropped the old page. login.go:5\n"+
+		"- [choice 1] Also removed the lockout. login.go:5\n"+
 		"- [low] A helper. login.go:1\n")
 	if _, r = s.next(); r.Stage != StageCodeReview {
 		t.Fatalf("stage %q", r.Stage)
@@ -75,7 +76,9 @@ func TestBuild_PlanChoicesAskedOnce(t *testing.T) {
 		by[c.Text] = c
 	}
 	chose := by["The login retries three times. login.go:3"]
-	if chose.high() || !chose.Settled || chose.Chosen != "Three times" || !strings.Contains(chose.Note, "You chose this with the plan: Three times.") {
+	// Listed with the question and the answer, and not settled: the mark is
+	// the agent's word, and the reviewer compares the two.
+	if chose.high() || chose.Settled || chose.Chosen != "Three times" || !strings.Contains(chose.Note, "The plan asked: How often does the login retry? You chose: Three times.") {
 		t.Errorf("the answered choice = %+v", chose)
 	}
 	if open := by["The count is in a cookie. login.go:4"]; open.Settled || open.Chosen != "" || !strings.Contains(open.Note, "not answered there") {
@@ -83,5 +86,9 @@ func TestBuild_PlanChoicesAskedOnce(t *testing.T) {
 	}
 	if none := by["Dropped the old page. login.go:5"]; !none.high() || !strings.Contains(none.Note, "lists no such choice") {
 		t.Errorf("a mark for no choice = %+v", none)
+	}
+	// One decision per choice: a second mark cannot ride on the answer.
+	if twice := by["Also removed the lockout. login.go:5"]; !twice.high() || twice.Chosen != "" || !strings.Contains(twice.Note, "already carries out") {
+		t.Errorf("a second mark for one choice = %+v", twice)
 	}
 }

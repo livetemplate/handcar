@@ -84,10 +84,11 @@ func (d Deps) keptFor(ctx context.Context, r *Run, g Goal) *kept {
 }
 
 // question is the one card that shows the kept answers. Left unanswered, they
-// stand: the card holds nothing.
+// stand: the card holds nothing. Its id holds what it shows, so answers that
+// changed since are another card.
 func (k *kept) question(r *Run) review.QuestionSet {
 	rec := 0
-	return review.QuestionSet{ID: keptQuestion + hashBytes([]byte(r.ID))[:6], File: approvalFile, NoWork: true, Kind: review.QuestionKindFile, Level: review.LevelLow,
+	return review.QuestionSet{ID: keptQuestion + hashBytes([]byte(r.ID + "\n" + strings.Join(k.lines, "\n")))[:10], File: approvalFile, NoWork: true, Kind: review.QuestionKindFile, Level: review.LevelLow,
 		Steps: []review.QuestionStep{{ID: "keep", Header: "Settings",
 			Prompt: "Kept from the last run here:\n" + strings.Join(k.lines, "\n") + "\n\nKeep them?",
 			Options: []review.QuestionOption{
@@ -96,10 +97,10 @@ func (k *kept) question(r *Run) review.QuestionSet {
 			}, Recommended: &rec}}}
 }
 
-// askAgain reports whether the reviewer picked Ask me again on q.
-func (d Deps) askAgain(r *Run, q review.QuestionSet) bool {
-	picked, _, err := d.Reviews.StepAnswer(r.ReviewStore, q.ID, "keep")
-	return err == nil && slices.Contains(picked, keptAsk)
+// askAgain reports whether the reviewer picked Ask me again on the card id.
+func (d Deps) askAgain(r *Run, id string) (bool, error) {
+	picked, _, err := d.Reviews.StepAnswer(r.ReviewStore, id, "keep")
+	return slices.Contains(picked, keptAsk), err
 }
 
 // keepAnswers records what the reviewer answered on the goal's question q, for

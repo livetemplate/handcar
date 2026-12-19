@@ -141,7 +141,7 @@ func TestKept_GoalEditedOnThePageAsks(t *testing.T) {
 	second.write(approvalFile, strings.ReplaceAll(second.read(approvalFile), "test -f done.txt", "rm -rf build && test -f done.txt"))
 	second.approvePage(approvalFile)
 	out, r := second.next()
-	if r.Stage != StageGoalReview || !strings.Contains(out, "REVIEW opens again: the goal names commands the reviewer was not asked about") {
+	if r.Stage != StageGoalReview || !strings.Contains(out, "REVIEW opens again: the kept settings are not the ones the page showed") {
 		t.Fatalf("stage %q\n%s\n%s", r.Stage, out, second.read(approvalFile))
 	}
 	if askedWith(second, checksQuestion) == nil {
@@ -170,5 +170,48 @@ func TestKept_TicketSendSurvivesTheStates(t *testing.T) {
 	d := Deps{Library: s.lib, Trackers: s.trackers}
 	if k := d.keptFor(context.Background(), r, ParseGoal(buildGoal)); k == nil || k.ticket != keptSend {
 		t.Errorf("a later run would ask again: %+v", k)
+	}
+}
+
+// The kept answers a run uses are the ones its page showed. When another run
+// changes them while the page is open, the page opens again with them.
+func TestKept_ChangedWhileThePageWasOpen(t *testing.T) {
+	first := toApproval(t)
+	first.lib = t.TempDir()
+	r, _ := first.store.Load(first.id)
+	first.reviews.steps = map[string][]string{"run": {runThem}, stackStep: {stackNo}}
+	first.approvePage(approvalFile)
+	if _, r := first.next(); r.Stage != StageBuild {
+		t.Fatalf("the first run's approval: stage %q", r.Stage)
+	}
+
+	second := approvalOn(t, r.Repo, first.lib, buildGoal)
+	shown := askedWith(second, keptQuestion)
+	if shown == nil || !strings.Contains(shown.Steps[0].Prompt, "handcar runs") {
+		t.Fatalf("the kept card: %+v", shown)
+	}
+	// Another run's reviewer answers "Run nothing" here meanwhile.
+	key := repoKey(context.Background(), r.Repo)
+	if err := updateRepoSettings(first.lib, func(all map[string]RepoSettings) (bool, error) {
+		s := all[key]
+		s.NoChecks = true
+		all[key] = s
+		return true, nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	second.approvePage(approvalFile)
+	out, r2 := second.next()
+	if r2.Stage != StageGoalReview || r2.SkipChecks || !strings.Contains(out, "REVIEW opens again: the kept settings are not the ones the page showed") {
+		t.Fatalf("stage %q skip %v\n%s", r2.Stage, r2.SkipChecks, out)
+	}
+	var again *review.QuestionSet
+	for i, q := range second.reviews.asked {
+		if strings.HasPrefix(q.ID, keptQuestion) {
+			again = &second.reviews.asked[i]
+		}
+	}
+	if again == nil || again.ID == shown.ID || !strings.Contains(again.Steps[0].Prompt, "no command is run") {
+		t.Errorf("the page did not show the changed answers: %+v", again)
 	}
 }

@@ -240,6 +240,7 @@ func briefFindings(ctx context.Context, r *Run, tree string) ([]BriefCard, error
 // repository's file, has no place: File is "".
 func briefDecisions(r *Run, decisions string) []BriefCard {
 	var cards []BriefCard
+	marked := map[int]bool{} // the plan's choices a decision above carries out
 	for _, l := range strings.Split(decisions, "\n") {
 		text := strings.TrimSpace(strings.TrimLeft(strings.TrimSpace(l), "-*"))
 		if text == "" || strings.HasPrefix(text, "#") {
@@ -250,15 +251,20 @@ func briefDecisions(r *Run, decisions string) []BriefCard {
 		if m := decisionLevelRE.FindStringSubmatch(text); m != nil {
 			c.Level, text = m[1], text[len(m[0]):]
 		} else if m := choiceRefRE.FindStringSubmatch(text); m != nil {
-			// A choice the reviewer answered with the plan is theirs, not the
-			// agent's: it is listed as settled. One they left open, or one the
-			// plan never listed, is asked as high: the mark alone settles nothing.
+			// The mark is the agent's word and settles nothing. A choice the
+			// reviewer answered with the plan is listed with the question and
+			// their answer beside what the agent says it built, for them to
+			// compare. One mark per choice: a second one, a choice they left
+			// open, and one the plan never listed are asked.
 			text = text[len(m[0]):]
 			n, _ := strconv.Atoi(m[1])
 			switch answer, level, ok := r.chosen(n); {
+			case marked[n]:
+				c.Level = review.LevelHigh
+				c.Note = "Marked as choice " + m[1] + " of the plan, which a decision above already carries out."
 			case ok && answer != "":
 				c.Level, c.Chosen = review.LevelLow, answer
-				c.Note = "You chose this with the plan: " + answer + "."
+				c.Note = "The plan asked: " + r.Choices[n-1].Prompt + " You chose: " + answer + "."
 			case ok:
 				c.Level = review.HigherLevel(level, review.LevelMedium)
 				c.Note = "Listed with the plan as choice " + m[1] + ", and not answered there."
@@ -266,6 +272,7 @@ func briefDecisions(r *Run, decisions string) []BriefCard {
 				c.Level = review.LevelHigh
 				c.Note = "Marked as choice " + m[1] + " of the plan, which lists no such choice."
 			}
+			marked[n] = true
 		}
 		c.Text = text
 		// What was not built becomes an option's label. One that reads as a
@@ -441,14 +448,11 @@ func (r *Run) digestCard(entries []BriefCard, file string) (BriefCard, bool) {
 	if len(entries) == 0 {
 		return BriefCard{}, false
 	}
-	if !slices.ContainsFunc(entries, func(e BriefCard) bool { return e.Chosen == "" }) {
-		return BriefCard{}, false // only what the reviewer chose with the plan: nothing to look through
-	}
 	var open, ids []string
 	for i := range entries {
 		e := &entries[i]
 		e.ID = r.cardID(*e)
-		e.Settled = r.BriefSettled[e.ID] || e.Chosen != ""
+		e.Settled = r.BriefSettled[e.ID]
 		ids = append(ids, e.ID)
 		if !e.Settled {
 			open = append(open, e.ID)
@@ -642,7 +646,7 @@ func (d Deps) briefQuestions(ctx context.Context, r *Run) ([]review.QuestionSet,
 		r.BriefLines = map[string]string{}
 	}
 	mark := func(c *BriefCard) {
-		if c.New = !first && !r.BriefAsked[c.ID] && c.Rule != digestRule && c.Chosen == ""; c.New {
+		if c.New = !first && !r.BriefAsked[c.ID] && c.Rule != digestRule; c.New {
 			fresh++
 		}
 		r.BriefAsked[c.ID] = true

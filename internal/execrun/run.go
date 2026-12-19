@@ -236,8 +236,11 @@ type Run struct {
 	// PlanPaths is the files and folders the approved plan names (scope.go).
 	PlanPaths []string `json:"plan_paths,omitempty"`
 	// KeptTicket is the Send or Skip kept from an earlier run, which this
-	// run uses for its ticket without asking (kept.go).
+	// run uses for its ticket without asking (kept.go). KeptAsked is the
+	// kept-answers card the open goal and plan page shows, "" when it asks
+	// the questions themselves.
 	KeptTicket string `json:"kept_ticket,omitempty"`
+	KeptAsked  string `json:"kept_asked,omitempty"`
 	// BriefReversed is the cards whose answer sent the work back, until the
 	// next review says so on them.
 	BriefReversed map[string]bool `json:"brief_reversed,omitempty"`

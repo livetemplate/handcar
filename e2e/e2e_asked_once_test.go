@@ -67,7 +67,7 @@ func TestE2E_ExecSecondRunAsksNoSettings(t *testing.T) {
 // TestE2E_ExecExpectedChoices: the plan lists a choice the agent expects.
 // The goal and plan page asks it on its line; the reviewer picks the option
 // the agent did not recommend. The build task carries that answer, and the
-// code review lists the decision as theirs, settled, with no card of its own.
+// code review lists the decision with their answer, with no card of its own.
 func TestE2E_ExecExpectedChoices(t *testing.T) {
 	e := newExecRun(t)
 	e.goal = "## Done when\n- `test -f done.txt` exits 0.\n\n## Must stay true\n- `a.txt` stays as it is.\n"
@@ -113,7 +113,9 @@ func TestE2E_ExecExpectedChoices(t *testing.T) {
 	waitJSDiag(t, p, `document.querySelectorAll('`+digestCard+` .digest-entry').length === 2`, "two entries", diag)
 	captureShot(t, p.ctx, "exec-digest-chosen")
 	chosen := evalStr(t, p, `(() => { const e = [...document.querySelectorAll('`+digestCard+` .digest-entry')].find(e => e.innerText.includes('retries three times')); return e ? e.className + ' | ' + e.innerText : ''; })()`)
-	if !strings.Contains(chosen, "is-settled") || !strings.Contains(chosen, "You chose this with the plan: Three times.") {
+	// The agent's mark settles nothing: the entry shows the plan's question
+	// and the reviewer's answer beside what the agent says it built.
+	if strings.Contains(chosen, "is-settled") || !strings.Contains(chosen, "The plan asked: How often does the login retry? You chose: Three times.") {
 		t.Errorf("the chosen entry = %q%s", chosen, diag())
 	}
 	if got := evalStr(t, p, `document.querySelector('`+digestCard+`').innerText`); !strings.Contains(got, "You chose with the plan") {
