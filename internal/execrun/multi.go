@@ -382,7 +382,15 @@ func (d Deps) lastReviews(ctx context.Context, r *Run) (Stage, error) {
 	// Sent with no last review: approved with Commit and push, or by a run
 	// that goes on. A reply is never sent that way by a run that goes on: the
 	// reviewer reads it on the last review first.
-	auto := quickSend(r) || (r.goesOn() && d.reply(r) == "")
+	goes := r.goesOn()
+	auto := quickSend(r)
+	if goes {
+		// Commit and push is no proof that a person approved: a run that
+		// goes on takes it by itself. So the reply decides, and only one a
+		// code review's card showed the reviewer is sent unread.
+		reply := d.reply(r)
+		auto = reply == "" || hashBytes([]byte(reply)) == r.ReplySeen
+	}
 	var approvedText string
 	if r.PushApproved != "" && hashBytes(data) == r.PushApproved {
 		approvedText = string(data) // approved; a push then failed
@@ -401,9 +409,9 @@ func (d Deps) lastReviews(ctx context.Context, r *Run) (Stage, error) {
 						return err
 					}
 					body := strings.TrimSpace(string(text))
-					if auto && !quickSend(r) {
+					if goes && auto {
 						// Nobody reads this page. A reply comes from the replies
-						// file alone, which is empty here: the text cannot add one.
+						// file alone, as the reviewer saw it: the text cannot add one.
 						body, _, _ = strings.Cut(body, replyHeading)
 						body = strings.TrimSpace(body)
 					}
@@ -605,7 +613,7 @@ func (d Deps) lastReviews(ctx context.Context, r *Run) (Stage, error) {
 		}
 	}
 	_ = os.Remove(file)
-	r.PushApproved, r.SendCard = "", ""
+	r.PushApproved, r.SendCard, r.ReplySeen = "", "", ""
 	if len(links) == 0 {
 		d.notify(ctx, r, "The changes are sent.", "", "")
 		if !r.NoWatch && slices.ContainsFunc(r.Repos(), r.watched) {

@@ -341,6 +341,7 @@ func (d Deps) goOnAll(ctx context.Context, r *Run, view RepoState, names []strin
 			st.Ship, st.CodeApproved = ship, trees[st.Name]
 		}
 	}
+	r.ReplySeen = "" // nobody read a reply
 	note := "No question for you at the code review: the run goes on in " + strings.Join(names, ", ") + "." + r.unsettledNote()
 	fmt.Fprintf(d.Out, "CODE   %s\n", note)
 	d.Store.record(r.ID, Entry{Note: note})
@@ -371,10 +372,8 @@ func (d Deps) mergeTexts(ctx context.Context, r *Run, names []string, outstandin
 }
 
 // mergeApproval is what a merge approved at the one review holds: the tree,
-// and the pull request's title and body. The list of the run's other pull
-// requests under the body is handcar's, and not part of it.
+// and the whole pull request text as the merge publishes it.
 func mergeApproval(tree, text string) string {
-	text, _, _ = strings.Cut(text, together)
 	return tree + " " + hashBytes([]byte(strings.TrimSpace(text)))
 }
 

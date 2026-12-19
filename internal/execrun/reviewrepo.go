@@ -229,6 +229,11 @@ func (d Deps) codeReviewAll(ctx context.Context, r *Run) (Stage, error) {
 			st.SeenTree, st.SeenMerge = trees[st.Name], st.MergeTip
 		}
 	}
+	// The reply this review's card showed is the one that may be posted.
+	r.ReplySeen = ""
+	if reply := d.reply(r); reply != "" && strings.Contains(r.SendCard, reply) {
+		r.ReplySeen = hashBytes([]byte(reply))
+	}
 	fmt.Fprintf(d.Out, "CODE   approved; %d file(s) changed in %s; the reviewer allowed the %s\n", len(work), strings.Join(names, ", "), ship)
 	return StageCheck, nil
 }

@@ -692,12 +692,58 @@ func TestMultiRepo_CIChangeStopsARunThatGoesOn(t *testing.T) {
 // The merge approved at the one review is for the tree and the pull request
 // text it showed: another text, or another tree, is not that merge.
 func TestMergeApproval_IsForTheTreeAndTheText(t *testing.T) {
-	seen := mergeApproval("t1", "Title\n\nBody.\n\n"+together+"\n- a\n- b\n")
-	if seen != mergeApproval("t1", "Title\n\nBody.\n") {
-		t.Error("the list of the other pull requests counts as text")
+	text := "Title\n\nBody.\n\n" + together + "\n- a\n- b\n"
+	seen := mergeApproval("t1", text)
+	if seen != mergeApproval("t1", text+"\n") {
+		t.Error("a trailing line break reads as another text")
 	}
-	if seen == mergeApproval("t1", "Title\n\nAnother body.\n") || seen == mergeApproval("t2", "Title\n\nBody.\n") {
-		t.Error("another text or tree reads as the approved merge")
+	for name, other := range map[string]string{
+		"another body":           mergeApproval("t1", strings.Replace(text, "Body.", "Another body.", 1)),
+		"text added to the list": mergeApproval("t1", text+"- and a line nobody saw\n"),
+		"another tree":           mergeApproval("t2", text),
+	} {
+		if other == seen {
+			t.Errorf("%s reads as the approved merge", name)
+		}
+	}
+}
+
+// A round of a run that goes on is pushed with "Commit and push" taken by the
+// run itself. A reply written into the pull request text is not posted then:
+// nobody read it.
+func TestMultiRepo_ARoundThatGoesOnPostsNoReplyFromTheText(t *testing.T) {
+	s, r, _ := toTwoCodeReviews(t)
+	r.ReviewAt, r.NoWatch, r.Handed = ReviewBeforeMerge, false, false
+	if err := s.store.Save(r); err != nil {
+		t.Fatal(err)
+	}
+	_, r, _ = s.call(false)
+	for _, st := range r.Repos() {
+		commit(t, &Run{RepoState: *st}, "Add done to "+st.Name)
+		s.write("pr-"+st.Name+".md", "Change "+st.Name+"\n\nWhy.\n")
+	}
+	if _, r, _ = s.call(true); r.Stage != StageWatch {
+		t.Fatalf("first push: stage %q", r.Stage)
+	}
+	// A round on app, with its commit message and a text that carries a reply.
+	app := r.Repos()[1]
+	work(t, &Run{RepoState: *app}, "done.txt", "ok again\n")
+	s.write("commit-app.txt", "Say ok again\n")
+	s.write("pr-app.md", "Change app\n\nWhy.\n\n"+replyHeading+"\n\nA reply nobody read.\n")
+	r.Stage, r.Handed = StageCodeReview, false
+	if err := s.store.Save(r); err != nil {
+		t.Fatal(err)
+	}
+	opens := s.reviews.opens
+	out, r, err := s.call(false)
+	if r.Stage != StageWatch || s.reviews.opens != opens || r.Repos()[1].Pushed == app.Pushed {
+		t.Fatalf("the round: stage %q reviews %d (were %d) err %v\n%s", r.Stage, s.reviews.opens, opens, err, out)
+	}
+	if len(s.forge.comments) != 0 {
+		t.Errorf("a reply nobody read was posted: %q", s.forge.comments)
+	}
+	if last := s.forge.edits[len(s.forge.edits)-1]; strings.Contains(last, "A reply nobody read") {
+		t.Errorf("the pull request text carries the reply: %q", last)
 	}
 }
 
