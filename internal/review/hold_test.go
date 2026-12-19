@@ -371,6 +371,11 @@ func TestWriter_OutsideEditIsReviewer(t *testing.T) {
 	})
 }
 
+// listedWithin bounds the wait for a change the watcher sees only when it
+// lists the folder. An idle watcher lists as seldom as ScopeScanMax, so a
+// shorter wait fails on a slow machine.
+const listedWithin = 2*ScopeScanMax + 2*time.Second
+
 // One write that is too large for a person, or touches too many files, starts
 // no hold: a checkout or a formatter is not the reviewer writing.
 func TestWriter_BulkChangeIsUnknown(t *testing.T) {
@@ -397,7 +402,7 @@ func TestWriter_BulkChangeIsUnknown(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		h.waitFor("the edit to count as another writer's", 2*time.Second, h.c.editsSettling.Load)
+		h.waitFor("the edit to count as another writer's", listedWithin, h.c.editsSettling.Load)
 		if h.c.reviewerHasTurn() {
 			t.Fatal("a write to four files started a hold")
 		}
@@ -419,7 +424,7 @@ func TestWriter_ChangeWithNewFileIsUnknown(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(h.c.RepoPath, "new.md"), []byte("added by the same write\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	h.waitFor("the edit to count as another writer's", 2*time.Second, h.c.editsSettling.Load)
+	h.waitFor("the edit to count as another writer's", listedWithin, h.c.editsSettling.Load)
 	if h.c.reviewerHasTurn() {
 		t.Fatal("a write that also added a file started a hold")
 	}
