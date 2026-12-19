@@ -1,6 +1,6 @@
 # handcar exec: fewer stops, and only the questions that matter
 
-State: `Done: this plan's review, and Phases 1 to 3 on feat/exec-flow (#356, #372, #340 fixed; a Stop hook for #348; levels and the "Decided for you" card; kept settings, plan choices, the scope question), Phase 4 (the run goes on to one review before the merge: 1 to 4, 7, 17 to 20, 22; the pace: 32 to 39), and Phase 5 (the answer view, the summary, the scroll to the next question: 23 to 25). Phase 6 is built (the status line and the plan's progress: 26, 27), with the fixes for #374, #375 and #376 and the run across several repositories (40 to 43). Next: the full browser suite on the final code, then the pull request.`
+State: `Done: this plan's review, and Phases 1 to 3 on feat/exec-flow (#356, #372, #340 fixed; a Stop hook for #348; levels and the "Decided for you" card; kept settings, plan choices, the scope question), Phase 4 (the run goes on to one review before the merge: 1 to 4, 7, 17 to 20, 22; the pace: 32 to 39), and Phase 5 (the answer view, the summary, the scroll to the next question: 23 to 25). Phase 6 is built (the status line and the plan's progress: 26, 27), with the fixes for #374, #375 and #376 and the run across several repositories (40 to 43). The full browser suite ran on the final code. Next: the pull request, when the reviewer says to push.`
 
 A run stops for the reviewer too often and asks too much, so the reviewer clicks through and misses the questions that matter. This plan gives every question a level, shows only the high ones, lets the run go on by itself until the pull request is ready to merge, and fixes the bugs that strand a run. It covers #354, #356, #358, #360, #361, #362, #364, #365, #372, #340 and #348.
 
@@ -386,7 +386,9 @@ Each phase is one pull request, and a run is better after each.
   - [x] 44: `TestBaseMerge_ResolvedToTheBranchsOwnFiles`, `TestBaseMerge_UnseenMergeEndsTheOldApproval`, `TestMultiRepo_BaseMergeWithNoFileChange` ✅
   - [x] 45: `TestExecCmd_HelpStartsNoRun` ✅  46: `TestQuiz_EveryLineOfRenderedMarkdownHasABlock` ✅
   - [x] `handcar check docs/cli.md` ✅ (usage.md and the skill needed no change)
-  - [ ] The full browser suite passes on the final code
+  - [x] The full browser suite on the final code (`b219b5b8`, 1930 s): every test passes but `TestE2E_EditLearnToggleOff` ✅
+    - That test typed into the editor in the frame it was rendered again, and lost the keys once in 57 runs.
+    - It now waits for the render to settle, and passes 8 of 8.
 - Learn:
   - The first fix for #374 let a base merge skip the code review when its files equalled the approved ones. Such a merge drops the base's changes to those files, so the review always opens for a base merge, and an approval records which merge it saw (`SeenMerge`).
   - A paused run with no question yet said "Nothing needs you" under "Waiting on you". The line under the timeline now follows the status.
