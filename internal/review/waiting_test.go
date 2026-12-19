@@ -58,6 +58,10 @@ func TestHandledSince(t *testing.T) {
 	mark := func(at time.Time) {
 		writeLines(t, ProcessedPath(csv), `{"id":"c1","at":"`+at.Format(time.RFC3339)+`"}`)
 	}
+	end := func(at time.Time) {
+		writeLines(t, EventsPath(csv), `{"event":"ready","seq":0}`, `{"event":"end","seq":1,"ts":"`+at.Format(time.RFC3339)+`"}`)
+	}
+	end(answered.Add(time.Minute))
 	if HandledSince(csv, "c1") {
 		t.Fatal("no mark counted as handled")
 	}
@@ -74,11 +78,16 @@ func TestHandledSince(t *testing.T) {
 		t.Fatal("a mark after the answer did not count")
 	}
 	// A mark made once the review ended is too late: the reviewer never saw it.
-	writeLines(t, EventsPath(csv), `{"event":"ready","seq":0}`, `{"event":"end","seq":1,"ts":"`+answered.Add(time.Second).Format(time.RFC3339)+`"}`)
+	end(answered.Add(time.Second))
 	if HandledSince(csv, "c1") {
 		t.Fatal("a mark made after the approval counted")
 	}
-	writeLines(t, EventsPath(csv), `{"event":"ready","seq":0}`, `{"event":"end","seq":1,"ts":"`+answered.Add(time.Minute).Format(time.RFC3339)+`"}`)
+	// A review with no end event: the mark cannot be placed, so it does not count.
+	writeLines(t, EventsPath(csv), `{"event":"ready","seq":0}`)
+	if HandledSince(csv, "c1") {
+		t.Fatal("a mark counted with no end event to place it before")
+	}
+	end(answered.Add(time.Minute))
 	if !HandledSince(csv, "c1") {
 		t.Fatal("a mark made before the approval did not count")
 	}

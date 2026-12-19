@@ -82,8 +82,10 @@ func HandledSince(csvPath, id string) bool {
 	if marked.IsZero() || marked.Unix() <= time.Unix(0, answered).Unix() {
 		return false
 	}
+	// With no end event that carries a time, the mark cannot be placed before
+	// the approval, so it does not count.
 	ended := reviewEndedAt(csvPath)
-	return ended.IsZero() || marked.Unix() < ended.Unix()
+	return !ended.IsZero() && marked.Unix() < ended.Unix()
 }
 
 // reviewEndedAt is when the store's review last ended, or zero while it is open.
