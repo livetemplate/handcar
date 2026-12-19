@@ -32,7 +32,7 @@ type fakeReviews struct {
 	targets []string // what each review showed
 	events  []ReviewEvents
 	watches int
-	acks    []string // what exec told the reviewer on a question's card
+	acks    []string        // what exec told the reviewer on a question's card
 	handled map[string]bool // the question sets the agent marked done
 }
 

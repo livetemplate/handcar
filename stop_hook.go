@@ -7,6 +7,7 @@ import (
 	"os"
 	"time"
 
+	"github.com/livetemplate/handcar/internal/checks"
 	"github.com/livetemplate/handcar/internal/names"
 	"github.com/livetemplate/handcar/internal/review"
 )
@@ -68,8 +69,8 @@ func stopReason(rec runningRecord, now time.Time) string {
 	if items == 1 {
 		noun = "item waits"
 	}
-	return fmt.Sprintf("handcar: the review of %s is still open, and %d %s on you there (a comment, a reply, an answer or an accepted edit).\n"+
-		"Read them and work them before you stop:  handcar watch --out %q --since %d\n"+
+	return fmt.Sprintf("handcar: the review of %q is still open, and %d %s on you there (a comment, a reply, an answer or an accepted edit).\n"+
+		"Read them and work them before you stop:  handcar watch --out %s --since %d\n"+
 		"Then keep watching until the review's end event. If the user told you to stop, or this review is not yours, stop: this is said once.\n",
-		rec.Repo, items, noun, rec.Store, since)
+		rec.Repo, items, noun, checks.ShellQuote(rec.Store), since)
 }

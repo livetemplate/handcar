@@ -54,9 +54,10 @@ func WaitingForAgent(store string, now time.Time) (items, since int) {
 }
 
 // HandledSince reports whether the agent marked question set id done after the
-// reviewer's latest answer to it. A mark made before the answer, or in the same
-// second, does not count: a mark must not be able to settle an answer the agent
-// has not seen.
+// reviewer's latest answer to it and before the review ended. A mark made
+// before the answer, or in the same second, does not count: a mark must not be
+// able to settle an answer the agent has not seen. Nor does one made once the
+// review ended: the reviewer approved without seeing it.
 func HandledSince(csvPath, id string) bool {
 	if !DoneMarks(csvPath)[id] {
 		return false
@@ -73,9 +74,32 @@ func HandledSince(csvPath, id string) bool {
 		if json.Unmarshal(line, &m) != nil || m.ID != id {
 			return
 		}
-		if at, err := time.Parse(time.RFC3339, m.At); err == nil && at.After(marked) {
+		// The first mark counts: a later one must not move it past the answer.
+		if at, err := time.Parse(time.RFC3339, m.At); err == nil && (marked.IsZero() || at.Before(marked)) && at.Unix() > time.Unix(0, answered).Unix() {
 			marked = at
 		}
 	})
-	return !marked.IsZero() && marked.Unix() > time.Unix(0, answered).Unix()
+	if marked.IsZero() || marked.Unix() <= time.Unix(0, answered).Unix() {
+		return false
+	}
+	ended := reviewEndedAt(csvPath)
+	return ended.IsZero() || marked.Unix() < ended.Unix()
+}
+
+// reviewEndedAt is when the store's review last ended, or zero while it is open.
+func reviewEndedAt(csvPath string) time.Time {
+	var ended time.Time
+	readJSONL(EventsPath(csvPath), func(line []byte) {
+		var e StreamEvent
+		if json.Unmarshal(line, &e) != nil {
+			return
+		}
+		switch e.Event {
+		case "end":
+			ended, _ = time.Parse(time.RFC3339, e.Ts)
+		case "ready":
+			ended = time.Time{}
+		}
+	})
+	return ended
 }
