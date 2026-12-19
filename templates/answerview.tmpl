@@ -1,0 +1,46 @@
+{{/* The answer view (answerview.go): the review's open questions one at a
+     time, high first. An answer given here is held; the summary's Send sends
+     them together. */}}
+{{define "answerView"}}{{with $.AnswerPane}}<section class="answer-view" data-key="answer-view">
+  <header class="av-head">
+    <div class="av-title"><strong>{{if .Summary}}Your answers{{else}}Question {{.Num}} of {{.Total}}{{end}}</strong>
+      <form method="POST"><button type="submit" name="toggleAnswers" class="outline av-close" aria-label="Close the answer view" title="Close. Your answers are kept, not sent.">×</button></form></div>
+    <small class="av-sub">{{if .Summary}}{{.Held}} to send{{if or .Decide .Recommend}} · {{.Decide}} still {{if eq .Decide 1}}needs{{else}}need{{end}} a decision · {{.Recommend}} {{if eq .Recommend 1}}has{{else}}have{{end}} a recommendation{{end}}{{else}}{{.Decide}} {{if eq .Decide 1}}needs{{else}}need{{end}} a decision · {{.Recommend}} {{if eq .Recommend 1}}has{{else}}have{{end}} a recommendation{{end}}</small>
+    <div class="av-progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{.Percent}}"><div class="av-progress-fill" style="width: {{.Percent}}%"></div></div>
+  </header>
+  {{if .Summary}}
+  <ol class="av-rows">
+    {{range .Rows}}<li class="av-row{{if .Complete}} is-answered{{end}}" data-key="av-row-{{.ID}}">
+      <span class="av-level is-{{.Level}}">{{.Level}}</span> <small class="av-where">{{.Where}}</small>
+      <p class="av-row-prompt">{{.Prompt}}</p>
+      <div class="av-row-answer">{{if .Complete}}<b>{{.Answer}}</b>{{else}}<i>No answer yet</i>{{end}}
+        <form method="POST" class="question-inline"><input type="hidden" name="set" value="{{.ID}}"><button type="submit" name="answerGo" class="ck-link question-link">{{if .Complete}}Change{{else}}Answer{{end}}</button></form></div>
+    </li>{{end}}
+  </ol>
+  <div class="av-actions">
+    <form method="POST"><button type="submit" name="answerSend" class="av-send"{{if not .Held}} disabled title="Answer a question first"{{end}}>Send {{.Held}} {{if eq .Held 1}}answer{{else}}answers{{end}}</button></form>
+  </div>
+  <p class="av-note">Nothing has reached the agent yet. Send sends these answers together.{{if or .Decide .Recommend}} A question with no answer stays open on the page.{{end}}</p>
+  {{else}}
+  {{$card := .Card}}
+  {{if $card.File}}<div class="av-file">{{$card.File}}</div>{{end}}
+  {{if .Lines}}<div class="av-lines">{{range .Lines}}<div class="av-line{{if .On}} is-on{{end}}"><span class="av-num">{{.Num}}</span><span class="av-text">{{.Text}}</span></div>{{end}}</div>{{end}}
+  <div class="question-card av-card is-{{.Level}}" data-key="av-card-{{$card.ID}}" id="av-{{$card.ID}}">
+    <header><span class="av-level is-{{.Level}}">{{.Level}}</span> <span class="av-kind">{{$card.Step.Header}}</span>{{if gt $card.StepCount 1}} <small class="sg-group-tag">{{$card.StepCount}} questions</small>{{end}}</header>
+    <p class="question-prompt">{{$card.Step.Prompt}}{{with $card.Step.Doc}} <a href="{{.}}" class="question-doc">Read it in full</a>{{end}}{{if $card.Step.Multi}} <small class="question-hint">Pick any.</small>{{end}}</p>
+    <div class="question-options">
+      {{range $card.Options}}<form method="POST" class="question-option-form"><input type="hidden" name="set" value="{{$card.ID}}"><input type="hidden" name="step" value="{{$card.Step.ID}}"><input type="hidden" name="choice" value="{{.Index}}"><button type="submit" name="answerPick" class="question-option{{if .Recommended}} is-recommended{{end}}{{if .Picked}} is-picked{{end}}"{{if $card.Step.Multi}} aria-pressed="{{if .Picked}}true{{else}}false{{end}}"{{end}}>{{if $card.Step.Multi}}<span class="question-box" aria-hidden="true"></span>{{end}}<span class="question-option-label">{{.Label}}</span>{{if .Recommended}}<span class="question-rec">Recommended</span>{{end}}{{if .Detail}}<span class="question-option-detail">{{.Detail}}</span>{{end}}</button></form>
+      {{end}}{{if $card.OtherOpen}}<form method="POST" class="question-other" lvt-on:keydown="answerOther" lvt-key="Mod+Enter"><input type="hidden" name="set" value="{{$card.ID}}"><input type="hidden" name="step" value="{{$card.Step.ID}}"><label class="question-option-label" for="avo-{{$card.ID}}">Something else</label>
+        <textarea id="avo-{{$card.ID}}" name="body" required lvt-autofocus placeholder="Your answer">{{$card.Other}}</textarea>
+        <div class="question-actions"><button type="submit" name="closeQuestionOther" class="secondary outline" formnovalidate>Cancel</button><button type="submit" name="answerOther">Keep this answer</button></div>
+      </form>{{else}}<form method="POST" class="question-option-form"><input type="hidden" name="set" value="{{$card.ID}}"><input type="hidden" name="step" value="{{$card.Step.ID}}"><button type="submit" name="openQuestionOther" class="question-option is-other{{if $card.Other}} is-picked{{end}}"><span class="question-option-label">{{if $card.Other}}{{$card.Other}}{{else}}Something else…{{end}}</span></button></form>{{end}}
+    </div>
+    <div class="av-actions">
+      {{if .Accept}}<form method="POST"><input type="hidden" name="set" value="{{$card.ID}}"><input type="hidden" name="step" value="{{$card.Step.ID}}"><button type="submit" name="answerAccept" class="av-accept">{{.Accept}}</button></form>{{end}}
+      {{if .Rest}}<form method="POST"><button type="submit" name="answerAcceptRest" class="outline av-rest">Accept the remaining {{.Rest}} {{if eq .Rest 1}}recommendation{{else}}recommendations{{end}}</button></form>{{end}}
+      <div class="av-more"><form method="POST"><button type="submit" name="answerSkip" class="ck-link question-link">Later</button></form><form method="POST"><button type="submit" name="answerSummaryOpen" class="ck-link question-link">Your answers ({{.Held}})</button></form></div>
+    </div>
+  </div>
+  <p class="av-note">Nothing reaches the agent until you tap Send on the summary.</p>
+  {{end}}
+</section>{{end}}{{end}}

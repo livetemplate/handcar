@@ -1,0 +1,182 @@
+<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=390"><title>exec flow mockups</title><style>
+*{box-sizing:border-box}body{margin:0;background:#fdf6e3;color:#073642;font:15px/1.45 Inter,system-ui,-apple-system,"Segoe UI",sans-serif}
+.screen{display:none;width:390px;min-height:100vh;background:#fdf6e3}.screen.on{display:block}
+.bar{display:flex;align-items:center;gap:6px;padding:8px 10px;border-bottom:1px solid #e3dcc5;background:#fdf6e3}
+.ib{width:36px;height:32px;border:1px solid #d6ceb6;border-radius:6px;display:grid;place-items:center;font-size:15px;color:#073642;background:#fdf6e3}
+.ib.dark{background:#1a202c;color:#fff;border-color:#1a202c}.grow{flex:1}
+.step{font-size:12px;color:#268bd2;text-decoration:underline}
+.turn{padding:10px 12px;border-bottom:1px solid #e3dcc5;background:#f5efdc}
+.turn b{display:block;font-size:15px}.turn small{color:#586e75;font-size:13px}
+.chip{display:inline-block;font-size:11px;font-weight:600;border-radius:999px;padding:1px 8px;vertical-align:middle}
+.high{background:#dc322f;color:#fff}.medium{background:#eee0b0;color:#6b5300}.low{background:#e6e0cc;color:#586e75}
+.new{background:#268bd2;color:#fff}
+.file{font:12px/1.4 "JetBrains Mono",ui-monospace,monospace;color:#586e75;padding:6px 12px;background:#eee8d5;border-top:1px solid #e3dcc5;border-bottom:1px solid #e3dcc5}
+.code{font:12px/1.5 "JetBrains Mono",ui-monospace,monospace;padding:6px 12px;white-space:pre;overflow:hidden;font-size:0;color:#073642}
+.code span{display:block;font-size:12px}.code .add{background:#e7e9c3;display:block;margin:0 -12px;padding:0 12px}
+.card{margin:10px;border:1px solid #d6ceb6;border-radius:8px;background:#fffdf5;overflow:hidden}
+.card.hi{border-color:#dc322f;box-shadow:0 0 0 1px #dc322f inset}
+.card header{display:flex;align-items:center;gap:8px;padding:8px 10px;background:#f5efdc;border-bottom:1px solid #e3dcc5;font-size:13px;font-weight:600}
+.card header .r{margin-left:auto;font-weight:400;color:#586e75;font-size:12px}
+.card .b{padding:10px}.card p{margin:0 0 8px}
+.opt{display:flex;gap:8px;padding:8px;border:1px solid #d6ceb6;border-radius:6px;margin-top:6px;background:#fdf6e3}
+.opt.sel{border-color:#268bd2;box-shadow:0 0 0 1px #268bd2 inset}
+.opt i{font-style:normal;color:#268bd2;width:16px}.opt small{display:block;color:#586e75;font-size:12px}
+.opt .tag{margin-left:auto;font-size:11px;color:#586e75;white-space:nowrap}
+.row{display:flex;gap:8px;align-items:flex-start;padding:8px 10px;border-top:1px solid #eee8d5;font-size:13.5px}
+.row:first-child{border-top:0}.row .ok{color:#859900;width:14px;flex:none}
+.row .t{flex:1}.row .t small{display:block;color:#93a1a1;font:11px/1.4 "JetBrains Mono",ui-monospace,monospace}
+.row a{font-size:12px;color:#268bd2;white-space:nowrap}
+.grp{padding:6px 10px;background:#f5efdc;font-size:12px;font-weight:600;color:#586e75;border-top:1px solid #e3dcc5;display:flex}
+.grp span{margin-left:auto;font-weight:400}
+.btns{display:flex;gap:8px;padding:10px;border-top:1px solid #e3dcc5;background:#f5efdc}
+.btn{flex:1;text-align:center;padding:8px 10px;border-radius:6px;border:1px solid #1a202c;font-weight:600;font-size:14px;background:#1a202c;color:#fff}
+.btn.sec{background:#fdf6e3;color:#073642;border-color:#d6ceb6}.btn.off{background:#93a1a1;border-color:#93a1a1}
+.note{margin:10px;padding:8px 10px;border-left:3px solid #268bd2;background:#eef4f6;font-size:13px;color:#073642}
+.cap{padding:10px 12px 0;font-size:11px;letter-spacing:.04em;text-transform:uppercase;color:#93a1a1}
+h2{font-size:17px;margin:0;padding:12px 12px 4px}.sub{padding:0 12px 8px;color:#586e75;font-size:13px}
+.tl{margin:0;padding:4px 12px 12px;list-style:none}.tl li{display:flex;gap:8px;padding:5px 0;font-size:13.5px}
+.tl .d{width:16px;color:#859900}.tl .cur .d{color:#268bd2}.tl .todo{color:#93a1a1}.tl small{color:#93a1a1;display:block;font-size:12px}
+.prog{height:6px;border-radius:3px;background:#e3dcc5;margin:6px 12px}.prog i{display:block;height:6px;border-radius:3px;background:#268bd2}
+.dlg{margin:60px 14px;border-radius:10px;background:#fffdf5;border:1px solid #d6ceb6;box-shadow:0 10px 40px #0003}
+.dim{background:#0000002e;min-height:100vh;padding-top:1px}
+</style>
+<section class="screen" id="decisions"><div class="bar"><span class="ib">☰</span><span class="ib"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg></span><span class="grow"></span><span class="ib dark">▤</span><span class="ib dark">▣</span><span class="ib dark">→</span><span class="ib">⋮</span></div>
+<div class="turn"><b>Your turn · review before the merge</b><small>1 needs a decision · 21 decided for you · 3 new since round 1</small></div>
+<div class="cap">Needs a decision</div>
+<div class="card hi"><header><span class="chip high">high</span>Stored data<span class="r">sessions.md:154</span></header><div class="b">
+<p>A session has one saved copy of each field. After a reload, a tab shows what the last active tab saved. Is this right for now?</p>
+<div class="opt sel"><i>●</i><span>Keep it, and explain it in the guide<small>What the agent built.</small></span><span class="tag">recommended</span></div>
+<div class="opt"><i>○</i><span>Save a copy for each tab<small>Changes the session store. Redo: about 1 hour.</small></span></div>
+<div class="opt"><i>○</i><span>Something else…</span></div></div></div>
+<div class="cap">Decided for you</div>
+<div class="card"><header>Decided for you (21)<span class="r"><span class="chip new">3 new</span></span></header>
+<div class="row"><span class="ok">✓</span><span class="t">Tag accepts spaces and any order<small>state.go:366</small></span><span class="chip low">low</span></div>
+<div class="row"><span class="ok">✓</span><span class="t">One encode per action, used by the store and the sync<small>state.go:412</small></span><span class="chip medium">medium</span></div>
+<div class="row"><span class="ok">✓</span><span class="t">5 skipped tests now run<small>tree_test.go and 4 more</small></span><span class="chip low">low</span></div>
+<div class="row"><span class="ok"></span><span class="t"><a>Show all 21</a></span></div>
+<div class="btns"><span class="btn">Fine as is</span><span class="btn sec">Look through them</span></div></div>
+<div class="note">The run goes on when the high card is answered. You can still reverse an entry of the digest until the merge.</div></section>
+<section class="screen" id="digest-open"><div class="bar"><span class="ib">☰</span><span class="ib"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg></span><span class="grow"></span><span class="ib dark">▤</span><span class="ib dark">▣</span><span class="ib dark">→</span><span class="ib">⋮</span></div>
+<div class="turn"><b>Decided for you (21)</b><small>The agent took its recommended option on each. Tap one to reverse it.</small></div>
+<div class="card"><div class="grp">Design choices<span>4</span></div>
+<div class="row"><span class="ok">✓</span><span class="t">One encode per action, used by the store and the sync<small>state.go:412 · not: encode for each use</small></span><span class="chip medium">medium</span><a>Pull out</a></div>
+<div class="row"><span class="ok">✓</span><span class="t">A following tab writes to the store only when its own Mount changed a field<small>mount.go:2492 · not: after each sync</small></span><span class="chip medium">medium</span><a>Pull out</a></div>
+<div class="row"><span class="ok">✓</span><span class="t">The two-tab helper is shared through lvt<small>testing/tab.go:1 · not: a copy in each repository</small></span><span class="chip medium">medium</span><a>Pull out</a></div>
+<div class="row"><span class="ok">✓</span><span class="t">Deleted the unused counter_old.go<small>counter_old.go</small></span><span class="chip medium">medium</span><a>Pull out</a></div>
+<div class="grp">Tests and tooling<span>12</span></div>
+<div class="row"><span class="ok">✓</span><span class="t">Tag accepts spaces and any order<small>state.go:366 · not: only persist,sync</small></span><span class="chip low">low</span><a>Pull out</a></div>
+<div class="row"><span class="ok">✓</span><span class="t">The Docker browser runs with --disable-gpu<small>testing/chrome.go:88 · not: leave the flag out</small></span><span class="chip low">low</span><a>Pull out</a></div>
+<div class="row"><span class="ok"></span><span class="t"><a>10 more</a></span></div>
+<div class="grp">Found by handcar<span>5</span></div>
+<div class="row"><span class="ok">✓</span><span class="t">5 skipped tests now run<small>tree_test.go:40, 71 · two_tabs_test.go ×3</small></span><span class="chip low">low</span><a>Pull out</a></div>
+<div class="btns"><span class="btn">Fine as is</span></div></div>
+<div class="note">Was one of these a question for you? Pull it out and tap <b>You should have asked</b>. handcar learns from it.</div></section>
+<section class="screen" id="reverse"><div class="bar"><span class="ib">☰</span><span class="ib"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg></span><span class="grow"></span><span class="ib dark">▤</span><span class="ib dark">▣</span><span class="ib dark">→</span><span class="ib">⋮</span></div>
+<div class="file">livetemplate/state.go</div>
+<div class="code"><span>410  func (s *state) encode() {</span>
+<span class="add">411    // one result for the store</span>
+<span class="add">412    b := s.marshalSaved()</span>
+<span>413    s.store.Set(s.id, b)</span></div>
+<div class="card"><header><span class="chip medium">medium</span>Pulled out of the digest<span class="r">state.go:412</span></header><div class="b">
+<p>An action encodes each saved field once, and the result serves both the store and the sync.</p>
+<div class="opt"><i>○</i><span>Encode once<small>What the agent built. Nothing is redone.</small></span><span class="tag">built</span></div>
+<div class="opt sel"><i>●</i><span>Encode for each use<small>The work goes back to the agent once. Redo: about 20 min.</small></span></div>
+<div class="opt"><i>○</i><span>Something else…</span></div>
+<p style="margin-top:10px"><a style="color:#268bd2;font-size:13px">You should have asked</a> <small style="color:#93a1a1">· teaches the agent this is a high question</small></p></div>
+<div class="btns"><span class="btn">Send it back</span><span class="btn sec">Put it back</span></div></div>
+<div class="note">After the redo, the next page shows only the lines that changed. Your other answers stand.</div></section>
+<section class="screen" id="answer"><div class="bar"><span class="ib">☰</span><span class="ib"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg></span><span class="grow"></span><span class="ib dark">▤</span><span class="ib dark">▣</span><span class="ib dark">→</span><span class="ib">⋮</span></div>
+<div class="turn"><b>Question 1 of 3</b><small>1 needs a decision · 2 have a recommendation</small></div>
+<div class="prog"><i style="width:33%"></i></div>
+<div class="file">docs/content/guides/sessions.md</div>
+<div class="code"><span>153  ## What a reload shows</span>
+<span class="add">154  A session has one saved copy of</span>
+<span class="add">155  each field, so a tab shows what</span>
+<span class="add">156  the last active tab saved.</span></div>
+<div class="card hi"><header><span class="chip high">high</span>Stored data</header><div class="b">
+<p>Is one saved copy per session right for now?</p>
+<div class="opt sel"><i>●</i><span>Keep it, and explain it in the guide</span><span class="tag">recommended · built</span></div>
+<div class="opt"><i>○</i><span>Save a copy for each tab<small>Redo: about 1 hour.</small></span></div>
+<div class="opt"><i>○</i><span>Something else…</span></div></div>
+<div class="btns"><span class="btn">Accept</span></div>
+<div class="btns" style="border-top:0;padding-top:0"><span class="btn sec">Accept the remaining 2 recommendations</span></div></div>
+<div class="note">Nothing reaches the agent until you tap Send on the summary. Scrolling on its own is on · <a style="color:#268bd2">Pause</a></div></section>
+<section class="screen" id="run-page"><div class="bar"><span class="step" style="text-decoration:none;color:#586e75">r-e1a8 · branch exec/r-e1a8</span></div>
+<div class="turn"><b>Waiting on CI and bots · pull request 605</b><small>round 2 · 6 min so far · nothing for you to do</small></div>
+<h2>Make tab sync something a field asks for</h2>
+<div class="sub">Plan: 5 of 7 steps done</div><div class="prog"><i style="width:71%"></i></div>
+<ul class="tl">
+<li><span class="d">✓</span><span>Goal and plan approved<small>23:20 · you answered 2 expected choices</small></span></li>
+<li><span class="d">✓</span><span>Built, checks pass<small>23:55</small></span></li>
+<li><span class="d">✓</span><span>You answered 1 high question<small>00:14 · one saved copy per session</small></span></li>
+<li><span class="d">✓</span><span>Pushed a draft pull request<small>00:31 · no review: no high card, no guarded file</small></span></li>
+<li><span class="d">✓</span><span>Round 1: fixed 3 bot comments<small>00:52 · pushed without a stop, checks pass</small></span></li>
+<li><span class="d">✓</span><span>Merged main, no conflict<small>01:10 · stop skipped: nothing of yours changed</small></span></li>
+<li class="cur"><span class="d">●</span><span>Round 2: waiting for CI and bots to finish</span></li>
+<li class="todo"><span class="d">○</span><span>Your review before the merge<small>21 decided for you so far</small></span></li>
+<li class="todo"><span class="d">○</span><span>Merge</span></li></ul></section>
+<section class="screen" id="plan-page"><div class="bar"><span class="ib">☰</span><span class="ib"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg></span><span class="grow"></span><span class="ib dark">▤</span><span class="ib dark">▣</span><span class="ib dark">→</span><span class="ib">⋮</span></div>
+<div class="turn"><b>Your turn · goal and plan</b><small>2 expected choices · settings kept from your last run</small></div>
+<div class="card"><header>Your settings for this repository<span class="r"><a style="color:#268bd2">Change</a></span></header>
+<div class="row"><span class="ok">✓</span><span class="t">Run the goal's checks after each round</span></div>
+<div class="row"><span class="ok">✓</span><span class="t">No dev stack</span></div>
+<div class="row"><span class="ok">✓</span><span class="t">Update the issue at each step</span></div>
+<div class="row"><span class="ok">✓</span><span class="t">Stop for: high questions · Review: before the merge</span></div></div>
+<div class="cap">Choices the agent expects</div>
+<div class="card hi"><header><span class="chip high">high</span>Public API</header><div class="b">
+<p>What should a tag with an unknown word do, such as <code>persist,snyc</code>?</p>
+<div class="opt sel"><i>●</i><span>Save the field and log one warning</span><span class="tag">recommended</span></div>
+<div class="opt"><i>○</i><span>Refuse the tag, as v0.36.0 does</span></div></div></div>
+<div class="card"><header><span class="chip medium">medium</span>Design<span class="r">goes to the digest unless you answer</span></header><div class="b">
+<p>Where does the browser test live?</p>
+<div class="opt sel"><i>●</i><span>Its own file in lvt/e2e</span><span class="tag">recommended</span></div>
+<div class="opt"><i>○</i><span>Inside the core test</span></div></div></div></section>
+<section class="screen" id="quiz-gate"><div class="bar"><span class="ib">☰</span><span class="ib"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg></span><span class="grow"></span><span class="ib dark">▤</span><span class="ib dark">▣</span><span class="ib dark" style="opacity:.5">→</span><span class="ib">⋮</span></div>
+<div class="turn"><b>Your turn · review before the merge</b><small>5 quiz questions left · then you can merge</small></div>
+<div class="note">The merge waits for the quiz. <a style="color:#268bd2">Go to the first open question</a></div>
+<div class="btns" style="border:0;background:none"><span class="btn off">Merge · 5 quiz questions left</span></div>
+<div class="dim"><div class="dlg"><div class="card" style="margin:0;border:0"><header>Still open: 2 items</header>
+<div class="row"><span class="ok" style="color:#dc322f">●</span><span class="t">Which headline should the page use?<small>site/index.html:38 · question</small></span><a>Open</a></div>
+<div class="row"><span class="ok" style="color:#dc322f">●</span><span class="t">What does the fix round push?<small>quiz · question 2 of 5</small></span><a>Open</a></div>
+<div class="btns"><span class="btn sec">Go back</span></div></div></div></div></section>
+<section class="screen" id="merge-page"><div class="bar"><span class="ib">☰</span><span class="ib"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg></span><span class="grow"></span><span class="ib dark">▤</span><span class="ib dark">▣</span><span class="ib dark">⇥</span><span class="ib">⋮</span></div>
+<div class="turn"><b>Your turn · review before the merge</b><small>Last place to reverse a decision · checks pass · CI green</small></div>
+<div class="card"><header>Pushed since your last approval (3)</header>
+<div class="row"><span class="ok">✓</span><span class="t">First push: the work as built<small>a1b2c3d · 14 files</small></span><a>See</a></div>
+<div class="row"><span class="ok">✓</span><span class="t">Round 1: fixed 3 bot comments<small>d1acca5 · 2 files</small></span><a>See</a></div>
+<div class="row"><span class="ok">✓</span><span class="t">Merged main, no conflict<small>9f8e7d6 · CHANGELOG.md</small></span><a>See</a></div></div>
+<div class="card"><header>Decided for you (24)<span class="r"><span class="chip new">3 new</span></span></header>
+<div class="row"><span class="ok">✓</span><span class="t">Changelog names v0.35.0 to v0.37.2<small>CHANGELOG.md:12</small></span><span class="chip low">low</span></div>
+<div class="row"><span class="ok">✓</span><span class="t">Guard first, then tab sync, after the merge of main<small>mount.go:2480</small></span><span class="chip medium">medium</span></div>
+<div class="row"><span class="ok"></span><span class="t"><a>Show all 24</a></span></div>
+<div class="btns"><span class="btn">Fine as is</span><span class="btn sec">Look through them</span></div></div>
+<div class="card"><header>Pull request text</header><div class="b"><p><b>Make tab sync something a field asks for</b></p><p style="color:#586e75;font-size:13px">persist now only means the field survives a reload. A field that should follow the session's other tabs is tagged persist,sync…</p></div></div>
+<div class="btns" style="border:0;background:none"><span class="btn">Merge</span></div></section>
+<section class="screen" id="pace"><div class="bar"><span class="ib">☰</span><span class="ib"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg></span><span class="grow"></span><span class="ib dark">▤</span><span class="ib dark">▣</span><span class="ib dark">→</span><span class="ib">⋮</span></div>
+<div class="turn"><b>Your turn · review before the merge</b><small>Ask me: only what matters · <a style="color:#268bd2">Change</a></small></div>
+<div class="card"><header>You accepted 8 recommendations in a row</header><div class="b">
+<p>Each took under 15 seconds. Should the agent decide questions like these from now on, and list them for you?</p>
+<div class="opt sel"><i>●</i><span>Yes, ask me only what matters<small>Design choices go to the Decided for you list.</small></span></div>
+<div class="opt"><i>○</i><span>No, keep asking me these</span></div></div>
+<div class="btns"><span class="btn">Save for this repository</span><span class="btn sec">This run only</span></div></div>
+<div class="cap">Or set it yourself, at any time</div>
+<div class="card"><header>Ask me</header>
+<div class="row"><span class="ok">●</span><span class="t">Only what matters<small>high questions · the default</small></span></div>
+<div class="row"><span class="ok" style="color:#93a1a1">○</span><span class="t">Design choices too<small>high and medium</small></span></div>
+<div class="row"><span class="ok" style="color:#93a1a1">○</span><span class="t">Everything<small>each decision, as before this change</small></span></div></div>
+<div class="note">You reversed 2 decisions in this run, so the agent now asks design choices too, until the run ends. <a style="color:#268bd2">Undo</a></div>
+</section>
+<section class="screen" id="slow"><div class="bar"><span class="ib">☰</span><span class="ib"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg></span><span class="grow"></span><span class="ib dark">▤</span><span class="ib dark">▣</span><span class="ib dark">→</span><span class="ib">⋮</span></div>
+<div class="turn"><b>This run is slowing down</b><small>4 stops so far · it waited 3 h 10 min on you, and worked 40 min</small></div>
+<div class="card"><header>What should stop a run for you?</header><div class="b">
+<p>3 of the 4 stops were API questions, and you took the recommended answer each time. Tick what you want to be asked. The rest goes to the Decided for you list.</p>
+<div class="opt sel"><i>☑</i><span>A change a user sees<small>Asked once in this run.</small></span></div>
+<div class="opt sel"><i>☑</i><span>Stored data and its format<small>Not asked yet.</small></span></div>
+<div class="opt"><i>☐</i><span>Public API<small>Asked 3 times. You took the recommended answer 3 times.</small></span></div>
+<div class="opt sel"><i>☑</i><span>Architecture<small>Not asked yet.</small></span></div>
+<div class="opt sel"><i>☑</i><span>Scope: work the plan did not name<small>Not asked yet.</small></span></div>
+<div class="opt"><i>☐</i><span>Something else…</span></div></div>
+<div class="btns"><span class="btn">Save for this repository</span><span class="btn sec">Not now</span></div></div>
+<div class="note">Always asked, whatever you tick: a skipped test, a removed assertion, a CI or hook change, a merge and a release.</div>
+</section>
+<script>var h=location.hash.slice(1);var all=document.querySelectorAll('.screen');if(h){var el=document.getElementById(h);el.classList.add('on');el.style.minHeight='0';el.style.paddingBottom='14px';document.title='H'+el.scrollHeight}else{all.forEach(function(s){s.classList.add('on');s.style.minHeight='0';s.style.borderBottom='24px solid #073642'})}</script>

@@ -335,6 +335,16 @@ func focusRegion(state *HandcarState, id string) {
 
 // ClearSelection wipes the line selection and any draft. Bound to a
 // "Cancel" button next to the composer and to ESC keydown on the body.
+// EscapeKey is the Esc key. After an answer scrolled the page it pauses that
+// scroll; the open-items bar shows it, and turns it back on. Then it does what
+// Esc always did. Cancel buttons and backdrops post ClearSelection itself, so
+// they pause nothing.
+func (c *HandcarController) EscapeKey(state HandcarState, ctx *livetemplate.Context) (HandcarState, error) {
+	state.AutoAdvanceOff = state.AutoAdvanceOff || state.AutoAdvanced
+	state.AutoAdvanced = false
+	return c.ClearSelection(state, ctx)
+}
+
 func (c *HandcarController) ClearSelection(state HandcarState, ctx *livetemplate.Context) (HandcarState, error) {
 	// #304: Esc twice leaves Editing mode. One Esc already closes a comment box
 	// or a dialog, so only an Esc with nothing to close counts toward leaving.

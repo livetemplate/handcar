@@ -20,6 +20,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"syscall"
 	"testing"
@@ -219,12 +220,21 @@ func (e *execRun) open(p *runningPrereview, sel string, diag func() string) {
 	e.t.Helper()
 	ctx, cancel := within(p, 30*time.Second)
 	defer cancel()
-	if err := chromedp.Run(ctx,
-		chromedp.EmulateViewport(1200, 800),
-		chromedp.Navigate(p.url),
-		chromedp.WaitVisible(sel, chromedp.ByQuery),
-		chromedp.Sleep(time.Second), // the client's WebSocket, as in waitReady
-	); err != nil {
+	// The tab may be on the run's page, which goes to a review by itself when
+	// one opens: a load that this aborts is started again.
+	var err error
+	for try := 0; try < 4; try++ {
+		err = chromedp.Run(ctx,
+			chromedp.EmulateViewport(1200, 800),
+			chromedp.Navigate(p.url),
+			chromedp.WaitVisible(sel, chromedp.ByQuery),
+			chromedp.Sleep(time.Second), // the client's WebSocket, as in waitReady
+		)
+		if err == nil || !strings.Contains(err.Error(), "ERR_ABORTED") {
+			break
+		}
+	}
+	if err != nil {
 		e.t.Fatalf("open the review and find %s: %v%s", sel, err, diag())
 	}
 }
@@ -262,7 +272,19 @@ func (e *execRun) approveOnHeader(p *runningPrereview, label string, diag func()
 	}
 	out := e.end(p, "approveAndEnd", execrun.ReviewApproved, diag)
 	// The page hands over to the run's timeline.
-	waitJSDiag(e.t, p, `location.pathname === "/_run/" && !!document.querySelector("body")`, "the timeline after "+label, diag)
+	// The page is navigating: a poll that starts in the page being left loses
+	// its context, and is started again in the new one.
+	for try := 0; ; try++ {
+		ctx, cancel := within(p, 30*time.Second)
+		err := chromedp.Run(ctx, chromedp.Poll(`location.pathname === "/_run/" && !!document.querySelector("body")`, nil))
+		cancel()
+		if err == nil {
+			break
+		}
+		if try == 3 || !strings.Contains(err.Error(), "Cannot find context") {
+			e.t.Fatalf("the timeline after %s: %v%s", label, err, diag())
+		}
+	}
 	return out
 }
 
@@ -271,6 +293,12 @@ func (e *execRun) approveOnHeader(p *runningPrereview, label string, diag func()
 // review printed.
 func (e *execRun) start(args ...string) string {
 	e.t.Helper()
+	// Most of these tests drive a run reviewed before each push, as every
+	// run was before one could go on by itself; e2e_goeson_test.go drives
+	// the default.
+	if !slices.Contains(args, "--review") {
+		args = append([]string{"--review", "before-push"}, args...)
+	}
 	out := e.exec(append([]string{"--agent", "--host", "127.0.0.1"}, args...)...)
 	e.id = e.field(out, "RUN")
 	if strings.Contains(out, "DO     plan-draft") {
@@ -930,7 +958,7 @@ func TestE2E_ExecLongQuestion(t *testing.T) {
 	mustWrite(t, r.Worktree, "done.txt", "ok\n")
 	mustWrite(t, r.Worktree, "login.go", "package login\n\nfunc Login() {}\n")
 	long := "Left: make test fails in its ./e2e package when E2E_BASE_URL is unset. " + strings.Repeat("Those tests then load the staging site, which does not serve this branch. ", 4)
-	mustWrite(t, filepath.Join(e.runs, e.id), "decisions.md", "- Kept Login small. login.go:3\n- "+long+"\n")
+	mustWrite(t, filepath.Join(e.runs, e.id), "decisions.md", "- [high] Kept Login small. login.go:3\n- [high] "+long+"\n")
 	if out = e.exec("next", e.id); !strings.Contains(out, "DO     code-review") {
 		t.Fatalf("code review not opened:\n%s", out)
 	}

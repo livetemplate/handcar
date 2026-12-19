@@ -126,3 +126,32 @@ func TestQuiz_WorktreeSettingIsNotRead(t *testing.T) {
 	}
 	_ = s
 }
+
+// Withdrawing a question takes it off the page, but not a wrong answer off the
+// record; and a quiz with every question withdrawn is no quiz.
+func TestQuiz_WithdrawnDoesNotPass(t *testing.T) {
+	s, r, _ := toLastReview(t)
+	s.noQuiz = true
+	s.quizBlock = true
+	q := review.Quiz{ID: "q2", File: pushFile, Questions: []review.Question{{ID: "a", Kind: "line", Probe: "rationale", Prompt: "Why?", Options: []string{"x", "y"}, Answer: 1, Why: "z", FromLine: 1, ToLine: 1, Side: "new"}}}
+	if err := review.AppendJSONL(filepath.Join(r.ReviewStore, review.QuizFileName), q); err != nil {
+		t.Fatal(err)
+	}
+	if err := review.AppendJSONL(filepath.Join(r.ReviewStore, review.WithdrawnFileName), review.Withdrawal{ID: "q2", Kind: "quiz", Reason: "No longer fits.", At: "2026-12-18T10:00:00Z"}); err != nil {
+		t.Fatal(err)
+	}
+	s.approve()
+	out, r, _ := s.call(true)
+	if r.Stage != StagePushReview || !strings.Contains(out, "withdrew every quiz question") || !strings.Contains(out, "write a quiz for the reviewer") {
+		t.Fatalf("every question withdrawn: stage %q\n%s", r.Stage, out)
+	}
+	// A wrong answer given before the question was withdrawn still holds.
+	if err := review.AppendJSONL(filepath.Join(r.ReviewStore, review.QuizAnswersFileName), review.QuizAnswer{QuizID: "q2", QuestionID: "a", Choice: 0, At: 1}); err != nil {
+		t.Fatal(err)
+	}
+	s.approve()
+	out, r, _ = s.call(true)
+	if r.Stage != StagePushReview || !strings.Contains(out, "1 answer to get right") {
+		t.Fatalf("a withdrawn wrong answer: stage %q\n%s", r.Stage, out)
+	}
+}

@@ -20,13 +20,33 @@ import (
 // agent did not write, before the push goes on without one.
 const quizTries = 2
 
+// workQuizPage stands for a review of the work itself, where each quiz
+// question names the changed file it is about.
+const workQuizPage = "*"
+
 // quizTask is what the agent is told to do first on the last review, when the
 // review at store has no quiz yet; "" when it has one.
 func (d Deps) quizTask(r *Run, store, page string) string {
-	if !r.M3 || len(review.LoadQuizzes(filepath.Join(store, review.CommentsFileName))) > 0 {
+	if !r.M3 || liveQuestions(review.LoadQuizzes(filepath.Join(store, review.CommentsFileName))) > 0 {
 		return ""
 	}
+	if page == workQuizPage {
+		page = ""
+	}
 	return prompt("quiz", map[string]string{"Decisions": d.path(r, decisionsFile), "Page": page, "Cmd": Command, "Store": store})
+}
+
+// liveQuestions counts the questions the page shows: the ones not withdrawn.
+func liveQuestions(quizzes []review.Quiz) int {
+	n := 0
+	for _, q := range quizzes {
+		for _, qu := range q.Questions {
+			if q.Withdrawn == "" && qu.Withdrawn == "" {
+				n++
+			}
+		}
+	}
+	return n
 }
 
 // quizBlocks reports whether a wrong answer holds the push: a repository's
@@ -68,17 +88,27 @@ func (d Deps) quizProblem(ctx context.Context, r *Run, store string) string {
 	}
 	answers := review.LoadQuizAnswers(csv)
 	block := d.quizBlocks(ctx, r)
-	open, wrong := 0, 0
+	open, wrong, live := 0, 0, liveQuestions(quizzes)
 	for _, q := range quizzes {
 		for _, qu := range q.Questions {
 			a, ok := answers[review.AnswerKey(q.ID, qu.ID)]
+			gone := q.Withdrawn != "" || qu.Withdrawn != ""
 			switch {
+			case !ok && gone: // the page does not show it, so it can't be answered
 			case !ok:
 				open++
 			case block && a.Choice != qu.Answer:
-				wrong++
+				wrong++ // withdrawn or not: taking a question back does not clear a wrong answer
 			}
 		}
+	}
+	if live == 0 && wrong == 0 {
+		// Every question was withdrawn: that is no quiz, not a passed one.
+		if r.QuizTries++; r.QuizTries > quizTries {
+			d.Store.record(r.ID, Entry{Note: "The agent withdrew every quiz question of the last review; the push went on without a quiz."})
+			return ""
+		}
+		return "The agent withdrew every quiz question. It is asked for a new quiz; answer it, then approve."
 	}
 	var parts []string
 	if open > 0 {

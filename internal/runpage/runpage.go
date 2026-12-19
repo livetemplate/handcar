@@ -193,6 +193,8 @@ func (s Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.answer(w, r, run, now, live)
 	case path == themePath && r.Method == http.MethodPost:
 		s.theme(w, r)
+	case path == pacePath && r.Method == http.MethodPost:
+		s.pace(w, r, run)
 	case strings.HasPrefix(path, "/_run/"):
 		if !reading {
 			http.Error(w, "Not allowed.", http.StatusMethodNotAllowed)
@@ -292,6 +294,21 @@ type view struct {
 	FileName string
 	FileHTML template.HTML // the file, rendered as Markdown
 	Note     template.HTML // what the reviewer reads to answer the question
+	// Pace is the levels that can stop the run, with the one in force; nil
+	// once the run has ended. Raised is why handcar asks more for this run.
+	Pace   []paceView
+	Raised string
+	// Status says who the run waits on; nil once it has ended.
+	Status *execrun.Status
+	// PlanDone of PlanTotal steps of the plan's progress tracker are ticked;
+	// PlanTotal is 0 for a plan with no tracker.
+	PlanDone, PlanTotal, PlanPercent int
+}
+
+// paceView is one level of the Ask me card.
+type paceView struct {
+	Level, Label, Note string
+	On                 bool
 }
 
 // stageNotes say what the run does in a step that holds more than one stage:
@@ -374,6 +391,33 @@ func (s Server) page(w http.ResponseWriter, run *execrun.Run, name string, now r
 		}
 		v.Steps = append(v.Steps, sv)
 	}
+	since := run.UpdatedAt
+	if len(timeline) > 0 {
+		since = timeline[len(timeline)-1].At
+	}
+	if v.FileName == "" { // the timeline shows them, a file's page does not
+		if st, ok := run.Status(live || v.Question != nil, execrun.Steps[at].Name, since, time.Now()); ok {
+			v.Status = &st
+		}
+		if plan, err := os.ReadFile(filepath.Join(s.Store.Dir(run.ID), runFiles["plan"])); err == nil {
+			if v.PlanDone, v.PlanTotal = execrun.PlanProgress(string(plan)); v.PlanTotal > 0 {
+				v.PlanPercent = v.PlanDone * 100 / v.PlanTotal
+			}
+		}
+	}
+	if !run.Stage.Closed() {
+		now := s.Store.AskNow(run)
+		for _, l := range []struct{ level, note string }{
+			{execrun.AskHigh, "A change to the product, its data or its design. The default."},
+			{execrun.AskMedium, "Also choices inside the code."},
+			{execrun.AskAll, "Each decision the agent makes."},
+		} {
+			v.Pace = append(v.Pace, paceView{Level: l.level, Label: execrun.AskLabel(l.level), Note: l.note, On: l.level == now})
+		}
+		if c, ok := s.Store.PendingPace(run.ID); !ok || !c.Undo {
+			v.Raised = run.Pace.Raised
+		}
+	}
 	v.Theme, v.CanTheme, v.Back = rq.ThemeChoiceAt(s.Prefs), s.Prefs != "", "/_run/"+name
 	// Rendered whole first: a page that fails partway says so, not a blank 200.
 	var page bytes.Buffer
@@ -408,6 +452,29 @@ func (s Server) theme(w http.ResponseWriter, r *http.Request) {
 		back = "/_run/"
 	}
 	http.Redirect(w, r, back, http.StatusSeeOther)
+}
+
+// pacePath takes the reviewer's choice of what stops the run.
+const pacePath = "/_run/ask"
+
+// pace records which decisions stop the run from its next question on: a
+// level, kept for the repository when the form says so, or the undo of a
+// slow-down handcar made. The run takes it up; this server changes no run.
+func (s Server) pace(w http.ResponseWriter, r *http.Request, run *execrun.Run) {
+	if err := r.ParseForm(); err != nil {
+		http.Error(w, "The choice could not be read.", http.StatusBadRequest)
+		return
+	}
+	c := execrun.PaceChoice{Level: r.PostForm.Get("level"), Keep: r.PostForm.Get("keep") != "", Undo: r.PostForm.Get("undo") != ""}
+	if c.Level == "" && !c.Undo {
+		http.Error(w, "Pick what should stop the run.", http.StatusBadRequest)
+		return
+	}
+	if err := s.Store.SetPace(run.ID, c); err != nil {
+		http.Error(w, "The choice could not be kept: "+err.Error(), http.StatusBadRequest)
+		return
+	}
+	http.Redirect(w, r, "/_run/", http.StatusSeeOther)
 }
 
 // answerPath takes the answer to the question the run asks on its page.

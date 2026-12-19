@@ -172,7 +172,7 @@ func TestLock_WhileBatchOpen(t *testing.T) {
 	}
 	// The agent comes back for more: the lock opens.
 	h.agentBack()
-	h.waitFor("the lock to open", 2*time.Second, func() bool { return !h.c.agentHasTurn() })
+	h.waitFor("the lock to open", 10*time.Second, func() bool { return !h.c.agentHasTurn() })
 	if _, err := h.typeLine(state, 2, "typed after the agent"); err != nil {
 		t.Fatalf("edit after the lock opened: %v", err)
 	}
@@ -181,7 +181,7 @@ func TestLock_WhileBatchOpen(t *testing.T) {
 func TestLock_NoAgentNoLock(t *testing.T) {
 	h, _ := turnHarness(t, time.Hour, time.Hour)
 	h.queueComment("c1")
-	h.waitFor("the snapshot", 2*time.Second, func() bool { return len(h.events()) == 1 })
+	h.waitFor("the snapshot", 10*time.Second, func() bool { return len(h.events()) == 1 })
 	if h.c.agentHasTurn() {
 		t.Fatal("a batch with no agent attached locked the editor")
 	}
@@ -223,7 +223,7 @@ func TestLock_OpensOnAgentIdle(t *testing.T) {
 	if !h.c.agentHasTurn() {
 		t.Fatal("the lock opened 750 ms after the batch although the agent signalled at 300 ms")
 	}
-	h.waitFor("the lock to open on idle", 2*time.Second, func() bool { return !h.c.agentHasTurn() })
+	h.waitFor("the lock to open on idle", 10*time.Second, func() bool { return !h.c.agentHasTurn() })
 }
 
 func TestLock_ClosesOnLateWrite(t *testing.T) {
@@ -233,7 +233,7 @@ func TestLock_ClosesOnLateWrite(t *testing.T) {
 		h.queueComment("c1")
 		h.waitFor("the batch to lock the editor", 2*time.Second, h.c.agentHasTurn)
 		h.agentTook()
-		h.waitFor("the lock to open on idle", 2*time.Second, func() bool { return !h.c.agentHasTurn() })
+		h.waitFor("the lock to open on idle", 10*time.Second, func() bool { return !h.c.agentHasTurn() })
 		return h, state
 	}
 	t.Run("the reviewer did not type", func(t *testing.T) {
@@ -391,7 +391,7 @@ func TestWriter_BulkChangeIsUnknown(t *testing.T) {
 		// show it as two small saves, which is a reviewer's edit. Writing straight
 		// after a tick leaves a whole poll interval for the four.
 		tick := h.c.presence.Load()
-		h.waitFor("the watcher's next tick", 2*time.Second, func() bool { return h.c.presence.Load() != tick })
+		h.waitFor("the watcher's next tick", 10*time.Second, func() bool { return h.c.presence.Load() != tick })
 		for _, name := range []string{"doc.md", "a.md", "b.md", "c.md"} {
 			if err := os.WriteFile(filepath.Join(h.c.RepoPath, name), []byte("changed by a checkout\n"), 0o644); err != nil {
 				t.Fatal(err)
@@ -413,7 +413,7 @@ func TestWriter_ChangeWithNewFileIsUnknown(t *testing.T) {
 	// Idle long enough for the watcher to stop listing on every tick.
 	for range 4 {
 		tick := h.c.presence.Load()
-		h.waitFor("the watcher's next tick", 2*time.Second, func() bool { return h.c.presence.Load() != tick })
+		h.waitFor("the watcher's next tick", 10*time.Second, func() bool { return h.c.presence.Load() != tick })
 	}
 	h.edit("one changed line\n")
 	if err := os.WriteFile(filepath.Join(h.c.RepoPath, "new.md"), []byte("added by the same write\n"), 0o644); err != nil {

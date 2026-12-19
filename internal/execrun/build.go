@@ -59,7 +59,7 @@ func (d Deps) build(ctx context.Context, r *Run) (Stage, error) {
 			repos = append(repos, st.Name)
 		}
 	}
-	data := map[string]any{"Run": r.ID, "Cmd": Command, "Repos": strings.Join(repos, ", "), "Dir": r.Dir(), "GoalPath": d.path(r, goalFile), "PlanPath": "", "Checks": []string(nil), "DecisionsPath": d.path(r, decisionsFile), "PlanFirst": r.PlanFirst,
+	data := map[string]any{"Run": r.ID, "Cmd": Command, "Repos": strings.Join(repos, ", "), "Dir": r.Dir(), "GoalPath": d.path(r, goalFile), "PlanPath": "", "Checks": []string(nil), "DecisionsPath": d.path(r, decisionsFile), "PlanFirst": r.PlanFirst, "Choices": r.choicesTask(),
 		"Stack": r.Stack, "Evidence": d.path(r, evidenceDir),
 		"BuildRules": r.rulesFor(whenBuild), "ReviewRules": r.rulesFor(whenReview), "HouseChecks": d.houseChecks(r)}
 	if !r.NoPlan {
@@ -204,6 +204,12 @@ func (d Deps) check(ctx context.Context, r *Run) (Stage, error) {
 			return StageBuild, nil
 		}
 		r.Unasked = 0
+		r.CheckedTree = ""
+		if !r.multi() {
+			if tree, err := workTree(ctx, d.path(r, "checked.index"), r); err == nil {
+				r.CheckedTree = tree
+			}
+		}
 		approved := r.CodeApproved != ""
 		if r.multi() {
 			var err error
@@ -423,10 +429,7 @@ func (d Deps) pausedOn(ctx context.Context, r *Run, onPage bool) (Stage, error) 
 			return review.QuestionSet{}, err
 		}
 		q := pausedQuestionFor(pausedQuestion+id, anchor, r.PausedReason, r.PausedFiles, r.AgentAsk, d.atRoundLimit(r), onPage)
-		switch {
-		case r.PausedRelease != nil && len(r.PausedFiles) == 0:
-			releaseQuestion(r.PausedRelease, &q)
-		case pr:
+		if pr {
 			d.prQuestion(ctx, r, &q, onPage)
 		}
 		return q, nil
@@ -536,23 +539,6 @@ func (d Deps) pausedOn(ctx context.Context, r *Run, onPage bool) (Stage, error) 
 		// The agent's points stay as they are: back to watching, not to Build.
 		ack("The run goes on watching the pull request.")
 		r.Notes = answers
-		return StageWatch, nil
-	case r.PausedRelease != nil && slices.Contains(picked, updateDependency):
-		ack("The agent updates the dependency. You get a new link when the work is ready for review.")
-		r.SendBacks = 0
-		r.Notes = []string{dependencyNote(r.PausedRelease)}
-		if typed != "" {
-			r.Notes = append(r.Notes, "The reviewer wrote: "+typed)
-		}
-		r.Notes = append(r.Notes, answers...)
-		return StageBuild, nil
-	case r.PausedRelease != nil && slices.Contains(picked, waitForRelease):
-		ack("The run goes on watching the pull request.")
-		r.Rounds = 0
-		r.Notes = answers
-		if typed != "" {
-			r.Notes = append(r.Notes, "The reviewer wrote: "+typed)
-		}
 		return StageWatch, nil
 	case r.PausedAt == StageWatch && slices.Contains(picked, noRoundLimit):
 		ack("The run goes on watching the pull request, and fixes what is said on it with no round limit.")

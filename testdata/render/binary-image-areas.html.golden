@@ -22,7 +22,7 @@
 <div class="theme-root" data-scheme="solarized">
 
 <span class="kbd-esc" hidden aria-hidden="true"
-  lvt-on:window:keydown="clearSelection"
+  lvt-on:window:keydown="escapeKey"
   lvt-key="Escape"
 ></span>
 
@@ -1066,6 +1066,7 @@
       </div>
     </div>
     <span class="ann-nav-actions">
+      
       
       <form method="POST"><button type="submit" name="dismissNav" class="outline" aria-label="Collapse this bar" title="Collapse this bar">×</button></form>
     </span>

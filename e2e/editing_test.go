@@ -18,6 +18,7 @@ import (
 
 	"github.com/chromedp/cdproto/network"
 	"github.com/chromedp/cdproto/page"
+	cdpruntime "github.com/chromedp/cdproto/runtime"
 	"github.com/chromedp/chromedp"
 	"github.com/chromedp/chromedp/device"
 	"github.com/chromedp/chromedp/kb"
@@ -74,6 +75,20 @@ func (s *editSession) run(what string, actions ...chromedp.Action) {
 
 func (s *editSession) caret(line, col int) chromedp.Action {
 	return chromedp.Evaluate(fmt.Sprintf("%s(%d, %d)", editCaretJS, line, col), new(bool))
+}
+
+// typeAfterRender types text at (line, col) in an editor the page has just
+// rendered again, as after closing the Library. It waits two frames first and
+// checks the editor holds the focus: a caret placed in the frame of the
+// render can lose the focus to it, and the keys then go nowhere.
+func (s *editSession) typeAfterRender(what string, line, col int, text string) {
+	s.t.Helper()
+	s.run(what+": let the render settle",
+		chromedp.Evaluate(`new Promise(r => requestAnimationFrame(() => requestAnimationFrame(() => r(true))))`, nil,
+			func(p *cdpruntime.EvaluateParams) *cdpruntime.EvaluateParams { return p.WithAwaitPromise(true) }),
+		s.caret(line, col))
+	waitJSTrue(s.t, s.ctx, `document.activeElement === document.querySelector('.code.editing')`, 3*time.Second, what+": the editor holds the focus")
+	s.run(what, chromedp.KeyEvent(text))
 }
 
 func (s *editSession) lines() []string {

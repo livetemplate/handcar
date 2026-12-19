@@ -1,0 +1,98 @@
+package execrun
+
+import (
+	"fmt"
+	"regexp"
+	"strings"
+	"time"
+)
+
+// Who a run waits on.
+const (
+	WaitYou    = "you"    // the reviewer: a review, a question or a pause
+	WaitAgent  = "agent"  // the agent is working
+	WaitOthers = "others" // the checks, bots and people on the pull request
+)
+
+// Status is who a run waits on, as its page says above the timeline: Head
+// names them and what they are at, Detail the round and how long it has been.
+type Status struct {
+	Who, Head, Detail string
+}
+
+// Status says who r waits on. you is set when a review or a question of the
+// run waits on the reviewer; step names the step the run is at; since is when
+// the run last moved. ok is false once the run has ended.
+func (r *Run) Status(you bool, step string, since, now time.Time) (st Status, ok bool) {
+	if r.Stage.Closed() {
+		return Status{}, false
+	}
+	stage := r.Stage
+	if stage == StagePaused {
+		stage, you = r.PausedAt, true
+	}
+	tail := "nothing for you to do"
+	switch {
+	case you:
+		st.Who, st.Head, tail = WaitYou, "Waiting on you · "+step, "the run goes on when you are done"
+		if r.Stage == StagePaused {
+			st.Head = "Waiting on you · the run is paused"
+		}
+	case stage == StageWatch && r.WaitRelease != nil:
+		st.Who, st.Head = WaitOthers, "Waiting on a release of "+strings.Join(r.WaitRelease.Merged, " and ")+" · "+prLabel(r.WaitRelease.PR)
+		tail = "the agent updates the dependency once it is out"
+	case stage == StageWatch && r.PR != "":
+		st.Who, st.Head = WaitOthers, "Waiting on CI and reviewers · "+prLabel(r.PR)
+	case stage == StageWatch:
+		st.Who, st.Head = WaitOthers, "Waiting on a person · the branch is pushed"
+	case stage == StageFix && r.BotRound:
+		st.Who, st.Head = WaitAgent, "The agent is fixing what a bot said · "+prLabel(r.PR)
+	case stage == StageFix:
+		st.Who, st.Head = WaitAgent, "The agent is fixing review comments · "+prLabel(r.PR)
+	default:
+		st.Who, st.Head = WaitAgent, "The agent is working · "+step
+	}
+	var parts []string
+	if stage == StageWatch || stage == StageFix {
+		parts = append(parts, fmt.Sprintf("round %d", r.Rounds+1))
+	}
+	if wait := now.Sub(since); since.IsZero() || wait < time.Minute {
+		parts = append(parts, "under a minute so far")
+	} else {
+		parts = append(parts, span(wait)+" so far")
+	}
+	st.Detail = strings.Join(append(parts, tail), " · ")
+	return st, true
+}
+
+// prLabel names a pull request by its number when its address ends in one.
+func prLabel(url string) string {
+	if n, ok := strings.CutPrefix(prName(url), "#"); ok {
+		return "pull request " + n
+	}
+	return "the pull request"
+}
+
+var planStep = regexp.MustCompile(`^\s*[-*] \[([ xX])\] `)
+
+// PlanProgress counts the steps of a plan's progress tracker: its task-list
+// lines, and how many of them are ticked. Lines in a code block are not steps.
+func PlanProgress(plan string) (done, total int) {
+	fenced := false
+	for line := range strings.Lines(plan) {
+		if t := strings.TrimSpace(line); strings.HasPrefix(t, "```") || strings.HasPrefix(t, "~~~") {
+			fenced = !fenced
+			continue
+		}
+		if fenced {
+			continue
+		}
+		if m := planStep.FindStringSubmatch(line); m != nil {
+			total++
+			if m[1] != " " {
+				done++
+			}
+		}
+	}
+	return done, total
+}

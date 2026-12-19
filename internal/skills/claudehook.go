@@ -40,6 +40,15 @@ const AskHookMarker = "handcar check --ask-hook"
 // terminal as before, since only exit 2 blocks it.
 const AskHookCommand = "command -v handcar >/dev/null 2>&1 || exit 0; " + AskHookMarker
 
+// StopHookMarker identifies handcar's entry that keeps an agent's turn open
+// while a review still has work for it.
+const StopHookMarker = "handcar check --stop-hook"
+
+// StopHookCommand is that entry's command. A missing handcar exits 0, and an
+// older one rejects the flag with exit 1: either way the agent stops as before,
+// since only exit 2 holds the turn.
+const StopHookCommand = "command -v handcar >/dev/null 2>&1 || exit 0; " + StopHookMarker
+
 // hookSpec is one entry handcar keeps in Claude Code's settings.
 type hookSpec struct {
 	Event, Matcher, Marker, Command, Region, Label string
@@ -54,6 +63,9 @@ var (
 	// askHook puts an agent's question on the review page (ask_hook.go).
 	askHook = hookSpec{Event: "PreToolUse", Matcher: "AskUserQuestion", Marker: AskHookMarker, Command: AskHookCommand,
 		Region: "handcar-ask-hook", Label: "Claude Code questions on the review page", Always: true}
+	// stopHook holds the agent's turn while a review has work for it (stop_hook.go).
+	stopHook = hookSpec{Event: "Stop", Marker: StopHookMarker, Command: StopHookCommand,
+		Region: "handcar-stop-hook", Label: "Claude Code keeps working while a review waits on it", Always: true}
 )
 
 // entryJSON is the entry handcar writes, compact.
@@ -68,7 +80,7 @@ const claudeSettings = ".claude/settings.json"
 var errSettingsShape = errors.New("not the JSON shape handcar expects, so it was left alone")
 
 type hookEntry struct {
-	Matcher string    `json:"matcher"`
+	Matcher string    `json:"matcher,omitempty"`
 	Hooks   []hookCmd `json:"hooks"`
 }
 

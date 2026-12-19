@@ -278,7 +278,7 @@ func TestSync_AgentPointers(t *testing.T) {
 	for _, r := range rep.Pointers {
 		states[r.Label] = r.State
 	}
-	want := map[string]string{"Claude Code memory": Added, "Codex memory": Added, "Gemini CLI memory": NotSetUp, "opencode memory": NotSetUp, "Claude Code checks after each edit": Added, "Claude Code questions on the review page": Added}
+	want := map[string]string{"Claude Code memory": Added, "Codex memory": Added, "Gemini CLI memory": NotSetUp, "opencode memory": NotSetUp, "Claude Code checks after each edit": Added, "Claude Code questions on the review page": Added, "Claude Code keeps working while a review waits on it": Added}
 	if !reflect.DeepEqual(states, want) {
 		t.Fatalf("pointers %v, want %v", states, want)
 	}
@@ -314,7 +314,7 @@ func TestSync_AgentPointers(t *testing.T) {
 // TestClaudeHook_MigratesOldMarker: the entry prereview wrote is replaced by
 // handcar's, never kept beside it.
 func TestClaudeHook_MigratesOldMarker(t *testing.T) {
-	for _, spec := range []hookSpec{checkHook, askHook} {
+	for _, spec := range []hookSpec{checkHook, askHook, stopHook} {
 		dir, lib := t.TempDir(), t.TempDir()
 		p := filepath.Join(dir, "settings.json")
 		old := `{"hooks":{"` + spec.Event + `":[{"matcher":"` + spec.Matcher + `","hooks":[{"type":"command","command":"command -v prereview >/dev/null 2>&1 || exit 0; ` + names.Old(spec.Marker) + `","timeout":30}]}]}}`

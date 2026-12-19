@@ -157,16 +157,43 @@ func (d Deps) prHost(ctx context.Context, st *RepoState) Forge {
 // adapter that serves it, and keeps which one that was.
 // remote is the address the branch was pushed to, as the reviewer approved
 // it.
-func (d Deps) openWithHost(ctx context.Context, r *Run, remote, title, body string) (string, error) {
+//
+// draft asks for a draft, when the host has them (Drafts): the run goes on
+// without a review, and the pull request is marked ready at the merge.
+func (d Deps) openWithHost(ctx context.Context, r *Run, remote, title, body string, draft bool) (string, error) {
 	f, name := d.hostFor(ctx, r.Repo)
 	if f == nil {
 		f, name = d.Forge, hostGH
 	}
-	url, err := f.OpenPR(ctx, r.Worktree, remote, r.Branch, title, body)
+	var url string
+	var err error
+	if df, ok := f.(Drafts); ok && draft {
+		if url, err = df.OpenDraftPR(ctx, r.Worktree, remote, r.Branch, title, body); err == nil {
+			r.Draft = true
+		}
+	} else {
+		url, err = f.OpenPR(ctx, r.Worktree, remote, r.Branch, title, body)
+	}
 	if err == nil {
 		r.PRHost = name
 	}
 	return url, err
+}
+
+// Drafts is a host that can open a pull request as a draft and mark it ready.
+// It is optional: on a host without it the pull request is opened as usual.
+type Drafts interface {
+	OpenDraftPR(ctx context.Context, dir, remote, branch, title, body string) (url string, err error)
+	ReadyPR(ctx context.Context, dir, url string) error
+}
+
+func (g GH) OpenDraftPR(ctx context.Context, dir, remote, branch, title, body string) (string, error) {
+	return g.openPR(ctx, dir, branch, title, body, "--draft")
+}
+
+func (GH) ReadyPR(ctx context.Context, dir, url string) error {
+	_, err := ghRun(ctx, dir, "", "pr", "ready", url)
+	return err
 }
 
 func (GH) Issue(ctx context.Context, url string) (string, string, error) {
@@ -192,8 +219,12 @@ func (GH) Issue(ctx context.Context, url string) (string, string, error) {
 	return v.Title, v.Body, nil
 }
 
-func (GH) OpenPR(ctx context.Context, dir, _, branch, title, body string) (string, error) {
-	create := exec.CommandContext(ctx, "gh", "pr", "create", "--head", branch, "--title", title, "--body-file", "-")
+func (g GH) OpenPR(ctx context.Context, dir, _, branch, title, body string) (string, error) {
+	return g.openPR(ctx, dir, branch, title, body)
+}
+
+func (GH) openPR(ctx context.Context, dir, branch, title, body string, more ...string) (string, error) {
+	create := exec.CommandContext(ctx, "gh", append([]string{"pr", "create", "--head", branch, "--title", title, "--body-file", "-"}, more...)...)
 	create.Dir = dir
 	create.Stdin = strings.NewReader(body)
 	out, err := create.Output()

@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/livetemplate/handcar/internal/execrun/execruntest"
 )
@@ -325,6 +326,54 @@ func TestMultiRepo_SaveKeepsTheOrder(t *testing.T) {
 	}
 }
 
+// A base merge in one repository, resolved to the branch's own files, is not
+// "no repository has changed" (#374): the run goes on to its commit.
+func TestMultiRepo_BaseMergeWithNoFileChange(t *testing.T) {
+	s, r, remotes := toTwoCodeReviews(t)
+	r.NoWatch = false
+	if err := s.store.Save(r); err != nil {
+		t.Fatal(err)
+	}
+	s.approve()
+	_, r, _ = s.call(true)
+	for _, st := range r.Repos() {
+		commit(t, &Run{RepoState: *st}, "x")
+		s.write("pr-"+st.Name+".md", "T "+st.Name+"\n")
+	}
+	s.call(true)
+	s.approve()
+	_, r, err := s.call(true)
+	if !errors.Is(err, ErrHandedOff) || r.Stage != StageWatch {
+		t.Fatalf("stage %q err %v", r.Stage, err)
+	}
+	infos := map[string]PRInfo{}
+	for _, st := range r.Repos() {
+		infos[st.Worktree] = PRInfo{State: "OPEN", Head: st.Pushed, Pending: true}
+	}
+	s.forge.byDir = infos
+	app := &Run{RepoState: *r.Repos()[1]}
+	tip := baseMovesOn(t, app, remotes[1], "done.txt")
+	out, r, err := s.call(true)
+	if !errors.Is(err, ErrHandedOff) || r.Stage != StageFix || r.Repos()[1].MergeTip != tip {
+		t.Fatalf("stage %q tip %q err %v\n%s", r.Stage, r.Repos()[1].MergeTip, err, out)
+	}
+	dir := r.Repos()[1].Worktree
+	execruntest.Git(t, dir, "checkout", "--ours", "--", "done.txt")
+	execruntest.Git(t, dir, "add", "--", "done.txt")
+	out, r, err = s.call(true)
+	if r.Stage == StagePaused || strings.Contains(out, "no repository has changed") {
+		t.Fatalf("the merge paused the run: %q\n%s", r.PausedReason, out)
+	}
+	// Whatever review the run asks for, it reaches the commit of the merge.
+	for i := 0; i < 3 && r.Stage != StageCommit; i++ {
+		s.approve()
+		out, r, err = s.call(true)
+	}
+	if !errors.Is(err, ErrHandedOff) || r.Stage != StageCommit || !strings.Contains(out, "merge commit") {
+		t.Fatalf("stage %q paused %q err %v\n%s", r.Stage, r.PausedReason, err, out)
+	}
+}
+
 // Both pull requests open and quiet: the merges come one at a time, in order,
 // and everything is cleaned up after the last. A bot's comment is answered in
 // its own repository.
@@ -508,48 +557,236 @@ func TestMultiRepo_LaterChecksDoNotBlockTheFirstMerge(t *testing.T) {
 }
 
 // A check that fails on the second pull request after the first merged asks
-// about that: what fails, after what, and options to update the dependency
-// or wait for a release, each doing what it says.
+// nobody. The run waits for a release of the first that holds its change,
+// says so on its page, and then has the agent update the dependency.
 func TestMultiRepo_CheckFailsAfterAMerge(t *testing.T) {
-	for pick, want := range map[string]Stage{updateDependency: StageBuild, waitForRelease: StageWatch} {
-		s, r, _ := toTwoCodeReviews(t)
-		r.Stage, r.Handed = StageWatch, false
-		for _, st := range r.Repos() {
-			st.PR = "https://github.com/a/b/pull/7"
-			st.Pushed = execruntest.Git(t, st.Worktree, "rev-parse", "HEAD")
+	old := releasePoll
+	releasePoll = 0
+	t.Cleanup(func() { releasePoll = old })
+	s, r, remotes := toTwoCodeReviews(t)
+	r.Stage, r.Handed = StageWatch, false
+	for i, st := range r.Repos() {
+		commit(t, &Run{RepoState: *st}, "Add done to "+st.Name)
+		st.PR = "https://github.com/a/b/pull/7"
+		st.Pushed = execruntest.Git(t, st.Worktree, "rev-parse", "HEAD")
+		st.PushURL = remotes[i]
+		execruntest.Git(t, st.Worktree, "push", "-q", remotes[i], "HEAD:refs/heads/"+r.Branch)
+	}
+	first, second := r.Repos()[0], r.Repos()[1]
+	// The first is merged: its base branch holds the change, with no tag yet.
+	first.Merged = true
+	base := first.BaseBranch
+	if base == "" {
+		base = execruntest.Git(t, first.Repo, "rev-parse", "--abbrev-ref", "HEAD")
+		first.BaseBranch = base
+	}
+	execruntest.Git(t, first.Worktree, "push", "-q", remotes[0], "HEAD:refs/heads/"+base)
+	s.forge.byDir = map[string]PRInfo{
+		first.Worktree:  {State: "MERGED", Head: first.Pushed},
+		second.Worktree: {State: "OPEN", Head: second.Pushed, Failing: []string{"e2e"}},
+	}
+	s.quiet = 300 * time.Millisecond
+	if err := s.store.Save(r); err != nil {
+		t.Fatal(err)
+	}
+	s.call(false) // hands the watch to the agent
+	// No release: the watch waits, and ends only when it has waited too long.
+	out, r, _ := s.call(true)
+	if r.Stage != StagePaused || !strings.Contains(out, "The run waits for a release of "+first.Name) || !strings.Contains(r.PausedReason, "No release of "+first.Name) {
+		t.Fatalf("stage %q reason %q\n%s", r.Stage, r.PausedReason, out)
+	}
+	if n := len(s.reviews.asked); n != 0 && strings.Contains(s.reviews.asked[n-1].Steps[0].Prompt, "Update the dependency") {
+		t.Error("the run still asks about the dependency")
+	}
+	// A tag on the merged change: the wait ends, and the agent is told what to require.
+	execruntest.Git(t, remotes[0], "tag", "v1.2.0", first.Pushed)
+	// The pause forgot the failing check, so the wait starts again by itself.
+	r.Stage, r.PausedAt, r.PausedReason, r.Handed = StageWatch, "", "", false
+	if err := s.store.Save(r); err != nil {
+		t.Fatal(err)
+	}
+	s.call(false)
+	out, r, _ = s.call(true)
+	if r.Stage != StageBuild || r.WaitRelease != nil || !slices.Contains(r.ReleasedFor, first.Name) {
+		t.Fatalf("after the release: stage %q wait %+v\n%s", r.Stage, r.WaitRelease, out)
+	}
+	for _, want := range []string{first.Name + " v1.2.0 is released", "Make " + second.Name + " require that release"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("no %q:\n%s", want, out)
 		}
-		first, second := r.Repos()[0], r.Repos()[1]
-		first.Merged = true
-		s.forge.byDir = map[string]PRInfo{
-			first.Worktree:  {State: "MERGED", Head: first.Pushed},
-			second.Worktree: {State: "OPEN", Head: second.Pushed, Failing: []string{"e2e"}},
+	}
+}
+
+// A run of two repositories that is reviewed before the merge: both are pushed
+// as draft pull requests with no review, one review of both opens before the
+// first merge, and the second merge follows with no page of its own.
+func TestMultiRepo_GoesOnToOneReviewBeforeTheFirstMerge(t *testing.T) {
+	s, r, remotes := toTwoCodeReviews(t)
+	r.ReviewAt, r.NoWatch, r.Handed = ReviewBeforeMerge, false, false
+	if err := s.store.Save(r); err != nil {
+		t.Fatal(err)
+	}
+	opens := s.reviews.opens
+	out, r, _ := s.call(false)
+	if r.Stage != StageCommit || !strings.Contains(out, "the run goes on in client, app") {
+		t.Fatalf("code review: stage %q\n%s", r.Stage, out)
+	}
+	for _, st := range r.Repos() {
+		commit(t, &Run{RepoState: *st}, "Add done to "+st.Name)
+		s.write("pr-"+st.Name+".md", "Change "+st.Name+"\n\nWhy.\n")
+	}
+	out, r, err := s.call(true)
+	if !errors.Is(err, ErrHandedOff) || r.Stage != StageWatch || s.forge.drafts != 2 || s.reviews.opens != opens {
+		t.Fatalf("push: stage %q drafts %d reviews %d (were %d) err %v\n%s", r.Stage, s.forge.drafts, s.reviews.opens, opens, err, out)
+	}
+	infos := map[string]PRInfo{}
+	for i, st := range r.Repos() {
+		if execruntest.Git(t, remotes[i], "rev-parse", r.Branch) != st.Pushed || st.Reviewed != st.Base {
+			t.Fatalf("%s: pushed %q reviewed %q base %q", st.Name, st.Pushed, st.Reviewed, st.Base)
 		}
-		if err := s.store.Save(r); err != nil {
-			t.Fatal(err)
+		infos[st.Worktree] = PRInfo{State: "OPEN", Head: st.Pushed}
+	}
+	s.forge.byDir = infos
+	out, r, _ = s.call(true)
+	if r.Stage != StageMerge || s.reviews.opens != opens+1 || HeaderFor(r).Title != "Review before the merge" {
+		t.Fatalf("no review before the merge: stage %q reviews %d title %q\n%s", r.Stage, s.reviews.opens, HeaderFor(r).Title, out)
+	}
+	if got := s.reviews.targets[len(s.reviews.targets)-1]; got != filepath.Join(s.store.Dir(s.id), reviewDir) {
+		t.Fatalf("the review before the merge shows %s, not both repositories", got)
+	}
+	if !strings.Contains(r.SendCard, "Repository client") || !strings.Contains(r.SendCard, "Repository app") || !strings.Contains(r.SendCard, "Add done to app") {
+		t.Errorf("the card does not list both:\n%s", r.SendCard)
+	}
+	s.approve()
+	out, r, _ = s.call(true)
+	if r.Stage != StageWatch || !r.Repos()[0].Merged || r.Repos()[1].Merged || s.forge.readied != 1 {
+		t.Fatalf("first merge: stage %q readied %d\n%s", r.Stage, s.forge.readied, out)
+	}
+	out, r, _ = s.call(true)
+	if r.Stage != StageDone || len(s.forge.merged) != 2 || s.reviews.opens != opens+1 || !strings.Contains(out, "Merging app as you approved it") {
+		t.Fatalf("second merge: stage %q merged %v reviews %d\n%s", r.Stage, s.forge.merged, s.reviews.opens, out)
+	}
+}
+
+// A CI file changed in one of several repositories is a high card, though its
+// path starts with the repository's name in the one review: the run does not
+// go on past it.
+func TestMultiRepo_CIChangeStopsARunThatGoesOn(t *testing.T) {
+	s, r, remotes := toTwoCodeReviews(t)
+	work(t, &Run{RepoState: *r.Repos()[1]}, ".github/workflows/ci.yml", "on: push\n")
+	r.ReviewAt, r.NoWatch, r.Handed = ReviewBeforeMerge, false, false
+	if err := s.store.Save(r); err != nil {
+		t.Fatal(err)
+	}
+	out, r, _ := s.call(false)
+	found := false
+	for _, c := range r.Brief {
+		found = found || (c.Rule == "CI or hook change" && c.File == "app/.github/workflows/ci.yml")
+	}
+	if r.Stage != StageCodeReview || !found || strings.Contains(out, "the run goes on") {
+		t.Fatalf("stage %q, CI card %v\n%s", r.Stage, found, out)
+	}
+	s.nothingPushed(r, remotes, "with a CI change nobody reviewed")
+}
+
+// The merge approved at the one review is for the tree and the pull request
+// text it showed: another text, or another tree, is not that merge.
+func TestMergeApproval_IsForTheTreeAndTheText(t *testing.T) {
+	text := "Title\n\nBody.\n\n" + together + "\n- a\n- b\n"
+	seen := mergeApproval("t1", text)
+	if seen != mergeApproval("t1", text+"\n") {
+		t.Error("a trailing line break reads as another text")
+	}
+	for name, other := range map[string]string{
+		"another body":           mergeApproval("t1", strings.Replace(text, "Body.", "Another body.", 1)),
+		"text added to the list": mergeApproval("t1", text+"- and a line nobody saw\n"),
+		"another tree":           mergeApproval("t2", text),
+	} {
+		if other == seen {
+			t.Errorf("%s reads as the approved merge", name)
 		}
-		s.call(false) // hands the watch to the agent
-		if _, r, _ = s.call(true); r.Stage != StagePaused || r.PausedRelease == nil {
-			t.Fatalf("no pause on the failing check: stage %q", r.Stage)
-		}
-		s.call(false) // opens the question in a review: this run has work to show
-		q := s.reviews.asked[len(s.reviews.asked)-1]
-		step := q.Steps[len(q.Steps)-1]
-		if !strings.Contains(step.Prompt, "e2e fails after "+first.Name+" merged") || step.Options[0].Label != updateDependency || step.Options[1].Label != waitForRelease {
-			t.Errorf("the question reads %q with %+v", step.Prompt, step.Options)
-		}
-		s.reviews.picked = []string{pick}
-		out, got, _ := s.call(true)
-		var next Stage
-		for _, e := range s.store.Timeline(s.id) {
-			if e.Stage != "" {
-				next = e.Stage
-			}
-		}
-		if next != want && got.Stage != want {
-			t.Errorf("%s: the run went to %q (now %s), want %s\n%s", pick, next, got.Stage, want, out)
-		}
-		if pick == updateDependency && !strings.Contains(out, "Make "+second.Name+" require the newest released version of "+first.Name) {
-			t.Errorf("the agent is not told to update the dependency:\n%s", out)
-		}
+	}
+}
+
+// A round of a run that goes on is pushed with "Commit and push" taken by the
+// run itself. A reply written into the pull request text is not posted then:
+// nobody read it.
+func TestMultiRepo_ARoundThatGoesOnPostsNoReplyFromTheText(t *testing.T) {
+	s, r, _ := toTwoCodeReviews(t)
+	r.ReviewAt, r.NoWatch, r.Handed = ReviewBeforeMerge, false, false
+	if err := s.store.Save(r); err != nil {
+		t.Fatal(err)
+	}
+	_, r, _ = s.call(false)
+	for _, st := range r.Repos() {
+		commit(t, &Run{RepoState: *st}, "Add done to "+st.Name)
+		s.write("pr-"+st.Name+".md", "Change "+st.Name+"\n\nWhy.\n")
+	}
+	if _, r, _ = s.call(true); r.Stage != StageWatch {
+		t.Fatalf("first push: stage %q", r.Stage)
+	}
+	// A round on app, with its commit message and a text that carries a reply.
+	app := r.Repos()[1]
+	work(t, &Run{RepoState: *app}, "done.txt", "ok again\n")
+	s.write("commit-app.txt", "Say ok again\n")
+	s.write("pr-app.md", "Change app\n\nWhy.\n\n"+replyHeading+"\n\nA reply nobody read.\n")
+	r.Stage, r.Handed = StageCodeReview, false
+	if err := s.store.Save(r); err != nil {
+		t.Fatal(err)
+	}
+	opens := s.reviews.opens
+	out, r, err := s.call(false)
+	if r.Stage != StageWatch || s.reviews.opens != opens || r.Repos()[1].Pushed == app.Pushed {
+		t.Fatalf("the round: stage %q reviews %d (were %d) err %v\n%s", r.Stage, s.reviews.opens, opens, err, out)
+	}
+	if len(s.forge.comments) != 0 {
+		t.Errorf("a reply nobody read was posted: %q", s.forge.comments)
+	}
+	if last := s.forge.edits[len(s.forge.edits)-1]; strings.Contains(last, "A reply nobody read") {
+		t.Errorf("the pull request text carries the reply: %q", last)
+	}
+}
+
+// A push after the one review brings the review back for what is new, and
+// only then is that repository merged.
+func TestMultiRepo_APushAfterTheReviewIsReviewedBeforeItsMerge(t *testing.T) {
+	r := &Run{ReviewAt: ReviewBeforeMerge, M4: true, RepoState: RepoState{Name: "client", PR: "u1", Merged: true, Pushed: "c1", Reviewed: "c1"},
+		More: []*RepoState{{Name: "app", PR: "u2", Pushed: "c2", Reviewed: "c2", MergeTree: "t2", SeenTree: "t2"}}}
+	if r.anyUnseen() {
+		t.Fatal("everything was reviewed")
+	}
+	r.More[0].sent("c3", "origin", false)
+	if !r.anyUnseen() || r.More[0].MergeTree != "" {
+		t.Errorf("an unseen push keeps the merge's approval: %+v", r.More[0])
+	}
+}
+
+// The wait for a release ends when the check it waits on passes: the run goes
+// on to the merge, and no dependency task is made up.
+func TestMultiRepo_ReleaseWaitEndsWhenTheCheckPasses(t *testing.T) {
+	s, r, _ := toTwoCodeReviews(t)
+	r.Stage, r.Handed = StageWatch, false
+	for _, st := range r.Repos() {
+		st.PR = "https://github.com/a/b/pull/7"
+		st.Pushed = execruntest.Git(t, st.Worktree, "rev-parse", "HEAD")
+	}
+	first, second := r.Repos()[0], r.Repos()[1]
+	first.Merged = true
+	r.WaitRelease = &ReleaseWait{Repo: second.Name, PR: second.PR, Merged: []string{first.Name}, Checks: []string{"e2e"}}
+	s.forge.byDir = map[string]PRInfo{
+		first.Worktree:  {State: "MERGED", Head: first.Pushed},
+		second.Worktree: {State: "OPEN", Head: second.Pushed},
+	}
+	s.write("pr-app.md", "T\n")
+	if err := s.store.Save(r); err != nil {
+		t.Fatal(err)
+	}
+	old := releasePoll
+	releasePoll = time.Hour // the remote is not asked in this test
+	t.Cleanup(func() { releasePoll = old })
+	s.call(false)
+	out, r, _ := s.call(true)
+	if r.Stage != StageMerge || r.WaitRelease != nil || r.Notes != nil {
+		t.Fatalf("stage %q wait %+v notes %v\n%s", r.Stage, r.WaitRelease, r.Notes, out)
 	}
 }

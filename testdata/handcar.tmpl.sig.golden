@@ -93,6 +93,50 @@
     </div>{{end}}
 === annotationBar ===
 <span class="anno-bar"><button type="button" class="anno-act" lvt-on:click="unfocusAnnotation" data-id="{{.ID}}" title="Hide" aria-label="Hide">{{template "iconEyeOff"}}</button><button type="button" class="anno-act" lvt-on:click="toggleResolved" data-id="{{.ID}}" title="{{if .Resolved}}Reopen{{else}}Resolve{{end}}" aria-label="{{if .Resolved}}Reopen{{else}}Resolve{{end}}">{{if .Resolved}}{{template "iconReopen"}}{{else}}{{template "iconCheck"}}{{end}}</button><button type="button" class="anno-act" lvt-on:click="deleteComment" data-id="{{.ID}}" title="Delete" aria-label="Delete">{{template "iconTrash"}}</button></span>
+=== answerView ===
+{{with $.AnswerPane}}<section class="answer-view" data-key="answer-view">
+  <header class="av-head">
+    <div class="av-title"><strong>{{if .Summary}}Your answers{{else}}Question {{.Num}} of {{.Total}}{{end}}</strong>
+      <form method="POST"><button type="submit" name="toggleAnswers" class="outline av-close" aria-label="Close the answer view" title="Close. Your answers are kept, not sent.">×</button></form></div>
+    <small class="av-sub">{{if .Summary}}{{.Held}} to send{{if or .Decide .Recommend}} · {{.Decide}} still {{if eq .Decide 1}}needs{{else}}need{{end}} a decision · {{.Recommend}} {{if eq .Recommend 1}}has{{else}}have{{end}} a recommendation{{end}}{{else}}{{.Decide}} {{if eq .Decide 1}}needs{{else}}need{{end}} a decision · {{.Recommend}} {{if eq .Recommend 1}}has{{else}}have{{end}} a recommendation{{end}}</small>
+    <div class="av-progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{.Percent}}"><div class="av-progress-fill" style="width: {{.Percent}}%"></div></div>
+  </header>
+  {{if .Summary}}
+  <ol class="av-rows">
+    {{range .Rows}}<li class="av-row{{if .Complete}} is-answered{{end}}" data-key="av-row-{{.ID}}">
+      <span class="av-level is-{{.Level}}">{{.Level}}</span> <small class="av-where">{{.Where}}</small>
+      <p class="av-row-prompt">{{.Prompt}}</p>
+      <div class="av-row-answer">{{if .Complete}}<b>{{.Answer}}</b>{{else}}<i>No answer yet</i>{{end}}
+        <form method="POST" class="question-inline"><input type="hidden" name="set" value="{{.ID}}"><button type="submit" name="answerGo" class="ck-link question-link">{{if .Complete}}Change{{else}}Answer{{end}}</button></form></div>
+    </li>{{end}}
+  </ol>
+  <div class="av-actions">
+    <form method="POST"><button type="submit" name="answerSend" class="av-send"{{if not .Held}} disabled title="Answer a question first"{{end}}>Send {{.Held}} {{if eq .Held 1}}answer{{else}}answers{{end}}</button></form>
+  </div>
+  <p class="av-note">Nothing has reached the agent yet. Send sends these answers together.{{if or .Decide .Recommend}} A question with no answer stays open on the page.{{end}}</p>
+  {{else}}
+  {{$card := .Card}}
+  {{if $card.File}}<div class="av-file">{{$card.File}}</div>{{end}}
+  {{if .Lines}}<div class="av-lines">{{range .Lines}}<div class="av-line{{if .On}} is-on{{end}}"><span class="av-num">{{.Num}}</span><span class="av-text">{{.Text}}</span></div>{{end}}</div>{{end}}
+  <div class="question-card av-card is-{{.Level}}" data-key="av-card-{{$card.ID}}" id="av-{{$card.ID}}">
+    <header><span class="av-level is-{{.Level}}">{{.Level}}</span> <span class="av-kind">{{$card.Step.Header}}</span>{{if gt $card.StepCount 1}} <small class="sg-group-tag">{{$card.StepCount}} questions</small>{{end}}</header>
+    <p class="question-prompt">{{$card.Step.Prompt}}{{with $card.Step.Doc}} <a href="{{.}}" class="question-doc">Read it in full</a>{{end}}{{if $card.Step.Multi}} <small class="question-hint">Pick any.</small>{{end}}</p>
+    <div class="question-options">
+      {{range $card.Options}}<form method="POST" class="question-option-form"><input type="hidden" name="set" value="{{$card.ID}}"><input type="hidden" name="step" value="{{$card.Step.ID}}"><input type="hidden" name="choice" value="{{.Index}}"><button type="submit" name="answerPick" class="question-option{{if .Recommended}} is-recommended{{end}}{{if .Picked}} is-picked{{end}}"{{if $card.Step.Multi}} aria-pressed="{{if .Picked}}true{{else}}false{{end}}"{{end}}>{{if $card.Step.Multi}}<span class="question-box" aria-hidden="true"></span>{{end}}<span class="question-option-label">{{.Label}}</span>{{if .Recommended}}<span class="question-rec">Recommended</span>{{end}}{{if .Detail}}<span class="question-option-detail">{{.Detail}}</span>{{end}}</button></form>
+      {{end}}{{if $card.OtherOpen}}<form method="POST" class="question-other" lvt-on:keydown="answerOther" lvt-key="Mod+Enter"><input type="hidden" name="set" value="{{$card.ID}}"><input type="hidden" name="step" value="{{$card.Step.ID}}"><label class="question-option-label" for="avo-{{$card.ID}}">Something else</label>
+        <textarea id="avo-{{$card.ID}}" name="body" required lvt-autofocus placeholder="Your answer">{{$card.Other}}</textarea>
+        <div class="question-actions"><button type="submit" name="closeQuestionOther" class="secondary outline" formnovalidate>Cancel</button><button type="submit" name="answerOther">Keep this answer</button></div>
+      </form>{{else}}<form method="POST" class="question-option-form"><input type="hidden" name="set" value="{{$card.ID}}"><input type="hidden" name="step" value="{{$card.Step.ID}}"><button type="submit" name="openQuestionOther" class="question-option is-other{{if $card.Other}} is-picked{{end}}"><span class="question-option-label">{{if $card.Other}}{{$card.Other}}{{else}}Something else…{{end}}</span></button></form>{{end}}
+    </div>
+    <div class="av-actions">
+      {{if .Accept}}<form method="POST"><input type="hidden" name="set" value="{{$card.ID}}"><input type="hidden" name="step" value="{{$card.Step.ID}}"><button type="submit" name="answerAccept" class="av-accept">{{.Accept}}</button></form>{{end}}
+      {{if .Rest}}<form method="POST"><button type="submit" name="answerAcceptRest" class="outline av-rest">Accept the remaining {{.Rest}} {{if eq .Rest 1}}recommendation{{else}}recommendations{{end}}</button></form>{{end}}
+      <div class="av-more"><form method="POST"><button type="submit" name="answerSkip" class="ck-link question-link">Later</button></form><form method="POST"><button type="submit" name="answerSummaryOpen" class="ck-link question-link">Your answers ({{.Held}})</button></form></div>
+    </div>
+  </div>
+  <p class="av-note">Nothing reaches the agent until you tap Send on the summary.</p>
+  {{end}}
+</section>{{end}}
 === answeredBadge ===
 <small class="answered-badge" title="the agent replied with no edit — read its answer, then resolve or reply">answered</small>
 === awaitingBadge ===
@@ -621,7 +665,7 @@
 
 <div class="theme-root" data-scheme="{{.DataScheme}}"{{with .DataMode}} data-mode="{{.}}"{{end}}>
 
-<span class="kbd-esc" hidden aria-hidden="true" lvt-on:window:keydown="clearSelection" lvt-key="Escape"></span>
+<span class="kbd-esc" hidden aria-hidden="true" lvt-on:window:keydown="escapeKey" lvt-key="Escape"></span>
 
 {{if .ExternalMode}}
 {{template "externalBody" $}}
@@ -648,6 +692,7 @@
 {{else}}{{if .ShowAllComments}}
 {{template "allComments" $}}
 {{else}}{{if .ShowLibrary}}{{template "library" $}}
+{{else}}{{if .ShowAnswers}}{{template "answerView" $}}
 {{else}}{{if .LiveView}}{{else}}
 {{with .CurrentDiff}}
 <article>
@@ -674,6 +719,7 @@
     <span class="ann-nav-next" title="› opens {{$.NavNextFile}}">next: {{.}}</span>{{end}}
     {{template "annFilter" $}}
     <span class="ann-nav-actions">
+      {{if $.AnswerCount}}<form method="POST"><button type="submit" name="toggleAnswers" class="ann-answer" title="Answer the open questions one at a time">Answer {{$.AnswerCount}}</button></form><form method="POST"><button type="submit" name="toggleAutoAdvance" class="outline ann-auto" aria-pressed="{{if $.AutoAdvanceOff}}false{{else}}true{{end}}" aria-label="Scroll to the next open question after an answer: {{if $.AutoAdvanceOff}}off{{else}}on{{end}}" title="After an answer, scroll to the next open question. Esc pauses it."><span class="ann-auto-glyph" aria-hidden="true">⇣</span><span class="ann-auto-text">{{if $.AutoAdvanceOff}}Auto-scroll off{{else}}Auto-scroll on{{end}}</span></button></form>{{end}}
       {{if $.HasQuiz}}<form method="POST"><input type="hidden" name="tab" value="quiz"><button type="submit" name="toggleUnderstand" class="outline" title="Open the quiz overview">Overview</button></form>{{end}}
       <form method="POST"><button type="submit" name="dismissNav" class="outline" aria-label="Collapse this bar" title="Collapse this bar">×</button></form>
     </span>
@@ -752,7 +798,7 @@
   </div>
   {{end}}
 {{end}}
-{{end}}{{end}}{{end}}{{end}}
+{{end}}{{end}}{{end}}{{end}}{{end}}
 
 {{template "viewerPrompts" $}}
 </main>
@@ -782,6 +828,8 @@
 <script defer src="/handcar-handlers.js"></script>
 </body>
 </html>
+
+
 
 
 
@@ -1363,10 +1411,11 @@
   </a>
 </div>
 === nextStep ===
-{{if and .ApproveLabel (not .SessionEnded)}}{{with .NextStepHold}}<span class="next-step-hold" role="status" title="{{.}}">{{.}}</span>{{else}}<form method="POST" class="next-step"{{if and $.RunStep (not $.NextStepWaits)}} lvt-form:no-intercept{{end}}>{{with $.NextStepBlock}}<small class="next-step-why" role="status" title="{{.}}">{{.}}</small> {{end}}<button type="submit" name="approveAndEnd" class="contrast next-step-go" aria-label="{{$.ApproveLabel}}"{{if $.NextStepBlock}} disabled{{end}}><span class="next-step-label">{{$.ApproveLabel}}</span>{{template "iconArrowRight"}}</button></form>{{end}}{{end}}
+{{if and .ApproveLabel (not .SessionEnded)}}{{with .NextStepHold}}{{if and $.QuizLeft (not $.ShowUnderstand)}}<form method="POST" class="next-step"><input type="hidden" name="tab" value="quiz"><button type="submit" name="toggleUnderstand" class="secondary next-step-quiz" aria-label="{{.}}" title="The next step waits for the quiz. Open it."><span class="next-step-label">{{.}}</span><span class="next-step-short" aria-hidden="true">Quiz: {{$.QuizLeft}} left</span></button></form>{{else}}<span class="next-step-hold" role="status" title="{{.}}">{{.}}</span>{{end}}{{else}}<form method="POST" class="next-step"{{if and $.RunStep (not $.NextStepWaits)}} lvt-form:no-intercept{{end}}>{{with $.NextStepBlock}}<small class="next-step-why" role="status" title="{{.}}">{{.}}</small> {{end}}<button type="submit" name="approveAndEnd" class="contrast next-step-go" aria-label="{{$.ApproveLabel}}"{{if $.NextStepBlock}} disabled{{end}}><span class="next-step-label">{{$.ApproveLabel}}</span>{{template "iconArrowRight"}}</button></form>{{end}}{{end}}
 === nextStepDialog ===
 {{if and .ConfirmNextStep .ApproveLabel (not .SessionEnded)}}<dialog id="confirm-next-step" class="next-step-confirm" open><article>
   <header><strong>Still open: {{.NextStepWaitText}}</strong></header>
+  <ul class="still-open">{{range .StillOpenItems}}<li><form method="POST"><input type="hidden" name="kind" value="{{.Kind}}"><input type="hidden" name="id" value="{{.ID}}"><button type="submit" name="openStillOpen" class="outline secondary still-open-item"><span class="still-open-label">{{.Label}}</span><small>{{.Where}}</small></button></form></li>{{end}}</ul>
   <footer>
     <form method="POST"><button type="submit" name="cancelNextStep" class="secondary">Go back</button></form>
     <form method="POST"{{if .RunStep}} lvt-form:no-intercept{{end}}><input type="hidden" name="anyway" value="1"><button type="submit" name="approveAndEnd" class="contrast">{{.ApproveLabel}} anyway</button></form>
@@ -1390,7 +1439,7 @@
 === processedBadge ===
 <small class="processed-badge">worked on</small>
 === questionCard ===
-{{$card := .}}{{if .Withdrawn}}{{template "withdrawnLine" .WithdrawnView}}{{else}}{{if .Hidden}}<form method="POST" class="sg-hidden-marker question-hidden-marker" data-key="question-{{.ID}}"><input type="hidden" name="id" value="{{.ID}}"><span class="sg-hidden-label">1 hidden question</span> <button type="submit" name="showQuestion" class="sg-hide-btn">Show</button></form>{{else}}<div class="question-card{{if .Sent}} is-sent{{end}}{{if .Done}} is-done{{end}}{{if .Resolved}} is-resolved is-closed{{end}}{{if .Replaced}} is-replaced{{end}}" data-key="question-{{.ID}}" id="qs-{{.ID}}"><header{{if eq $.ScrollToItemKey (printf "qs:%s" .ID)}} lvt-fx:scroll="into-view"{{end}}>{{if eq $.NavAnchor (printf "qs:%s" .ID)}}<span class="nav-anchor" data-key="nav-{{$.NavSteps}}" lvt-fx:scroll="into-view" aria-hidden="true"></span>{{end}}{{if .InThread}}<span class="thread-author">agent</span>{{if .When}} · <small class="thread-when">{{.When}}</small>{{end}}{{else}}<span class="sg-label">{{template "iconQuiz"}} {{if .FromLearner}}about your edit{{else}}question{{end}}</span>{{end}}{{if gt .StepCount 1}} <small class="sg-group-tag">{{.StepCount}} questions</small>{{end}}{{if not .InThread}} · <small>{{.AnchorLabel}}</small>{{end}}{{if .Resolved}} · <small class="resolved-badge">resolved</small>{{end}}{{if .Replaced}} · <small class="resolved-badge">replaced</small>{{end}}{{if .Done}} · {{template "processedBadge"}}{{end}}{{if eq .QueueState "queued"}} · {{template "queuedBadge"}}{{end}}{{if and .Ungrounded (not .InThread)}} · <small class="quiz-ungrounded" title="This question cites {{.AnchorLabel}}, which is not in this diff">⚠ not in this diff</small>{{end}}{{if not .InThread}}<span class="sg-hide-actions"><form method="POST"><input type="hidden" name="id" value="{{.ID}}"><button type="submit" name="hideQuestion" class="sg-hide-btn" title="Hide this question from view">Hide</button></form></span>{{end}}
+{{$card := .}}{{if .Withdrawn}}{{template "withdrawnLine" .WithdrawnView}}{{else}}{{if .Hidden}}<form method="POST" class="sg-hidden-marker question-hidden-marker" data-key="question-{{.ID}}"><input type="hidden" name="id" value="{{.ID}}"><span class="sg-hidden-label">1 hidden question</span> <button type="submit" name="showQuestion" class="sg-hide-btn">Show</button></form>{{else}}<div class="question-card{{if .Sent}} is-sent{{end}}{{if .Done}} is-done{{end}}{{if .Resolved}} is-resolved is-closed{{end}}{{if .Replaced}} is-replaced{{end}}" data-key="question-{{.ID}}" id="qs-{{.ID}}"><header{{if eq $.ScrollToItemKey (printf "qs:%s" .ID)}} lvt-fx:scroll="into-view"{{end}}>{{if eq $.NavAnchor (printf "qs:%s" .ID)}}<span class="nav-anchor" data-key="nav-{{$.NavSteps}}" lvt-fx:scroll="into-view" aria-hidden="true"></span>{{end}}{{if .InThread}}<span class="thread-author">agent</span>{{if .When}} · <small class="thread-when">{{.When}}</small>{{end}}{{else}}<span class="sg-label">{{template "iconQuiz"}} {{if .FromLearner}}about your edit{{else}}{{if .DigestCount}}decided for you{{else}}question{{end}}{{end}}</span>{{end}}{{if gt .StepCount 1}} <small class="sg-group-tag">{{.StepCount}} questions</small>{{end}}{{if not .InThread}} · <small>{{.AnchorLabel}}</small>{{end}}{{if .Resolved}} · <small class="resolved-badge">resolved</small>{{end}}{{if .Replaced}} · <small class="resolved-badge">replaced</small>{{end}}{{if .Done}} · {{template "processedBadge"}}{{end}}{{if eq .QueueState "queued"}} · {{template "queuedBadge"}}{{end}}{{if and .Ungrounded (not .InThread)}} · <small class="quiz-ungrounded" title="This question cites {{.AnchorLabel}}, which is not in this diff">⚠ not in this diff</small>{{end}}{{if not .InThread}}<span class="sg-hide-actions"><form method="POST"><input type="hidden" name="id" value="{{.ID}}"><button type="submit" name="hideQuestion" class="sg-hide-btn" title="Hide this question from view">Hide</button></form></span>{{end}}
   </header>{{with .Rewrite}}{{template "rewriteDiff" .}}{{end}}{{if or .Sent .Resolved .Replaced}}{{if .Sent}}
   <div class="question-answer">You picked <b>{{.Answer}}</b>{{if .Changeable}}<form method="POST" class="question-inline"><input type="hidden" name="set" value="{{.ID}}"><button type="submit" name="changeQuestionAnswers" class="ck-link question-link">Change</button></form>{{end}}{{if and .NoWork .Changeable}}<small class="question-noted">Noted. It is used when you approve; nothing more happens before that.</small>{{end}}</div>{{else}}
   <p class="question-prompt">{{.FirstPrompt}}</p>{{if .Replaced}}
@@ -1404,8 +1453,20 @@
       <div class="question-actions"><button type="submit" name="closeQuestionOther" class="secondary outline" formnovalidate>Cancel</button><button type="submit" name="answerQuestionOther">Send</button></div>
     </form>{{else}}
     <form method="POST" class="question-option-form"><input type="hidden" name="set" value="{{.ID}}"><input type="hidden" name="step" value="{{.Step.ID}}"><button type="submit" name="openQuestionOther" class="question-option is-other{{if .Other}} is-picked{{end}}"><span class="question-option-label">{{if .Other}}{{.Other}}{{else}}Something else…{{end}}</span></button></form>{{end}}
-  </div>{{if not .OneTap}}
-  <div class="question-actions"><form method="POST" class="question-inline"><input type="hidden" name="set" value="{{.ID}}"><button type="submit" name="sendQuestionAnswers"{{if not .Complete}} disabled title="Answer every question first"{{end}}>Submit</button></form></div>{{end}}{{end}}{{template "replies" .Thread}}{{if not .InThread}}{{if .ReplyingID}}{{template "replyForm" .}}{{end}}
+  </div>{{if or (not .OneTap) .Complete}}
+  <div class="question-actions"><form method="POST" class="question-inline"><input type="hidden" name="set" value="{{.ID}}"><button type="submit" name="sendQuestionAnswers"{{if not .Complete}} disabled title="Answer every question first"{{end}}>Submit</button></form></div>{{end}}{{end}}{{if .DigestCount}}
+  <div class="digest">
+    <form method="POST" class="question-inline"><input type="hidden" name="set" value="{{.ID}}"><button type="submit" name="toggleDigest" class="outline digest-toggle" aria-expanded="{{if .DigestOpen}}true{{else}}false{{end}}">{{if .DigestOpen}}Close the list{{else}}Look through them ({{.DigestCount}}){{end}}</button></form>{{range .DigestGroups}}
+    <p class="digest-group">{{.Title}}</p>
+    <ul class="digest-list">{{range .Entries}}
+      <li class="digest-entry{{if .Settled}} is-settled{{end}}" data-key="digest-{{.ID}}">
+        <p class="digest-text">{{if .New}}<small class="digest-new">new</small> {{end}}{{.Text}}{{with .Where}} <small class="digest-where">{{.}}</small>{{end}}</p>{{if .Alt}}
+        <p class="digest-alt">Not built: {{.Alt}}{{with .Cost}} ({{.}}){{end}}</p>{{end}}{{with .Note}}
+        <p class="digest-note">{{.}}</p>{{end}}
+        <form method="POST" class="digest-actions"><input type="hidden" name="set" value="{{$card.ID}}"><input type="hidden" name="entry" value="{{.ID}}"><button type="submit" name="pullOutDigestEntry" class="outline" title="{{if .Pulled}}It has a card of its own. Open it.{{else}}Give it a card of its own, with what was built and what was not.{{end}}">{{if .Pulled}}Open its card{{else}}Pull out{{end}}</button><button type="submit" name="shouldHaveAsked" class="outline{{if .Asked}} is-on{{end}}" aria-pressed="{{if .Asked}}true{{else}}false{{end}}" title="Tell the agent this one should have stopped for you. It asks more from here on.">{{if .Asked}}✓ You should have asked{{else}}You should have asked{{end}}</button></form>
+      </li>{{end}}
+    </ul>{{end}}
+  </div>{{end}}{{template "replies" .Thread}}{{if not .InThread}}{{if .ReplyingID}}{{template "replyForm" .}}{{end}}
   <div class="ic-actions"><form method="POST"><input type="hidden" name="id" value="{{.ID}}"><button type="submit" name="toggleQuestionResolved" class="outline">{{if .Resolved}}Reopen{{else}}Resolve{{end}}</button></form>{{if not .ReplyingID}}{{template "replyButton" .}}{{end}}</div>{{end}}
 </div>{{end}}{{end}}
 
@@ -1616,7 +1677,7 @@
   {{if .Cards}}<div class="lib-pointers">
     <form method="POST" class="lib-auto-form"><button type="submit" name="toggleAgentPointers" class="lib-auto" role="switch" aria-checked="{{if .PointersOff}}false{{else}}true{{end}}" title="Add a short note to each agent's memory file saying to load these skills before writing prose, and have Claude Code run handcar check after each doc edit"><span class="ck-switch{{if .PointersOff}} off{{end}}" aria-hidden="true"></span>Tell agents to use these skills</button></form>
     {{if .Pointers}}<div class="lc-agents">{{range .Pointers}}<span class="ck-pill {{if .OK}}ck-pass{{else}}ck-muted{{end}}" title="{{.Where}}: {{.State}}">{{.Label}}{{if .OK}} ✓{{else}} — {{.State}}{{end}}</span>{{end}}</div>{{end}}{{if .Always}}
-    <div class="lc-agents lib-always"><small>Not set by this switch; <code>HANDCAR_ASK=terminal</code> turns it off:</small> {{range .Always}}<span class="ck-pill {{if .OK}}ck-pass{{else}}ck-muted{{end}}" title="{{.Where}}: {{.State}}">{{.Label}}{{if .OK}} ✓{{else}} — {{.State}}{{end}}</span>{{end}}</div>{{end}}
+    <div class="lc-agents lib-always"><small>Not set by this switch; <code>HANDCAR_ASK=terminal</code> and <code>HANDCAR_STOP=allow</code> turn them off:</small> {{range .Always}}<span class="ck-pill {{if .OK}}ck-pass{{else}}ck-muted{{end}}" title="{{.Where}}: {{.State}}">{{.Label}}{{if .OK}} ✓{{else}} — {{.State}}{{end}}</span>{{end}}</div>{{end}}
   </div>{{end}}
   <ul class="lib-list">
     {{range .Proposals}}<li class="lib-card is-proposed" data-key="skill-proposal-{{.Scope}}">

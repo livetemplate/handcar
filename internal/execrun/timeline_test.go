@@ -23,6 +23,14 @@ func TestHeaderFor_Actions(t *testing.T) {
 	if h := HeaderFor(&Run{Stage: StageGoalReview}); h.Approve != "Accept the goal" {
 		t.Errorf("a goal with no plan: %q", h.Approve)
 	}
+	// The last review's page holds Push for the quiz, unless the run sends
+	// without a last review's quiz (#372).
+	if h := HeaderFor(&Run{Stage: StagePushReview, M3: true}); !h.QuizGate {
+		t.Error("the last review does not say its next step waits for the quiz")
+	}
+	if h := HeaderFor(&Run{Stage: StageCodeReview, M3: true}); h.QuizGate {
+		t.Error("the code review waits for a quiz")
+	}
 	multi := &Run{Stage: StageCodeReview, RepoState: RepoState{Name: "app"}, More: []*RepoState{{Name: "client"}}}
 	if h := HeaderFor(multi); h.Approve != "Commit" {
 		t.Errorf("a run of several repositories: %+v", h)

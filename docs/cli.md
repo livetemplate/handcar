@@ -423,6 +423,12 @@ left alone: no branch switch and no file write. The run stops where your
 judgment is needed, starting with the goal. It ends with the change sent for
 review the way your team sends changes.
 
+**When the run stops for you.** A run stops three times: at the goal, at a
+decision marked high, and at one review before the merge. Between them it goes
+on by itself. It commits the work once the goal's commands pass, opens a draft
+pull request, and fixes what bots, checks and people say on it. See
+[When you review](#when-you-review).
+
 **A folder with no git repository.** A run needs one. From an agent session,
 `exec` hands the agent a task instead of stopping: ask you whether to make the
 folder a git repository, and make it only if you agree. `exec` never makes one
@@ -458,7 +464,7 @@ review: the agent records what each found and fixed, and `exec` takes the work
 to you only once that record names every one.
 
 ```
-handcar exec [--agent] [--repo <dir>] [--host <ip>] [--notify <webhook>] [--no-plan] [--no-open] [--no-watch] [--check-timeout <duration>] [--max-rounds <n>] <prompt or issue URL>
+handcar exec [--agent] [--repo <dir>] [--host <ip>] [--notify <webhook>] [--review before-merge|before-push] [--ask high|medium|all] [--no-plan] [--no-open] [--no-watch] [--check-timeout <duration>] [--max-rounds <n>] <prompt or issue URL>
 handcar exec next <run-id>
 handcar exec pause <run-id> --reason "<why>"
 handcar exec ask <run-id> --file <questions.json>
@@ -490,6 +496,91 @@ page, and keeps the worktree, the branch and the approvals. Like `abandon`, it
 leaves the ticket as the run last moved it and prints the command that puts it
 back. `resume` and `next` on a detached run say there is nothing to continue,
 and print the command that adopts its worktree to make it a run again.
+
+### What a run asks once
+
+The goal and plan page asks about the run's settings the first time a
+repository is used, and shows the kept answers as one card after that:
+
+```
+Kept from the last run here:
+• Checks: handcar runs `go test ./...` after each round of work.
+• Dev stack: none.
+• Ticket: https://github.com/acme/app/issues/12 is moved and gets a note at each step.
+
+Keep them?
+```
+
+- **Leave the card alone** and the kept answers stand.
+- **Ask me again** forgets them, and the page opens again with each question.
+- **A command you have not let run before is still asked about.** A kept "Run
+  them" covers only the commands you answered it for.
+- The answers are kept per repository in `exec-repos.json`, and the ticket's
+  per tracker in `exec-tickets.json`, in your library folder.
+
+The plan can list the choices the agent expects to meet, under a "Choices"
+heading:
+
+```
+## Choices
+
+- [high] Where is the saved copy kept? | One per session (recommended) | One per tab
+```
+
+Each is a card on its line of the page, with the agent's pick marked. You
+answer it before any code exists, and the agent builds what you chose. At the
+code review that decision is in the list under **You chose with the plan**,
+with your answer beside what the agent built, and has no card of its own. A
+choice you leave open is built as the agent recommended and asked at the code
+review.
+
+### What you are asked at the code review
+
+The code review stops you only for what matters. Every decision has a level:
+
+| Level | Who sets it | What |
+|---|---|---|
+| high | handcar, from the change | a CI or hook file, a skipped test, a removed assertion, a lint check turned off |
+| high | handcar, from the run | work outside the plan's files: more than a fifth of the changed lines, and at least ten |
+| high | the agent | a change to what a user of the product sees or can do, a public API, stored data, the architecture, the scope |
+| medium | handcar, from the change | a new dependency, a deleted file |
+| medium | the agent | a choice between two designs inside the code |
+| low | the agent | tests, wording, a refactor, tooling |
+
+The agent can raise a level and cannot lower one: a decision it calls low, on
+a line where handcar found something high, is high.
+
+- **A high decision gets a card of its own** on its line, and holds your
+  approval until you answer it. Several findings of one kind, such as twelve
+  skipped tests, share one card. The agent's card offers what it built
+  (**Fine as is**) and what it did not build, with what it takes to redo.
+- **Everything else is one card, "Decided for you".** One tap on
+  **Fine as is** lets all of it stand. **Look through them** opens the list.
+- **Pull out** gives a line of the list its own card, with both options. Pick
+  what the agent did not build and the work goes back to it once, with your
+  answer first in its next task. Your other answers stand.
+- **You should have asked** tells the agent that a line should have stopped
+  for you. It changes nothing in this review; handcar's learning reads it.
+
+The card for work outside the plan is asked once. **Fine as is** keeps that
+work in this change. **Split the rest into a follow-up** sends it back to the
+agent, which takes those changes out and lists them for a later change.
+
+A card you answered is not asked again when it only moved. It is asked again
+when its line changed, and then says what the line was. Each round says how
+many cards are new.
+
+The agent writes its decisions in the run's decisions file, one line each:
+
+```
+- [high design] One saved copy per session; not a copy per tab (about 1 hour to redo). docs/guides/sessions.md:154
+- [low] The tag accepts spaces and any order; not only persist,sync. state.go:366
+```
+
+A high decision names its kind: `user` for a change a user sees, `data` for
+stored data and its format, `api` for a public API, `design` for the
+architecture. You can choose which kinds stop a run: see
+[Change what stops a run](#change-what-stops-a-run).
 
 ### Several repositories
 
@@ -530,18 +621,108 @@ the remote's default branch, only if that branch's last commit is the approved
 change. Your checkout is never used. Then it waits until a check you give says
 the release is out, and reruns the later pull requests' failed checks.
 
-If a later check fails after an earlier pull request merged, the run pauses and
-names both. **Update the dependency** has the agent make the later repository
-require the newest release, then the checks and a code review. Release the
-earlier repository first. **Wait for a release** goes on watching; re-run the
-check on the host once the release is out.
+If a later check fails after an earlier pull request merged, the run does not
+ask. It waits for a release of the merged repository: a tag on its remote that
+holds the merged change. The run's page says which release it waits for. When
+the tag is there, the agent makes the later repository require that release,
+and the change is checked and pushed like any other round. After three days
+with no release, the run pauses and asks.
 
 `--no-plan` works on the current repository alone.
+
+### When you review
+
+`--review` says when you review the work.
+
+| | `--review before-merge` (default) | `--review before-push` |
+|---|---|---|
+| Code review before the first commit | Only for a card you must answer | Always |
+| Last review before the first push | No | Yes |
+| The pull request opens as | A draft | Ready for review |
+| A person's comment | Fixed and pushed; a reply is reviewed first | A code review first |
+| Review before the merge | The whole unseen change, with a quiz | The pull request text |
+
+**Before the merge.** The run pushes without you, so nothing reaches the base
+branch before you have seen it. The review before the merge is the code review
+page. It shows every change since your last approval. A card,
+**To be merged**, holds the pull request text and each commit pushed without
+your review, and what is not dealt with yet on the pull request. The
+decisions the agent made without asking are listed on the page, and each can
+be pulled out or reversed. The agent writes a quiz, and
+**Merge** waits for your answers. If you ask for a change, the agent makes it,
+the checks run, and the review opens again. On **Merge**, `exec` marks the
+draft ready and merges it.
+
+**What still stops a run that goes on.** The code review opens before the
+first commit when:
+
+- a card is marked high: a decision that changes the product, its data or its
+  design, a skipped test, or a change to a CI, hook or other protected file.
+  An answer to a card handcar made holds for the content it was found in: a
+  later change to that file asks again;
+- no command checks the work: the goal has none, or you chose to run none.
+
+`--ask medium` also stops for design choices inside the code, and
+`--ask all` for every decision. The default is `--ask high`.
+
+### Change what stops a run
+
+**You set it on the run's page, at any time.** The page has an **Ask me** card
+with three choices: **Only what matters**, **Design choices too** and
+**Everything**. One tap changes it, and the run takes it up at its next step.
+**Save for this repository** keeps it for the next run there. A level given
+with `--ask` is kept for the repository too.
+
+handcar also watches how the run goes, and adjusts in one direction only:
+
+| What handcar sees | What it does |
+|---|---|
+| You reverse two of the agent's decisions, or mark one "You should have asked" | The agent asks design choices too, until the run ends. The run's page says why, with **Undo**. Nothing is kept for the repository. |
+| You take the recommended answer 8 times in a row, each within 15 seconds | The next review offers to ask you less. It offers once per run, and changes nothing unless you say yes. |
+| The run slows down: a fourth stop, or over an hour waiting on you | The next review asks which kinds of high decision should stop a run for you. It shows how each kind went so far. It asks once per run. |
+| The task's own words ask to go slowly, such as "step by step" | The plan proposes a level, as a card on the goal and plan page. It applies to this run if you say yes. |
+
+handcar asks more by itself, and never less: only your answer lowers what you
+are asked.
+
+A kind you leave out is listed under **Decided for you**, not asked. Some
+cards are always asked, whatever you choose: a skipped test, a removed
+assertion, a change to a CI, hook or other protected file, a merge and a
+release.
+
+**A stop for work you already approved is skipped.** When the run comes back
+to the code review and the work is exactly what you approved there, the review
+does not open again. The run's page says so.
+
+**A run across several repositories has one review, before the first merge.**
+Each repository is pushed as a draft pull request with no stop, and the rounds
+on them are too. Before the first merge, one page shows every repository: the
+change, the decisions and each pull request's text. **Merge** approves each
+merge, and they follow in the plan's order with no page of their own. A push
+after that review brings the page back with only what is new. A merge that
+has a question of its own, such as **Release it**, still opens its page.
+
+**Runs that keep a review before each push.** A run started with `--no-watch`
+and a run sent by your team's own commands review before each push, whatever
+`--review` says. A draft
+pull request needs a host that has drafts: the gh CLI has them, and with
+another host the pull request opens ready for review.
 
 ### After the pull request
 
 The run stays on the pull request until it is merged or closed. `--no-watch`
 ends it at the open pull request instead.
+
+**One round answers everything.** When a comment or a failed check arrives,
+the run waits until the checks have finished and two reads in a row show the
+same comments. Then one round of fixes answers them all. A check that never
+finishes holds a round for 30 minutes at most.
+
+With `--review before-push`, each kind of comment goes as below. With the
+default, a person's comment is fixed and pushed with no stop, like a bot's,
+and shown at the review before the merge. A round that posts a reply still
+opens the code review first, because a reply is read by others and answers
+text someone else wrote.
 
 - **A bot or a failed check.** The agent fixes it and commits, and `exec`
   pushes with no review. This happens only when the goal's commands pass and no
@@ -572,6 +753,19 @@ options are **Merge when checks pass**, **Merge now**, **Change the goal** and
 **Leave it as it is** among its options. Picking one of its designs, or typing
 an instruction, is work for the agent, which then goes through the checks and a
 code review.
+
+Above its timeline, the run's page says who the run waits on, the round, and
+for how long:
+
+```text
+Waiting on CI and reviewers · pull request 605
+round 2 · 6 min so far · nothing for you to do
+```
+
+The other lines are `Waiting on you`, `The agent is working`,
+`The agent is fixing what a bot said` and `Waiting on a release of <name>`.
+When the plan has a "Progress" checklist, the page also shows how many of its
+steps are ticked. The agent ticks a step when it is done.
 
 A bot is an account GitHub marks as one. `exec` reads the pull request every two
 minutes. It asks you after five rounds of fixes, or after three days with
@@ -612,6 +806,35 @@ the same way. The file holds `{"steps": [...]}`, in the shape of
 The hook is an entry in `~/.claude/settings.json` that runs
 `handcar check --ask-hook` before each question. `HANDCAR_ASK=terminal`
 keeps every question in the terminal.
+
+### An agent that stops too early
+
+A reply or a comment you leave after the agent ended its turn reaches no one:
+handcar emits it, and nothing is reading. So handcar adds a second hook to
+Claude Code, which runs when the agent is about to stop.
+
+The hook holds the turn when all of these are true:
+
+- a running review shows the agent's folder;
+- the review's latest snapshot still hands the agent work: a comment, a
+  reply, an answer or an accepted edit;
+- no `handcar watch` is waiting on that review.
+
+The agent is then told how many items wait, and the command that hands them to
+it:
+
+```
+handcar: the review of /home/u/app is still open, and 2 items wait on you there (a comment, a reply, an answer or an accepted edit).
+Read them and work them before you stop:  handcar watch --out "/home/u/app/.handcar" --since 41
+```
+
+It is said once per stop. If the agent stops again, the turn ends, so the hook
+cannot keep an agent running that you told to stop.
+
+The hook is an entry in `~/.claude/settings.json` that runs
+`handcar check --stop-hook` at each stop. `HANDCAR_STOP=allow` turns it off.
+Other agents have no such hook: for them the review page's stall banner still
+tells you to nudge the agent.
 
 ### The run page
 
@@ -1102,6 +1325,7 @@ Alongside `comments.csv`, `.handcar/` holds a set of sidecar files. Those the
 | `questions.jsonl` | **agent** (`handcar ask`) | question sets with options, deduped by set id, last write wins (durable, append-only) |
 | `question-answers.jsonl` | server | the reviewer's picks per question set (durable) |
 | `question-status.jsonl` | server | the reviewer's resolve and hide per question set (durable) |
+| `should-have-asked.jsonl` | server | the decisions the reviewer marked "You should have asked" on a digest card (durable) |
 | `agent-replies.jsonl` | **agent** (`handcar reply`) | agent thread replies (durable) |
 | `reviewer-replies.jsonl` | server | reviewer thread replies (durable) |
 | `llm-status.json` | **agent** (`handcar status`) | the agent's live working/done status (reset each launch) |

@@ -182,6 +182,13 @@ func (d Deps) codeReviewAll(ctx context.Context, r *Run) (Stage, error) {
 	if !(r.Handed && d.Next) {
 		r.SendCard = d.sendText(r, names)
 	}
+	// A run reviewed before the merge stops here only for a card the
+	// reviewer must answer.
+	if r.goesOn() && !r.Handed {
+		if next, went, err := d.goOnAll(ctx, r, view, names); err != nil || went {
+			return next, err
+		}
+	}
 	var out ReviewOutcome
 	if err := r.viewing(view, func() error {
 		out, err = d.openWorkReview(ctx, r, r.Root)
@@ -189,34 +196,11 @@ func (d Deps) codeReviewAll(ctx context.Context, r *Run) (Stage, error) {
 	}); err != nil {
 		return "", err
 	}
-	// Each repository's work as it is now, against what the reviewer was shown
-	// under its name.
-	trees := map[string]string{}
-	work := map[string]string{}
-	if err := r.onNamed(names, func() error {
-		tree, err := workTree(ctx, d.path(r, "approval.index"), r)
-		if err != nil {
-			return err
-		}
-		trees[r.Name] = tree
-		return approvalStates(ctx, r, tree, out.Files, r.Name+"/", work)
-	}); err != nil {
+	trees, work, err := d.approvedTrees(ctx, r, names, out, "the work")
+	if err != nil {
 		return "", err
 	}
-	if err := approved(r, out, "the work", work); err != nil {
-		return "", err
-	}
-	if err := d.syncReview(ctx, r); err != nil {
-		return "", err
-	}
-	var next Stage
-	if err := r.viewing(view, func() error {
-		tree, err := workTree(ctx, d.path(r, "approval.index"), r)
-		if err == nil {
-			next, err = d.briefVerdict(ctx, r, tree)
-		}
-		return err
-	}); err != nil || next != "" {
+	if next, err := d.verdictIn(ctx, r, view); err != nil || next != "" {
 		return next, err
 	}
 	var notes []string
@@ -242,10 +226,49 @@ func (d Deps) codeReviewAll(ctx context.Context, r *Run) (Stage, error) {
 	for _, st := range r.Repos() {
 		if slices.Contains(names, st.Name) {
 			st.Ship, st.CodeApproved = ship, trees[st.Name]
+			st.SeenTree, st.SeenMerge = trees[st.Name], st.MergeTip
 		}
+	}
+	// The reply this review's card showed is the one that may be posted.
+	r.ReplySeen = ""
+	if reply := d.reply(r); reply != "" && strings.Contains(r.SendCard, reply) {
+		r.ReplySeen = hashBytes([]byte(reply))
 	}
 	fmt.Fprintf(d.Out, "CODE   approved; %d file(s) changed in %s; the reviewer allowed the %s\n", len(work), strings.Join(names, ", "), ship)
 	return StageCheck, nil
+}
+
+// approvedTrees checks the approval out gave against each named repository's
+// work as it is now, under its name, and returns each one's tree and the
+// files the approval covers.
+func (d Deps) approvedTrees(ctx context.Context, r *Run, names []string, out ReviewOutcome, what string) (trees, work map[string]string, err error) {
+	trees, work = map[string]string{}, map[string]string{}
+	if err := r.onNamed(names, func() error {
+		tree, err := workTree(ctx, d.path(r, "approval.index"), r)
+		if err != nil {
+			return err
+		}
+		trees[r.Name] = tree
+		return approvalStates(ctx, r, tree, out.Files, r.Name+"/", work)
+	}); err != nil {
+		return nil, nil, err
+	}
+	if err := approved(r, out, what, work); err != nil {
+		return nil, nil, err
+	}
+	return trees, work, d.syncReview(ctx, r)
+}
+
+// verdictIn is briefVerdict for the work of every repository, as view shows it.
+func (d Deps) verdictIn(ctx context.Context, r *Run, view RepoState) (next Stage, err error) {
+	err = r.viewing(view, func() error {
+		tree, err := workTree(ctx, d.path(r, "approval.index"), r)
+		if err == nil {
+			next, err = d.briefVerdict(ctx, r, tree)
+		}
+		return err
+	})
+	return next, err
 }
 
 // approvalStates adds to work, under prefix, what tree holds at every path it

@@ -10,25 +10,26 @@ need the reviewer's approval, and a later task asks for the commit.
 The goal the reviewer approved is in {{.GoalPath}}. Work until every "Done when"
 line holds, and no "Must stay true" or "Constraints" line is broken. Do not
 edit the goal.{{if .PlanPath}}{{if .PlanFirst}} Follow the plan in {{.PlanPath}}. You may change it as you
-learn: note each change in the decisions file below.{{else}} Follow the plan they approved, in
+learn: note each change in the decisions file below. As you finish a step
+listed under its "## Progress", tick it there: `- [x]`.{{else}} Follow the plan they approved, in
 {{.PlanPath}}. Do not edit it.{{end}}{{end}}
 
 If the goal itself is wrong, propose a new one and stop:
   {{.Cmd}} exec goal {{.Run}} --file <the whole new goal> --reason "<why>"
 Only the reviewer's approval changes the goal.
 {{if .Checks}}
-When you say you are done, handcar runs these commands in the worktree, and
-the work goes on to the reviewer only if they pass:
+When you say you are done, handcar runs these commands in the worktree.
+The work goes on to the reviewer only if they pass.
 {{range .Checks}}  {{.}}
 {{end}}{{end}}
 {{if .BuildRules}}
-The reviewer approved these house rules for this work. Follow them while you work:
+The reviewer approved the house rules below for this work. Follow them while you work.
 {{.BuildRules}}
 {{end}}{{if .ReviewRules}}
-Before you say you are done, run each of these on your change, fix what it
-reports, and write {{.HouseChecks}}: a part headed "## <its name>" for each,
-with what it found and what you changed. handcar takes the work to the
-reviewer only once that file has a part for every one:
+Before you say you are done, run each check below on your change, and fix
+what it reports. Then write {{.HouseChecks}}. Give each check a part headed
+"## <its name>", with what it found and what you changed. handcar takes the
+work to the reviewer only once that file has a part for every one.
 {{.ReviewRules}}
 {{end}}{{if .Stack}}
 The reviewer wants the change tried in a running dev or test stack before the
@@ -62,8 +63,31 @@ is a decision made for them.
 While you work, note in {{.DecisionsPath}} each decision you make that the
 reviewer has not made. That is a choice between two real designs, a behaviour
 you changed, a problem you saw and left alone, or a test you edited. Give each one a
-line of under 200 characters: what you chose, what you did not, and the file and
-line that shows it, as path:line at the end. The reviewer reads each line on a
-phone card at the line it names.
-Do not judge for the reviewer that one of them is fine to ship. They rule on
-each at the code review.
+line of under 200 characters, in this form:
+
+  - [level] What you built; not what you did not build (what it takes to redo). path:line
+
+The level says how much the reviewer needs to see it:
+  - high: it changes what a user of the product sees or can do, a public API,
+    stored data, the architecture, or the scope of the work.
+  - medium: a choice between two designs inside the code.
+  - low: tests, wording, a refactor, tooling.
+After "high", say which kind it is. The reviewer chooses which kinds stop a
+run. Write "[high user]" for what a user sees or can do, and "[high api]" for
+a public API. Write "[high data]" for stored data, and "[high design]" for
+the architecture.
+When in doubt, take the higher one. handcar raises a level where the change
+itself calls for it; it never lowers one.
+
+The reviewer is stopped for each high line: it gets a card on the line it
+names, with what you did not build as the other answer. The medium and low
+lines reach them as one list, which they can let stand with one tap, or open
+to reverse a line. So write each line to be read alone, on a phone.
+Do not leave a decision out because you think it is fine to ship, and do not
+call one low to keep the reviewer from seeing it.
+{{with .Choices}}
+The reviewer answered the plan's choices before you started:
+{{.}}Build what they chose. Note each in the decisions file with its number in
+place of a level, as "- [choice 1] What you built. path:line": the reviewer is
+then not asked about it again. Use that mark only for these choices.
+{{end}}

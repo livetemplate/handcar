@@ -58,7 +58,7 @@
      descendant of the managed wrapper; a binding on <body> itself would be
      missed. Listed in the help overlay via the keymap (Esc has Action ""). */}}
 <span class="kbd-esc" hidden aria-hidden="true"
-  lvt-on:window:keydown="clearSelection"
+  lvt-on:window:keydown="escapeKey"
   lvt-key="Escape"
 ></span>
 
@@ -124,6 +124,7 @@
 {{else if .ShowAllComments}}
 {{template "allComments" $}}
 {{else if .ShowLibrary}}{{template "library" $}}
+{{else if .ShowAnswers}}{{template "answerView" $}}
 {{else if .LiveView}}{{else}}
 {{with .CurrentDiff}}
 <article>
@@ -161,6 +162,7 @@
     {{- end}}
     {{template "annFilter" $}}
     <span class="ann-nav-actions">
+      {{if $.AnswerCount}}<form method="POST"><button type="submit" name="toggleAnswers" class="ann-answer" title="Answer the open questions one at a time">Answer {{$.AnswerCount}}</button></form><form method="POST"><button type="submit" name="toggleAutoAdvance" class="outline ann-auto" aria-pressed="{{if $.AutoAdvanceOff}}false{{else}}true{{end}}" aria-label="Scroll to the next open question after an answer: {{if $.AutoAdvanceOff}}off{{else}}on{{end}}" title="After an answer, scroll to the next open question. Esc pauses it."><span class="ann-auto-glyph" aria-hidden="true">⇣</span><span class="ann-auto-text">{{if $.AutoAdvanceOff}}Auto-scroll off{{else}}Auto-scroll on{{end}}</span></button></form>{{end}}
       {{if $.HasQuiz}}<form method="POST"><input type="hidden" name="tab" value="quiz"><button type="submit" name="toggleUnderstand" class="outline" title="Open the quiz overview">Overview</button></form>{{end}}
       <form method="POST"><button type="submit" name="dismissNav" class="outline" aria-label="Collapse this bar" title="Collapse this bar">×</button></form>
     </span>

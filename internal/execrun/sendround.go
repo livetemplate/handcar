@@ -108,7 +108,11 @@ func (r *Run) addSendCard(ctx context.Context, o *OpenRequest) error {
 			return err
 		}
 	}
-	card := BriefCard{Rule: sendRule, File: file, Text: r.SendCard}
+	rule := sendRule
+	if r.Stage == StageMerge {
+		rule = mergeRule
+	}
+	card := BriefCard{Rule: rule, File: file, Text: r.SendCard}
 	card.ID = r.cardID(card)
 	r.Brief = append(r.Brief, card)
 	o.Also = append(o.Also, card.question())

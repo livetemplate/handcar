@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/livetemplate/handcar/gitdiff"
+	"github.com/livetemplate/handcar/internal/checks"
 	"github.com/livetemplate/handcar/internal/execrun"
 	"github.com/livetemplate/handcar/internal/names"
 	"github.com/livetemplate/handcar/internal/review"
@@ -120,9 +121,9 @@ func runAskHook(stdin io.Reader, stderr io.Writer) error {
 			return err
 		}
 		fmt.Fprintf(stderr, "handcar: this question is here and on the review page, as question %s on %s.\n%s\nAnswer it here by typing, or on the page: %s\n\n"+
-			"To the agent: do not ask it again. Take whichever answer comes first: the user's reply here, or the set's answers in a snapshot (handcar watch --out %q). "+
-			"If the user answers here, close the card: handcar done --out %q %s\n",
-			id, file, terminalText(steps), rec.Ready, rec.Store, rec.Store, id)
+			"To the agent: do not ask it again. Take whichever answer comes first: the user's reply here, or the set's answers in a snapshot (handcar watch --out %s). "+
+			"If the user answers here, close the card: handcar done --out %s %s\n",
+			id, file, terminalText(steps), rec.Ready, checks.ShellQuote(rec.Store), checks.ShellQuote(rec.Store), id)
 		return errHookAsked
 	}
 	if store, err := execRuns(); err == nil {

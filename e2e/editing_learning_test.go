@@ -89,8 +89,8 @@ func TestE2E_EditLearnToggleOff(t *testing.T) {
 	s.run("switch it off", chromedp.Click(toggle, chromedp.ByQuery))
 	waitJSTrue(t, s.ctx, `document.querySelector('`+toggle+`').getAttribute('aria-checked') === 'false'`, 3*time.Second, "the switch shows off")
 	s.run("back to the file", chromedp.Click(`.lib-back button`, chromedp.ByQuery),
-		chromedp.WaitVisible(`.code.editing > .line-row`, chromedp.ByQuery),
-		s.caret(3, len("\treturn \"hello")), chromedp.KeyEvent(" big"))
+		chromedp.WaitVisible(`.code.editing > .line-row`, chromedp.ByQuery))
+	s.typeAfterRender("type in the editor", 3, len("\treturn \"hello"), " big")
 	s.waitDisk(strings.Replace(editFixture, "hello world", "hello big world", 1))
 	s.viewAction("toggleEditing")
 	s.run("leave Editing mode", chromedp.WaitNotPresent(`.code.editing`, chromedp.ByQuery), chromedp.Sleep(500*time.Millisecond))

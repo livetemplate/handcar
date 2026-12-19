@@ -41,6 +41,9 @@ type Deps struct {
 	// AgentPoll is how often a host the agent serves is read: each read is a
 	// model call. Zero means DefaultAgentPoll.
 	AgentPoll time.Duration
+	// Gather is the longest a round of fixes waits for the pull request to
+	// go quiet; 0 is DefaultGather.
+	Gather time.Duration
 	// Page is the run's one address, when it has a run page: reviews then bind
 	// to this machine only and are reached through it. Nil prints each
 	// review's own address.
@@ -428,13 +431,34 @@ func (d Deps) approvePlanAndGoal(ctx context.Context, r *Run) (Stage, error) {
 	if ask != nil {
 		ask.File = approvalFile
 	}
-	// The first time a repository is used: how its pull requests are written.
 	var also []review.QuestionSet
+	// Answers an earlier run here left: one card shows them, and the page
+	// asks none of the three again.
+	// r.KeptAsked is the card this page was opened with: its id holds what
+	// it showed, and after the approval only that is used.
+	if !(r.Handed && d.Next) {
+		r.KeptAsked = ""
+		if k := d.keptFor(ctx, r, ParseGoal(top)); k != nil {
+			q := k.question(r)
+			r.KeptAsked = q.ID
+			also = append(also, q)
+		}
+	}
+	showedKept := r.KeptAsked != ""
+	if showedKept {
+		ask = nil
+	}
+	// The choices the agent expects to meet, asked before any code exists.
+	also = append(also, choiceQuestions(r, string(data))...)
+	// The first time a repository is used: how its pull requests are written.
 	prQ, prKeys := d.prStyleQuestion(ctx, r, planText)
 	if prQ != nil {
 		also = append(also, *prQ)
 	}
-	ticketQs := d.ticketQuestions(ctx, r)
+	var ticketQs []review.QuestionSet
+	if !showedKept {
+		ticketQs = d.ticketQuestions(ctx, r)
+	}
 	also = append(also, ticketQs...)
 	sendQs, sendKeys, sendProps := d.sendWayQuestion(ctx, r, planText)
 	if sendQs != nil {
@@ -446,10 +470,22 @@ func (d Deps) approvePlanAndGoal(ctx context.Context, r *Run) (Stage, error) {
 	}
 	releaseQs, releaseKeys := d.releaseQuestions(ctx, r, planText)
 	also = append(also, releaseQs...)
+	// A pace the plan proposes from the task's own words.
+	d.takePace(ctx, r)
+	paceQ, paceLevel := paceProposal(r, planText)
+	if paceQ != nil {
+		also = append(also, *paceQ)
+	}
 	approved, _, err := d.reviewWith(ctx, r, path, "the goal and the plan", ask,
 		"The goal is above the heading `"+planMarker+"` and the plan below it. Keep that heading, and the banner at the top.", false, also)
 	if err != nil {
 		return "", err
+	}
+	if paceQ != nil {
+		if picked, _, err := d.Reviews.StepAnswer(r.ReviewStore, paceQ.ID, "ask"); err == nil && slices.Contains(picked, pacePlanYes) {
+			r.Ask = paceLevel
+			d.say(r, "You took the pace the plan proposed. What stops this run: "+askWords[paceLevel]+".")
+		}
 	}
 	top, plan, found := strings.Cut(approved, planMarker)
 	if !found || strings.Contains(plan, planMarker) || !keptBanner(top, approvalBanner(r, "")) {
@@ -465,16 +501,43 @@ func (d Deps) approvePlanAndGoal(ctx context.Context, r *Run) (Stage, error) {
 	}
 	goal := strings.TrimSpace(strings.TrimSuffix(strings.TrimSpace(body), "---")) + "\n"
 	g := ParseGoal(goal)
+	r.KeptTicket = "" // set again below, only from a card this page showed
+	var keptNow *kept
+	if showedKept {
+		// Not knowing the answer must not turn into using the kept ones.
+		again, err := d.askAgain(r, r.KeptAsked)
+		if err != nil {
+			return "", err
+		}
+		if again {
+			if err := d.forgetAnswers(ctx, r); err != nil {
+				return "", err
+			}
+			return "", &LookAgain{File: approvalFile, Why: "the reviewer asked for the settings questions"}
+		}
+		// The kept answers must still be the ones the card showed, for the
+		// goal as approved: it can be edited on the page, and another run
+		// can change what is kept. If not, the reviewer is shown them.
+		if keptNow = d.keptFor(ctx, r, g); keptNow == nil || keptNow.question(r).ID != r.KeptAsked {
+			return "", &LookAgain{File: approvalFile, Why: "the kept settings are not the ones the page showed, or the goal names a command the reviewer has not let run before"}
+		}
+	}
+	asked := goalQuestion(r, g)
+	if showedKept {
+		asked = nil
+	}
+	// The page asked about the commands it was opened with. A goal edited on
+	// it can name others: the review opens again and asks about those.
+	if asked != nil && asked.ID != r.AskedQuestion {
+		return "", &LookAgain{File: approvalFile, Why: "the goal names commands the reviewer was not asked about"}
+	}
 	if problems := goalProblems(goal); len(problems) > 0 {
 		r.Notes = append([]string{"The goal the reviewer approved cannot be used:"}, problems...)
 		return StageGoalDraft, nil
 	}
 	if r.Workspace != "" && r.Dir() == "" {
-		// The repositories are taken once: not while the approval can still be
-		// sent back for its commands.
-		if q := goalQuestion(r, g); q != nil && q.ID != r.AskedQuestion {
-			return "", &StopError{Reason: "The commands in the goal changed during its review, so the reviewer has not been shown the list that would run. `" + r.resume + "` opens the review again with the new list."}
-		}
+		// The repositories are taken once, after the check above: not while
+		// the approval can still be sent back for its commands.
 		if err := takeRepositories(ctx, r, plan); err != nil {
 			return "", &StopError{Reason: err.Error() + " Fix the list and run `" + r.resume + "`."}
 		}
@@ -482,9 +545,17 @@ func (d Deps) approvePlanAndGoal(ctx context.Context, r *Run) (Stage, error) {
 			fmt.Fprintf(d.Out, "REPO   %s   worktree %s\n", filepath.Base(st.Repo), st.Worktree)
 		}
 	}
-	if err := d.acceptGoal(ctx, r, g, goalQuestion(r, g)); err != nil {
+	if keptNow != nil {
+		r.SkipChecks, r.Stack, r.KeptTicket = keptNow.skip, keptNow.stack, keptNow.ticket
+	}
+	if err := d.acceptGoal(ctx, r, g, asked); err != nil {
 		return "", err
 	}
+	if !showedKept {
+		d.keepAnswers(ctx, r, g, asked)
+	}
+	r.PlanPaths = planPaths(plan)
+	d.keepChoices(r, plan)
 	if err := d.keepPRStyles(r.ReviewStore, prQ, prKeys); err != nil {
 		fmt.Fprintf(d.Out, "NOTE   the pull request styles were not kept: %v\n", err)
 	}
@@ -616,9 +687,11 @@ func (d Deps) planDraft(ctx context.Context, r *Run) (Stage, error) {
 }
 
 func (d Deps) planReview(ctx context.Context, r *Run) (Stage, error) {
-	if _, err := d.reviewStage(ctx, r, d.path(r, planFile), "the plan", nil, ""); err != nil {
+	plan, err := d.reviewStage(ctx, r, d.path(r, planFile), "the plan", nil, "")
+	if err != nil {
 		return "", err
 	}
+	r.PlanPaths = planPaths(withoutBanner(plan))
 	fmt.Fprintln(d.Out, "PLAN   approved")
 	return StageBuild, nil
 }
@@ -646,7 +719,7 @@ func (d Deps) reviewOutcome(ctx context.Context, r *Run, file, what string, ask 
 // lastReviewStage is reviewStage for a last review: it carries the quiz.
 func (d Deps) lastReviewStage(ctx context.Context, r *Run, file, what, extra string) (string, error) {
 	var also []review.QuestionSet
-	if _, _, ok := d.tracker(r); ok {
+	if d.asksTicket(r) {
 		also = append(also, sendQuestion(r, stepReview, nil, filepath.Base(file)))
 	}
 	text, _, err := d.reviewWith(ctx, r, file, what, nil, extra, true, also)
@@ -697,9 +770,14 @@ func approved(r *Run, out ReviewOutcome, what string, current map[string]string)
 // differs from what the reviewer's page showed. Nothing is wrong that anyone
 // has to act on outside the review, so the run does not stop: it opens the
 // review again, showing the file as it is.
-type LookAgain struct{ File string }
+//
+// Why, when set, is another reason to open it again, in a sentence.
+type LookAgain struct{ File, Why string }
 
 func (e *LookAgain) Error() string {
+	if e.Why != "" {
+		return e.Why
+	}
 	return e.File + " is not as the reviewer last saw it"
 }
 
@@ -724,7 +802,14 @@ func (e *LookAgain) Error() string {
 // quizPage, for a last review, is the page's file name: the agent is first
 // asked to write a quiz on it, when the review has none.
 func (d Deps) review(ctx context.Context, r *Run, o OpenRequest, ask *review.QuestionSet, promptName string, data, batch map[string]string, answerEnds bool, quizPage string) (ReviewOutcome, error) {
+	d.takePace(ctx, r)
 	if !(r.Handed && d.Next) {
+		// The cards about the pace, on the file the review's own cards are
+		// on. A review that asks a question of its own carries only that.
+		r.stopped()
+		if file := paceFile(r, o.Also); ask == nil && file != "" {
+			o.Also = append(o.Also, d.paceQuestions(r, file)...)
+		}
 		o.Host, o.Log = r.Host, d.path(r, string(r.Stage)+".log")
 		// The header carries the next step's button, so it is there with or
 		// without the run page.
@@ -818,7 +903,28 @@ func (d Deps) review(ctx context.Context, r *Run, o OpenRequest, ask *review.Que
 	if err == nil && out.State == ReviewApproved {
 		r.learnFrom(r.ReviewStore)
 	}
+	if err == nil && out.State != ReviewOpen {
+		d.paceAnswers(ctx, r)
+		r.resumed()
+	}
 	return out, err
+}
+
+// paceFile is a file one of the review's own cards is on, where a card about
+// the pace is shown too; "" when the review has no card on a file.
+func paceFile(r *Run, also []review.QuestionSet) string {
+	// Beside a card that still waits, which is where the reviewer looks.
+	for _, c := range r.Brief {
+		if c.File != "" && !r.BriefSettled[c.settled()] && slices.ContainsFunc(also, func(q review.QuestionSet) bool { return q.ID == c.ID }) {
+			return c.File
+		}
+	}
+	for _, q := range also {
+		if q.File != "" {
+			return q.File
+		}
+	}
+	return ""
 }
 
 // reviewSummary is what a notification says for each review a run stops at.

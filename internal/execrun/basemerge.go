@@ -259,9 +259,30 @@ func (st *RepoState) mergeNote() string {
 
 // sent records a push of commit to target. A base merge, once pushed, moves the
 // run's base to the base it merged.
-func (st *RepoState) sent(commit, target string) {
-	st.Pushed, st.PushURL, st.Reviewed = commit, target, commit
+//
+// seen says the reviewer approved it. A push they have not seen leaves
+// Reviewed where it was, so the review before the merge shows everything
+// since: from the run's base when they have approved nothing yet, and from
+// the merged base after a base merge, whose own commits are not the run's.
+func (st *RepoState) sent(commit, target string, seen bool) {
+	st.Pushed, st.PushURL = commit, target
+	switch {
+	case seen:
+		st.Reviewed = commit
+	case st.MergeTip != "":
+		st.Reviewed = st.MergeTip
+	case st.Reviewed == "":
+		st.Reviewed = st.Base
+	}
+	if !seen || st.MergeTip != "" {
+		st.MergeTree = "" // the merge was approved for other work, or another base
+	}
 	if st.MergeTip != "" {
-		st.Base, st.MergeTip, st.MergeFrom, st.ReviewBase = st.MergeTip, "", "", ""
+		if !seen {
+			// The approval was for a tree on the old base. The same tree on
+			// the merged base is other work, so that approval ends here.
+			st.SeenTree, st.SeenSend = "", ""
+		}
+		st.Base, st.MergeTip, st.MergeFrom, st.ReviewBase, st.SeenMerge = st.MergeTip, "", "", "", ""
 	}
 }

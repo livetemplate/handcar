@@ -1,4 +1,4 @@
-.PHONY: all build test tmpl-check sync-client build-handlers test-handlers install clean screenshots gifs shots plugin
+.PHONY: all build test tmpl-check sync-client build-handlers test-handlers install clean screenshots gifs shots plugin e2e
 
 BIN := handcar
 # The client is vendored from the @livetemplate/client version pinned in
@@ -62,6 +62,11 @@ plugin:
 # Regenerate the captioned README screenshots in docs/ (needs chromium).
 screenshots:
 	bash cmd/screenshot/capture-readme.sh
+
+# Run the whole browser suite here, a few shards at a time at a low priority
+# (needs chromium). E2E_JOBS sets how many; the default leaves cores free.
+e2e:
+	scripts/e2e-local.sh
 
 # Regenerate the animated README GIFs in docs/ (needs chromium; pure-Go encode).
 gifs:

@@ -8,6 +8,7 @@
 package execrun
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
@@ -145,6 +146,23 @@ type RepoState struct {
 	// Pushed is the last commit the run pushed, and PushURL where, as the
 	// reviewer approved it. Later pushes go only there, and never by force.
 	Pushed string `json:"pushed,omitempty"`
+	// SeenTree is the tree of the work the reviewer last approved in person.
+	// A push of exactly that is one they have seen.
+	SeenTree string `json:"seen_tree,omitempty"`
+	// SeenMerge is the base merge (its MergeTip) that approval was given
+	// with in progress, or "". A merge of the base is seen only when the
+	// reviewer approved that merge itself, not a tree that happens to match.
+	SeenMerge string `json:"seen_merge,omitempty"`
+	// MergeTree is the merge the reviewer approved at the one review of a
+	// run of several repositories: the tree and the pull request text
+	// (mergeApproval). A pull request that holds exactly them is merged with
+	// no page of its own.
+	MergeTree string `json:"merge_tree,omitempty"`
+	// SeenSend is the To be committed and pushed card of that approval.
+	SeenSend string `json:"seen_send,omitempty"`
+	// Draft says the pull request was opened as a draft, and is marked ready
+	// at the merge.
+	Draft bool `json:"draft,omitempty"`
 	// Reviewed is the last commit the reviewer approved; any after it were
 	// pushed for a bot, and the merge page shows them.
 	Reviewed string `json:"reviewed,omitempty"`
@@ -175,6 +193,11 @@ type RepoState struct {
 }
 
 type Run struct {
+	// briefMemo is what the code review's cards were last made from in this
+	// process, and briefSets those cards as questions (brief.go).
+	briefMemo string
+	briefSets []review.QuestionSet
+
 	// RepoState is the first repository of the run, or its only one. It is
 	// embedded, so a saved run of one repository reads as it always has.
 	RepoState
@@ -221,6 +244,35 @@ type Run struct {
 	Brief []BriefCard `json:"brief,omitempty"`
 	// BriefBack counts, for each card, the answers that sent the work back.
 	BriefBack map[string]int `json:"brief_back,omitempty"`
+	// BriefSettled is the digest entries the reviewer let stand, by id.
+	BriefSettled map[string]bool `json:"brief_settled,omitempty"`
+	// BriefDigest is the id of the last digest card asked.
+	BriefDigest string `json:"brief_digest,omitempty"`
+	// BriefAsked is every card a round of the review carried, by id.
+	BriefAsked map[string]bool `json:"brief_asked,omitempty"`
+	// BriefLines is the text of the line each of the agent's decisions sat on
+	// when it was last asked.
+	BriefLines map[string]string `json:"brief_lines,omitempty"`
+	// Choices are the choices the plan listed, with what the reviewer
+	// answered on the goal and plan page (choices.go).
+	Choices []PlanChoice `json:"choices,omitempty"`
+	// PlanPaths is the files and folders the approved plan names (scope.go).
+	PlanPaths []string `json:"plan_paths,omitempty"`
+	// Ask is the lowest level of card that stops the run (AskHigh when
+	// empty), and ReviewAt where it is reviewed; see goeson.go.
+	// CheckedTree is the tree of the work the checks last passed on.
+	Ask         string `json:"ask,omitempty"`
+	ReviewAt    string `json:"review_at,omitempty"`
+	CheckedTree string `json:"checked_tree,omitempty"`
+	// KeptTicket is the Send or Skip kept from an earlier run, which this
+	// run uses for its ticket without asking (kept.go). KeptAsked is the
+	// kept-answers card the open goal and plan page shows, "" when it asks
+	// the questions themselves.
+	KeptTicket string `json:"kept_ticket,omitempty"`
+	KeptAsked  string `json:"kept_asked,omitempty"`
+	// BriefReversed is the cards whose answer sent the work back, until the
+	// next review says so on them.
+	BriefReversed map[string]bool `json:"brief_reversed,omitempty"`
 	// BriefFrom names the work and decisions the cards were made from: when
 	// the approved work is the same, the cards need no second look.
 	BriefFrom string `json:"brief_from,omitempty"`
@@ -290,9 +342,19 @@ type Run struct {
 	// SendCard is what the code review's To be committed and pushed card
 	// shows, or "" for a review with no such card: its button is then Commit.
 	SendCard string `json:"send_card,omitempty"`
-	// PausedRelease: a check on one pull request fails after an earlier one
-	// merged, which may need that one released first.
-	PausedRelease *ReleasePause `json:"paused_release,omitempty"`
+	// Pace is what the run has learned about its reviewer's pace (pace.go).
+	Pace Pace `json:"pace,omitzero"`
+	// ReplySeen is the hash of the reply a code review's card showed the
+	// reviewer, who approved it: the only reply sent with no last review.
+	ReplySeen string `json:"reply_seen,omitempty"`
+	// MergeText is the text and commits the review before the merge showed,
+	// without what was still open on the pull request.
+	MergeText string `json:"merge_text,omitempty"`
+	// WaitRelease: the watch waits for a release of merged repositories before
+	// the agent updates the dependency on them. ReleasedFor names the merged
+	// repositories whose release was taken up that way.
+	WaitRelease *ReleaseWait `json:"wait_release,omitempty"`
+	ReleasedFor []string     `json:"released_for,omitempty"`
 	// PausedFiles is the files the goal protects that had changed when the
 	// pause was put to the reviewer, who can allow those changes.
 	PausedFiles []string `json:"paused_files,omitempty"`
@@ -393,6 +455,9 @@ type Options struct {
 	// Adopt and Plan take over work in progress; see Run.Adopt, Run.SeedPlan.
 	Adopt string
 	Plan  string
+	// Ask and Review are the run's Ask and ReviewAt; empty takes the default.
+	Ask    string
+	Review string
 }
 
 // Create starts a run at the input stage and writes it.
@@ -421,7 +486,7 @@ func (s Store) Create(repo, input string, o Options) (*Run, error) {
 			return nil, err
 		}
 		now := time.Now().UTC()
-		r := &Run{ID: id, Stage: StageInput, RepoState: RepoState{Repo: repo}, Workspace: o.Workspace, Input: input, NoPlan: o.NoPlan, PlanFirst: !o.NoPlan, M3: true, M4: true, M5: true, Notify: o.Notify, Host: o.Host, NoOpen: o.NoOpen, NoWatch: o.NoWatch, CheckLimit: o.CheckLimit, MaxRounds: o.MaxRounds, Adopt: o.Adopt, SeedPlan: o.Plan, CreatedAt: now, UpdatedAt: now}
+		r := &Run{ID: id, Stage: StageInput, RepoState: RepoState{Repo: repo}, Workspace: o.Workspace, Input: input, NoPlan: o.NoPlan, PlanFirst: !o.NoPlan, Ask: o.Ask, ReviewAt: cmp.Or(o.Review, defaultReview), M3: true, M4: true, M5: true, Notify: o.Notify, Host: o.Host, NoOpen: o.NoOpen, NoWatch: o.NoWatch, CheckLimit: o.CheckLimit, MaxRounds: o.MaxRounds, Adopt: o.Adopt, SeedPlan: o.Plan, CreatedAt: now, UpdatedAt: now}
 		return r, s.Save(r)
 	}
 	return nil, errors.New("could not pick a free run id")
@@ -641,7 +706,7 @@ func (s Store) lockAndLoad(id string) (*Run, func(), error) {
 
 // clearPause forgets the run's pause: why, where, and what it asked.
 func (r *Run) clearPause() {
-	r.PausedAt, r.PausedReason, r.PausedNote, r.PausedFiles, r.AgentAsk, r.PausedOnPR, r.PausedRelease = "", "", "", nil, nil, false, nil
+	r.PausedAt, r.PausedReason, r.PausedNote, r.PausedFiles, r.AgentAsk, r.PausedOnPR = "", "", "", nil, nil, false
 }
 
 // pauseAsking pauses the run, which puts the agent's questions to the reviewer.
@@ -736,8 +801,12 @@ func (m Machine) Drive(ctx context.Context, id string) (*Run, error) {
 		var again *LookAgain
 		if errors.As(err, &again) {
 			// The review opens again, on the work as it is now.
-			fmt.Fprintf(m.out(), "REVIEW opens again: %s differs from what the review showed\n", again.File)
-			m.Store.record(r.ID, Entry{Note: "The review opened again: " + again.File + " differs from what it showed."})
+			why := again.File + " differs from what the review showed"
+			if again.Why != "" {
+				why = again.Why
+			}
+			fmt.Fprintf(m.out(), "REVIEW opens again: %s\n", why)
+			m.Store.record(r.ID, Entry{Note: "The review opened again: " + why + "."})
 			next, err = r.Stage, nil
 		}
 		if err != nil {

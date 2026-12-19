@@ -125,6 +125,9 @@ func (d Deps) planProblems(ctx context.Context, r *Run, plan string) []string {
 	if found := d.checkDraft(r, planFile, planFile, plan); found != nil {
 		return found
 	}
+	if _, problems := planChoices(plan); problems != nil {
+		return problems
+	}
 	rows := planGuards(plan)
 	var names []string
 	for _, g := range rows {

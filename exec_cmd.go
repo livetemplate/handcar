@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -23,7 +24,7 @@ import (
 )
 
 const execUsage = `Usage:
-  handcar exec [--agent] [--repo <dir>] [--host <ip>] [--notify <webhook>] [--no-plan] [--no-open] [--no-watch] [--check-timeout <d>] [--max-rounds <n>] <prompt or issue URL>
+  handcar exec [--agent] [--repo <dir>] [--host <ip>] [--notify <webhook>] [--no-plan] [--no-open] [--no-watch] [--check-timeout <d>] [--max-rounds <n>] [--ask high|medium|all] [--review before-merge|before-push] <prompt or issue URL>
   handcar exec [--agent] --adopt <dir> [--plan <file>] <prompt or issue URL>   (take over work in progress)
   handcar exec next <run-id>            (an agent: the task it was given is done)
   handcar exec pause <run-id> --reason "…"   (an agent: it cannot go on; the reviewer decides)
@@ -60,6 +61,24 @@ Nothing is committed unless you choose it at the code review. Nothing is
 pushed until you approve a last review of the commits and the pull request text.
 `
 
+// execSubcommands are the words that name a subcommand of exec.
+var execSubcommands = []string{"next", "pause", "ask", "goal", "stack", "resume", "list", "abandon", "detach", "serve"}
+
+// execAskUsage is the format of the file `exec ask --file` reads. An agent
+// in a run looks for it under `exec ask --help`.
+const execAskUsage = `
+The questions file for "exec ask" is JSON, one to four questions:
+  {"steps": [
+    {"id": "on-fail", "header": "Failed refresh",
+     "prompt": "When a token refresh fails, what should happen?",
+     "options": [{"label": "Retry twice", "detail": "Covers brief network drops."},
+                 {"label": "Sign out at once", "detail": "Any blip sends the user to sign-in."}],
+     "recommended": 0, "multi": false}
+  ]}
+"recommended" is the index of the option you would pick. "multi" lets the
+reviewer pick several. "--file -" reads the file from stdin.
+`
+
 // execRuns is where runs are kept: in the per-user library folder, beside the
 // running reviews' records (links.go). Package execrun says why.
 func execRuns() (execrun.Store, error) {
@@ -87,6 +106,16 @@ func runExec(args []string, stdout io.Writer) error {
 	// unknown dash-word such as -h would otherwise be read as part of it.
 	if len(args) == 1 && (args[0] == "-h" || args[0] == "--help" || args[0] == "help") {
 		fmt.Fprint(stdout, execUsage)
+		return nil
+	}
+	// The same after a subcommand's word (#375): "ask --help" is a question
+	// about ask, never a task called "ask --help".
+	if len(args) > 1 && slices.Contains(execSubcommands, args[0]) && onlyFlagsOrOneID(args[1:]) &&
+		(slices.Contains(args[1:], "-h") || slices.Contains(args[1:], "--help")) {
+		fmt.Fprint(stdout, execUsage)
+		if args[0] == "ask" {
+			fmt.Fprint(stdout, execAskUsage)
+		}
 		return nil
 	}
 	store, err := execRuns()
@@ -123,6 +152,12 @@ func runExec(args []string, stdout io.Writer) error {
 	if len(args) > 1 && args[0] == "stack" && execrun.IsRunID(args[1]) {
 		return execStack(store, args[1:], stdout)
 	}
+	// A subcommand's word alone, or followed only by dash-words, is a
+	// mistyped subcommand and never a task: it starts no run.
+	if len(args) > 0 && slices.Contains(execSubcommands, args[0]) && !slices.ContainsFunc(args[1:], func(a string) bool { return !strings.HasPrefix(a, "-") }) {
+		fmt.Fprint(stdout, execUsage)
+		return fmt.Errorf("exec %s needs a run id; no run was started", args[0])
+	}
 
 	fs := flag.NewFlagSet("exec", flag.ContinueOnError)
 	fs.Usage = func() { fmt.Fprint(fs.Output(), execUsage) }
@@ -134,6 +169,8 @@ func runExec(args []string, stdout io.Writer) error {
 	checkLimit := fs.String("check-timeout", "", "how long one of the goal's check commands may run, e.g. 90m or 3h; 0 for no limit (default 1h)")
 	maxRounds := fs.String("max-rounds", "", "rounds of fixes on the pull request before the run asks you; 0 for no limit (default 5)")
 	noWatch := fs.Bool("no-watch", false, "end the run at the open pull request")
+	ask := fs.String("ask", "", "which decisions stop the run for you: high (default: only what changes the product, its data or its design), medium (design choices inside the code too), or all")
+	reviewAt := fs.String("review", "", "when you review the work: before-merge (default: the run pushes a draft pull request and works its rounds without you, and you review once before the merge) or before-push (also before each push)")
 	noOpen := fs.Bool("no-open", false, "do not open a review in this machine's browser")
 	host := fs.String("host", "", "address the run's reviews bind on, as for `handcar --host` (default: handcar chooses)")
 	adoptDir := fs.String("adopt", "", "take over the work in progress in this folder: a git worktree is used as the run's own, and a checkout's uncommitted changes are copied into the run's worktree")
@@ -146,6 +183,12 @@ func runExec(args []string, stdout io.Writer) error {
 	}
 	if err := validCheckLimit(*checkLimit); err != nil {
 		return err
+	}
+	if *ask != "" && !execrun.ValidAsk(*ask) {
+		return fmt.Errorf("--ask takes high, medium or all, not %q", *ask)
+	}
+	if *reviewAt != "" && !execrun.ValidReview(*reviewAt) {
+		return fmt.Errorf("--review takes before-merge or before-push, not %q", *reviewAt)
 	}
 	if err := validMaxRounds(*maxRounds); err != nil {
 		return err
@@ -216,7 +259,7 @@ func runExec(args []string, stdout io.Writer) error {
 		}
 		workspace = ""
 	}
-	r, err := store.Create(root, input, execrun.Options{Workspace: workspace, NoPlan: *noPlan, Notify: *notify, Host: *host, NoOpen: *noOpen, NoWatch: *noWatch, CheckLimit: *checkLimit, MaxRounds: *maxRounds, Adopt: adopted, Plan: *planFile})
+	r, err := store.Create(root, input, execrun.Options{Workspace: workspace, NoPlan: *noPlan, Notify: *notify, Host: *host, NoOpen: *noOpen, NoWatch: *noWatch, CheckLimit: *checkLimit, MaxRounds: *maxRounds, Adopt: adopted, Plan: *planFile, Ask: *ask, Review: *reviewAt})
 	if err != nil {
 		return err
 	}

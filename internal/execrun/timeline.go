@@ -100,6 +100,9 @@ type RunHeader struct {
 	// the reviewer approves the review. Empty at a pause, where the answer
 	// to the question moves the run on.
 	Approve string `json:"approve,omitempty"`
+	// QuizGate: the next step waits for the review's quiz, so the page holds
+	// its button until every question is answered (#372).
+	QuizGate bool `json:"quiz_gate,omitempty"`
 }
 
 // nextStepAt is the next step's button at stage s, for a document that
@@ -123,15 +126,23 @@ func HeaderFor(r *Run) RunHeader {
 		h.Title, h.Approve = "Review the plan", "Start building"
 	case StageCodeReview:
 		h.Title, h.Approve = "Review the code", "Commit"
-		if r.SendCard != "" {
-			h.Approve = "Commit and push"
+		if r.SendCard != "" || r.goesOn() {
+			h.Approve = "Commit and push" // a run that goes on pushes what was approved
 		}
 	case StagePushReview:
 		h.Title, h.Approve = "Last review", "Push"
+		h.QuizGate = r.M3 && !quickSend(r)
 	case StageGoalChange:
 		h.Title, h.Approve = "A change to the goal", "Use the new goal"
 	case StageMerge:
 		h.Title, h.Approve = "Merge", "Merge"
+		if all := r.anyUnseen(); all || r.unseenPushes() {
+			// The one review of a run that went on: the change, then the merge.
+			h.Title, h.QuizGate = "Review before the merge", r.M3
+			if all && r.multi() {
+				return h // one review of every repository, under no one's name
+			}
+		}
 	case StagePaused:
 		h.Title = "The run is paused"
 	}

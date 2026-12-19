@@ -320,7 +320,7 @@ func (s HandcarState) QuizByEndLine() map[int][]QuizItem {
 // rendered block (Markdown or the HTML preview), like BlockComments, so a quiz
 // question renders under its block there too.
 func (s HandcarState) BlockQuizItems() map[string][]QuizItem {
-	return groupByBlock(s, s.lineQuizItems(), func(it QuizItem) int { return it.EndLine() })
+	return groupByBlock(s, s.lineQuizItems(), func(it QuizItem) int { return it.EndLine() }, nil)
 }
 
 // lineQuizItems is the open file's quiz questions with a line in the diff: the
@@ -328,7 +328,7 @@ func (s HandcarState) BlockQuizItems() map[string][]QuizItem {
 func (s HandcarState) lineQuizItems() []QuizItem {
 	var out []QuizItem
 	for _, it := range s.QuizItems() {
-		if it.LineGrounded() {
+		if it.LineGrounded() && s.lineHasRow(it.ToLine) {
 			out = append(out, it)
 		}
 	}
@@ -356,7 +356,8 @@ func (s HandcarState) FileQuizItems() []QuizItem {
 		// ungrounded questions; stating it as !LineGrounded() keeps this the exact
 		// inverse of the inline predicate, so a future area/region question can
 		// never fall through the gap between the two and render nowhere.
-		if !it.LineGrounded() {
+		// A line in no block of the HTML preview has no row there either (#340).
+		if !it.LineGrounded() || !s.lineHasRow(it.ToLine) {
 			out = append(out, it)
 		}
 	}

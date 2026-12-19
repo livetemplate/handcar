@@ -19,8 +19,8 @@ You tell your agent what you want, and it picks one of two ways to work.
 - **One-off:** the agent opens review pages as the work needs them. This is
   how reviewing a pull request, answering comments or writing a doc goes.
 - **A run:** for work that ends in commits, the agent starts `handcar exec`.
-  The run has its own worktree and branch, and stops for you at the goal, the
-  plan, the code and the last review.
+  The run has its own worktree and branch. It stops for you at the goal, at a
+  decision marked high, and at one review before the merge.
 
 The agent upgrades one-off work to a run when it sees commits coming, and keeps
 what was done so far: the worktree, the uncommitted changes and a plan you
@@ -484,6 +484,32 @@ A reply on its thread hands it back. While the queue is paused, your answer
 waits for Resume. A question still waiting for you counts in the ‹ › bar and in
 the Queue ("N questions waiting for your answer"), and End session warns about
 it.
+
+### Answer them one at a time
+
+**Answer**, on the ‹ › bar, shows the open questions one at a time. It says how
+many wait, such as **Answer 3**.
+
+- The question that matters most comes first: high, then medium, then low. Each
+  shows the lines it is about.
+- **Accept** takes the recommended answer and shows the next question. A tap on
+  another option does the same with that answer. A question with no
+  recommendation has no Accept: you pick.
+- **Accept the remaining recommendations** takes the recommended answer of
+  every question that has one.
+- **Later** leaves a question open and moves on.
+
+Nothing reaches the agent while you answer. The view ends on **Your answers**,
+which lists every answer, with **Change** beside each. **Send** sends them
+together. If you close the view first, your answers are kept, and each card on
+the page gets a **Submit** of its own.
+
+### The page moves to the next question
+
+After you answer a card on the page, the page scrolls to the next open question
+in that file. <kbd>Esc</kbd> pauses that. The **Auto-scroll** control on the
+‹ › bar shows whether it is on, and turns it back on. On a phone the control is
+an arrow.
 
 Like a comment, a question card has **Resolve** (closes it, and tells the agent
 it isn't needed) and **Reply**; like a suggestion, **Hide** sets it aside and

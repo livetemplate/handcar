@@ -156,6 +156,50 @@ func TestNextStep_HoldAndBlock(t *testing.T) {
 	}
 }
 
+// TestNextStep_QuizHolds (#372): in a review whose next step waits for the
+// quiz, an unanswered quiz question holds the button and the hold says how
+// many are left. Without the gate a quiz never holds.
+func TestNextStep_QuizHolds(t *testing.T) {
+	quiz := Quiz{ID: "z", File: "f", Questions: []Question{
+		{ID: "a", Prompt: "p", Options: []string{"x", "y"}},
+		{ID: "b", Prompt: "p", Options: []string{"x", "y"}},
+		{ID: "gone", Prompt: "p", Options: []string{"x", "y"}, Withdrawn: "cut"},
+	}}
+	st := HandcarState{AgentMode: true, NextStep: "Push", Quizzes: []Quiz{quiz}}
+	if got := st.NextStepHold(); got != "" {
+		t.Errorf("a quiz holds a review that does not wait for it: %q", got)
+	}
+	st.QuizGate = true
+	if got := st.NextStepHold(); got != "2 quiz questions left" || st.QuizLeft() != 2 {
+		t.Errorf("hold = %q, left %d", got, st.QuizLeft())
+	}
+	st.QuizAnswers = map[string]QuizAnswer{answerKey("z", "a"): {QuizID: "z", QuestionID: "a"}}
+	if got := st.NextStepHold(); got != "1 quiz question left" {
+		t.Errorf("after one answer: %q", got)
+	}
+	st.QuizAnswers[answerKey("z", "b")] = QuizAnswer{QuizID: "z", QuestionID: "b"}
+	if got := st.NextStepHold(); got != "" {
+		t.Errorf("after every answer: %q", got)
+	}
+}
+
+// TestStillOpenItems (#340): the next step's dialog lists what it counts, each
+// with where it is.
+func TestStillOpenItems(t *testing.T) {
+	step := QuestionStep{ID: "s", Prompt: "Run the checks after each round?\nMore words.", Options: []QuestionOption{{Label: "A"}, {Label: "B"}}}
+	st := HandcarState{AgentMode: true, NextStep: "Commit", QuestionSets: []QuestionSet{
+		{ID: "exec-checks-1", File: "site/index.html", Kind: QuestionKindLine, FromLine: 38, ToLine: 38, NoWork: true, Steps: []QuestionStep{step}},
+		{ID: "whole", File: "goal.md", Kind: QuestionKindFile, NoWork: true, Steps: []QuestionStep{step}},
+	}}
+	got := st.StillOpenItems()
+	if len(got) != 2 || got[0] != (OpenItem{Kind: "question", ID: "exec-checks-1", Label: "Run the checks after each round?", Where: "site/index.html:38"}) || got[1].Where != "goal.md" {
+		t.Fatalf("items = %+v", got)
+	}
+	if st.NextStepWaitText() != "2 unanswered questions" {
+		t.Errorf("the dialog counts %q and lists %d", st.NextStepWaitText(), len(got))
+	}
+}
+
 // TestNextStep_SetupQuestionsDontHold: a question the asking tool reads for
 // itself (exec's setup questions) can be left unanswered, so it asks first
 // instead of holding the button.

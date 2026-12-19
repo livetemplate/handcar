@@ -436,6 +436,9 @@ type HandcarState struct {
 	// the way to approve: tapping it ends the review approved. Empty, the
 	// button reads Approve while an agent waits (ApproveLabel).
 	NextStep string `json:"next_step,omitempty" lvt:"persist"`
+	// QuizGate: the next step waits for the quiz (exec's last review), so its
+	// button is held while a quiz question is unanswered. Set at launch.
+	QuizGate bool `json:"quiz_gate,omitempty" lvt:"persist"`
 	// ConfirmNextStep shows the dialog that asks before the next step while
 	// something on the page still waits on the reviewer (NextStepWaits).
 	ConfirmNextStep bool `json:"confirm_next_step,omitempty"`
@@ -544,6 +547,16 @@ type HandcarState struct {
 	// diff viewer). Not persisted — closing/reopening the browser starts
 	// back in the diff view.
 	ShowAllComments bool `json:"show_all_comments"`
+	// ShowAnswers is the answer view (answerview.go): the open questions one
+	// at a time. AnswerAt is the question it shows ("" is the first with no
+	// answer), and AnswerSummary its list of answers before they are sent.
+	ShowAnswers   bool   `json:"show_answers"`
+	AnswerAt      string `json:"answer_at"`
+	AnswerSummary bool   `json:"answer_summary"`
+	// AutoAdvanceOff: an answer no longer scrolls to the next open question.
+	// AutoAdvanced: the last answer did scroll, so Esc pauses it.
+	AutoAdvanceOff bool `json:"auto_advance_off"`
+	AutoAdvanced   bool `json:"auto_advanced"`
 
 	// FocusedHTMLBlock is the HTML preview block (its markdownBlockKey) whose
 	// marker was tapped: its cards scroll into view and its comments' boxes
@@ -593,6 +606,11 @@ type HandcarState struct {
 	// unanswered step.
 	QuestionView  map[string]int    `json:"question_view"`
 	QuestionOther map[string]string `json:"question_other"`
+	// DigestOpen is the digest cards whose list is open, by set id.
+	DigestOpen map[string]bool `json:"digest_open"`
+	// ShouldHaveAsked is the digest entries the reviewer marked "You should
+	// have asked", by entry id (should-have-asked.jsonl).
+	ShouldHaveAsked map[string]bool `json:"should_have_asked"`
 
 	// Explanations are the agent's walkthroughs of the change (#115,
 	// .handcar/explain.jsonl), newest last, grounded by applyExplain. Re-read

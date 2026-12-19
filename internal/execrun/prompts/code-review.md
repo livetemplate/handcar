@@ -1,5 +1,10 @@
-The checks pass. The reviewer now reviews the work.
-
+{{if .Merge}}{{.Merge}} holds work the reviewer has not seen: the run
+pushed it with no review. They review it now, once, before the merge. The page
+shows everything since their last approval. Their approval is the Merge button.
+{{else}}The checks pass. The reviewer now reviews the work.
+{{end}}{{with .Extra}}
+{{.}}
+{{end}}
 Give them this link:
   {{.Link}}
 
@@ -7,18 +12,19 @@ Show the address itself, in full and on a line of its own, as the last line
 of your message. Do not put it behind link text such as "the review": a
 terminal shows only the text, and the reviewer cannot open that.
 
-Before they start, put your decisions to them. {{.DecisionsPath}} holds the
-ones you noted while you built. Ask each as a question on the line that shows
-it, with `handcar ask` as the handcar skill says: what you built as the
-first option, and what you did not build as the next. Add any decision you
-made and did not note. These are theirs to rule on, so do not leave one out
-because you think it is fine to merge.
+handcar has put your decisions to them, from {{.DecisionsPath}}: a card for
+each high one, and one list of the others. Do not ask them again with
+`handcar ask`. If you made a decision and did not note it, add its line to
+that file now, in the same form, and tell the reviewer to refresh.
 
-{{with .HouseChecks}}{{.}} holds what the house checks found. Ask each finding you left
-unfixed as a question on its line, the same way.
+{{with .HouseChecks}}{{.}} holds what the house checks found. Add each finding you left
+unfixed to the decisions file as a line, with its level.
 
 {{end}}A comment, or a finding from a check or a review tool, can raise a new choice
-later. Ask it the same way. Do not settle it yourself.
+later. If it changes what a user of the product sees or can do, a public API,
+stored data, the architecture or the scope, ask it with `handcar ask` as the
+handcar skill says, with `"level": "high"`. Otherwise take the option you
+would recommend, and add a line for it to the decisions file.
 
 A comment can ask for a different goal, and the work can show the goal is
 wrong. Then propose the new one, and run the command at the end of this task:
@@ -35,7 +41,10 @@ The review shows a read-only copy of every repository, in {{.}}. A comment's
 path, such as client/x.go, names the file under {{$.Dir}}: edit that file,
 never the copy. handcar brings the copy in step within a second.
 {{end}}
-{{if .CommitMsg}}Their approval is the Commit and push button. handcar then commits the work
+{{if .Merge}}A card on the review shows them the pull request text and the commits. If your
+changes make the text untrue, tell them in a reply: handcar asks for a commit
+and a new text after their approval, before the merge.
+{{else if .CommitMsg}}Their approval is the Commit and push button. handcar then commits the work
 with the messages in {{.CommitMsg}} and pushes it, with no last review. A card
 on the review shows them those messages. When you change the work, keep each
 message true to it.

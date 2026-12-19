@@ -729,7 +729,7 @@
   {{- /* label · step count · line span · status badges, Hide at the right: the
          suggestion card's header, since the agent wrote this card too. In a
          thread it is the agent's reply, so it takes a reply's header instead. */ -}}
-  <header{{if eq $.ScrollToItemKey (printf "qs:%s" .ID)}} lvt-fx:scroll="into-view"{{end}}>{{if eq $.NavAnchor (printf "qs:%s" .ID)}}<span class="nav-anchor" data-key="nav-{{$.NavSteps}}" lvt-fx:scroll="into-view" aria-hidden="true"></span>{{end}}{{if .InThread}}<span class="thread-author">agent</span>{{if .When}} · <small class="thread-when">{{.When}}</small>{{end}}{{else}}<span class="sg-label">{{template "iconQuiz"}} {{if .FromLearner}}about your edit{{else}}question{{end}}</span>{{end}}
+  <header{{if eq $.ScrollToItemKey (printf "qs:%s" .ID)}} lvt-fx:scroll="into-view"{{end}}>{{if eq $.NavAnchor (printf "qs:%s" .ID)}}<span class="nav-anchor" data-key="nav-{{$.NavSteps}}" lvt-fx:scroll="into-view" aria-hidden="true"></span>{{end}}{{if .InThread}}<span class="thread-author">agent</span>{{if .When}} · <small class="thread-when">{{.When}}</small>{{end}}{{else}}<span class="sg-label">{{template "iconQuiz"}} {{if .FromLearner}}about your edit{{else if .DigestCount}}decided for you{{else}}question{{end}}</span>{{end}}
     {{- if gt .StepCount 1}} <small class="sg-group-tag">{{.StepCount}} questions</small>{{end}}{{if not .InThread}} · <small>{{.AnchorLabel}}</small>{{end}}
     {{- if .Resolved}} · <small class="resolved-badge">resolved</small>{{end}}
     {{- if .Replaced}} · <small class="resolved-badge">replaced</small>{{end}}
@@ -772,9 +772,35 @@
     <form method="POST" class="question-option-form"><input type="hidden" name="set" value="{{.ID}}"><input type="hidden" name="step" value="{{.Step.ID}}"><button type="submit" name="openQuestionOther" class="question-option is-other{{if .Other}} is-picked{{end}}"><span class="question-option-label">{{if .Other}}{{.Other}}{{else}}Something else…{{end}}</span></button></form>
     {{- end}}
   </div>
-  {{- if not .OneTap}}
+  {{- /* Submit for a card of several questions, and for one whose answer
+         the answer view holds unsent */ -}}
+  {{- if or (not .OneTap) .Complete}}
   <div class="question-actions"><form method="POST" class="question-inline"><input type="hidden" name="set" value="{{.ID}}"><button type="submit" name="sendQuestionAnswers"{{if not .Complete}} disabled title="Answer every question first"{{end}}>Submit</button></form></div>
   {{- end}}
+  {{- end}}
+  {{- /* a digest: what was decided without asking. The list opens on the
+         server (a client-only <details> would close at the next update). */ -}}
+  {{- if .DigestCount}}
+  <div class="digest">
+    <form method="POST" class="question-inline"><input type="hidden" name="set" value="{{.ID}}"><button type="submit" name="toggleDigest" class="outline digest-toggle" aria-expanded="{{if .DigestOpen}}true{{else}}false{{end}}">{{if .DigestOpen}}Close the list{{else}}Look through them ({{.DigestCount}}){{end}}</button></form>
+    {{- range .DigestGroups}}
+    <p class="digest-group">{{.Title}}</p>
+    <ul class="digest-list">
+      {{- range .Entries}}
+      <li class="digest-entry{{if .Settled}} is-settled{{end}}" data-key="digest-{{.ID}}">
+        <p class="digest-text">{{if .New}}<small class="digest-new">new</small> {{end}}{{.Text}}{{with .Where}} <small class="digest-where">{{.}}</small>{{end}}</p>
+        {{- if .Alt}}
+        <p class="digest-alt">Not built: {{.Alt}}{{with .Cost}} ({{.}}){{end}}</p>
+        {{- end}}
+        {{- with .Note}}
+        <p class="digest-note">{{.}}</p>
+        {{- end}}
+        <form method="POST" class="digest-actions"><input type="hidden" name="set" value="{{$card.ID}}"><input type="hidden" name="entry" value="{{.ID}}"><button type="submit" name="pullOutDigestEntry" class="outline" title="{{if .Pulled}}It has a card of its own. Open it.{{else}}Give it a card of its own, with what was built and what was not.{{end}}">{{if .Pulled}}Open its card{{else}}Pull out{{end}}</button><button type="submit" name="shouldHaveAsked" class="outline{{if .Asked}} is-on{{end}}" aria-pressed="{{if .Asked}}true{{else}}false{{end}}" title="Tell the agent this one should have stopped for you. It asks more from here on.">{{if .Asked}}✓ You should have asked{{else}}You should have asked{{end}}</button></form>
+      </li>
+      {{- end}}
+    </ul>
+    {{- end}}
+  </div>
   {{- end}}
   {{- template "replies" .Thread -}}
   {{- /* resolve / reply: the comment card's action row. In a thread, the

@@ -74,6 +74,20 @@ func (r *Run) inOrder() *Run {
 
 func (r *Run) multi() bool { return len(r.More) > 0 }
 
+// repoPath is path inside its repository: in the one review of several
+// repositories, where a path starts with its repository's name, the rest.
+func (r *Run) repoPath(path string) string {
+	if r.held == nil {
+		return path
+	}
+	for _, st := range r.inOrder().Repos() {
+		if rest, ok := strings.CutPrefix(path, st.Name+"/"); ok && st.Name != "" {
+			return rest
+		}
+	}
+	return path
+}
+
 // suffix names the embedded repository in a file name or a title.
 func (r *Run) suffix(sep string) string {
 	if r.Name == "" {
@@ -84,7 +98,13 @@ func (r *Run) suffix(sep string) string {
 
 // changed reports whether the embedded repository's work differs from where it
 // stands: the commit it was cut from, or the last one pushed.
+//
+// A merge of the base in progress is a change even when the resolved files
+// equal the last push (#374): the branch cannot merge without that commit.
 func (d Deps) changed(ctx context.Context, r *Run) (bool, error) {
+	if r.MergeTip != "" {
+		return true, nil
+	}
 	tree, err := workTree(ctx, d.path(r, "approval.index"), r)
 	if err != nil {
 		return false, err
@@ -359,12 +379,25 @@ func (d Deps) lastReviews(ctx context.Context, r *Run) (Stage, error) {
 		}
 		return StageWatch, nil
 	}
+	// Sent with no last review: approved with Commit and push, or by a run
+	// that goes on. A reply is never sent that way by a run that goes on: the
+	// reviewer reads it on the last review first.
+	goes := r.goesOn()
+	auto := quickSend(r)
+	// Read once: what decides here is what the page carries.
+	replyNow := d.reply(r)
+	if goes {
+		// Commit and push is no proof that a person approved: a run that
+		// goes on takes it by itself. So the reply decides, and only one a
+		// code review's card showed the reviewer is sent unread.
+		auto = replyNow == "" || hashBytes([]byte(replyNow)) == r.ReplySeen
+	}
 	var approvedText string
 	if r.PushApproved != "" && hashBytes(data) == r.PushApproved {
 		approvedText = string(data) // approved; a push then failed
 	} else {
 		r.PushApproved = ""
-		if !(r.Handed && d.Next) || quickSend(r) {
+		if !(r.Handed && d.Next) || auto {
 			var page strings.Builder
 			for k, i := range at {
 				if err := r.on(i, func() error {
@@ -377,9 +410,15 @@ func (d Deps) lastReviews(ctx context.Context, r *Run) (Stage, error) {
 						return err
 					}
 					body := strings.TrimSpace(string(text))
+					if goes && auto {
+						// Nobody reads this page. A reply comes from the replies
+						// file alone, as the reviewer saw it: the text cannot add one.
+						body, _, _ = strings.Cut(body, replyHeading)
+						body = strings.TrimSpace(body)
+					}
 					// What an earlier round of this review left stands, but not on
 					// Commit and push: what is sent is what the card showed.
-					if _, section, found := strings.Cut(string(data), repoHeading(r.Name)); found && !quickSend(r) {
+					if _, section, found := strings.Cut(string(data), repoHeading(r.Name)); found && !auto {
 						if top, _, found := strings.Cut(section, pushMarker); found && strings.TrimSpace(top) != "" {
 							body, _, _ = strings.Cut(strings.TrimSpace(top), replyHeading)
 							body = strings.TrimSpace(body)
@@ -387,8 +426,8 @@ func (d Deps) lastReviews(ctx context.Context, r *Run) (Stage, error) {
 					}
 					// A reply is public text, so it is on the page that is approved,
 					// with the repository whose pull request it goes on.
-					if reply, err := os.ReadFile(d.path(r, repliesFile)); err == nil && strings.TrimSpace(string(reply)) != "" && i == r.Commented {
-						body += "\n\n" + replyHeading + "\n\n" + strings.TrimSpace(string(reply))
+					if replyNow != "" && i == r.Commented {
+						body += "\n\n" + replyHeading + "\n\n" + replyNow
 					}
 					page.WriteString(repoHeading(r.Name) + "\n\n" + body + "\n\n" + pushMarker + "\n\n" + strings.TrimSpace(summary) + "\n\n")
 					return nil
@@ -400,9 +439,9 @@ func (d Deps) lastReviews(ctx context.Context, r *Run) (Stage, error) {
 			if err := library.WriteFileAtomic(file, []byte(doc), 0o600); err != nil {
 				return "", err
 			}
-			if quickSend(r) {
+			if auto {
 				// Sent as built, not read back from the file.
-				if !d.sendStill(r) {
+				if quickSend(r) && !d.sendStill(r) {
 					return StageCodeReview, nil
 				}
 				approvedText = doc
@@ -459,6 +498,11 @@ func (d Deps) lastReviews(ctx context.Context, r *Run) (Stage, error) {
 		if texts[i].title == "" {
 			return altered()
 		}
+		// A page nobody read sends no reply but the one a code review showed.
+		if reply := texts[i].reply; goes && auto && reply != "" && hashBytes([]byte(reply)) != r.ReplySeen {
+			r.PushApproved = ""
+			return StageCodeReview, nil
+		}
 		// Every repository is checked before any is pushed.
 		var moved bool
 		var next Stage
@@ -488,7 +532,7 @@ func (d Deps) lastReviews(ctx context.Context, r *Run) (Stage, error) {
 		}
 	}
 	// The quiz is the first send's: a round on the pull request has none.
-	if !quickSend(r) && d.quizHold(ctx, r) {
+	if !auto && d.quizHold(ctx, r) {
 		return StagePushReview, nil
 	}
 	var links []string
@@ -498,7 +542,7 @@ func (d Deps) lastReviews(ctx context.Context, r *Run) (Stage, error) {
 				links = append(links, r.PR)
 				return nil
 			}
-			if r.SendWay != "" && r.SendWay != sendGitHub {
+			if !r.opensPR() {
 				if r.Pushed == r.Committed {
 					return nil // sent by an earlier attempt
 				}
@@ -506,7 +550,7 @@ func (d Deps) lastReviews(ctx context.Context, r *Run) (Stage, error) {
 				if err != nil {
 					return &StopError{Reason: fmt.Sprintf("%s could not be sent: %v. The others that were sent stay. Run `%s` once it can.", r.Name, err, r.resume)}
 				}
-				r.sent(r.Committed, target)
+				r.sent(r.Committed, target, true)
 				fmt.Fprintf(d.Out, "SENT   %s %s\n", r.Name, shown)
 				return nil
 			}
@@ -515,13 +559,13 @@ func (d Deps) lastReviews(ctx context.Context, r *Run) (Stage, error) {
 				return &StopError{Reason: fmt.Sprintf("%s could not be pushed: %v. The others that were pushed stay. Run `%s` once it can.", r.Name, err, r.resume)}
 			}
 			if r.PR == "" {
-				url, err := d.openWithHost(ctx, r, target, texts[i].title, texts[i].body)
+				url, err := d.openWithHost(ctx, r, target, texts[i].title, texts[i].body, r.goesOn())
 				if err != nil {
 					return &StopError{Reason: fmt.Sprintf("%s is pushed, but its pull request could not be opened: %v. Run `%s` once it can.", r.Name, err, r.resume)}
 				}
 				r.PR = url
 			}
-			r.sent(r.Committed, target)
+			r.sent(r.Committed, target, r.seen(ctx, r.Committed))
 			links = append(links, r.PR)
 			fmt.Fprintf(d.Out, "PR     %s %s\n", r.Name, r.PR)
 			return nil
@@ -575,7 +619,7 @@ func (d Deps) lastReviews(ctx context.Context, r *Run) (Stage, error) {
 		}
 	}
 	_ = os.Remove(file)
-	r.PushApproved, r.SendCard = "", ""
+	r.PushApproved, r.SendCard, r.ReplySeen = "", "", ""
 	if len(links) == 0 {
 		d.notify(ctx, r, "The changes are sent.", "", "")
 		if !r.NoWatch && slices.ContainsFunc(r.Repos(), r.watched) {

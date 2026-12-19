@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"time"
 
 	"github.com/livetemplate/handcar/csv"
 	"github.com/livetemplate/handcar/internal/library"
@@ -63,6 +64,13 @@ type QuestionSet struct {
 	Steps     []QuestionStep `json:"steps"`
 	CreatedAt string         `json:"created_at,omitempty"`
 
+	// Level says how much the question matters: high, medium or low; "" is
+	// medium. A high one is what a run stops for.
+	Level string `json:"level,omitempty"`
+	// Digest lists what was decided without asking the reviewer. The card shows
+	// the list, and the reviewer can pull an entry out into a question of its own.
+	Digest []DigestEntry `json:"digest,omitempty"`
+
 	// NoWork marks a set whose answer the asking tool reads for itself, so the
 	// agent has nothing to do with it. Its answer is never queue work: the card
 	// shows the pick, and the queue does not count it.
@@ -87,6 +95,51 @@ type QuestionSet struct {
 	// Withdrawn is the reason the agent withdrew it (`handcar withdraw`), or "".
 	// Derived at load from withdrawn.jsonl, never written by the agent here.
 	Withdrawn string `json:"-"`
+}
+
+// The levels of a question.
+const (
+	LevelHigh   = "high"
+	LevelMedium = "medium"
+	LevelLow    = "low"
+)
+
+// LevelRank orders the levels, low to high; "" ranks as medium.
+func LevelRank(level string) int {
+	switch level {
+	case LevelHigh:
+		return 2
+	case LevelLow:
+		return 0
+	}
+	return 1
+}
+
+// HigherLevel is the higher of two levels.
+func HigherLevel(a, b string) string {
+	if LevelRank(b) > LevelRank(a) {
+		return b
+	}
+	return a
+}
+
+// DigestEntry is one thing decided without asking: a decision the agent made,
+// or a finding worth a look.
+type DigestEntry struct {
+	// Group heads the entries listed together, such as "The agent decided".
+	Group string `json:"group,omitempty"`
+	Text  string `json:"text"`
+	// Alt is what was not built, and Cost what it takes to build it instead.
+	Alt  string `json:"alt,omitempty"`
+	Cost string `json:"cost,omitempty"`
+	// New marks an entry the reviewer has not been shown before; Settled one
+	// they already let stand. Note says why a settled one is listed again.
+	New     bool   `json:"new,omitempty"`
+	Settled bool   `json:"settled,omitempty"`
+	Note    string `json:"note,omitempty"`
+	// Set is the question the entry becomes when the reviewer pulls it out.
+	// Its id names the entry.
+	Set QuestionSet `json:"set"`
 }
 
 // FromLearner reports that the background learner asked the set, about an edit.
@@ -220,7 +273,9 @@ func ValidateQuestionSet(s QuestionSet) error {
 		if st.Doc != "" && !runDocRE.MatchString(st.Doc) {
 			return fmt.Errorf("%s: \"doc\" %q must be a page of the run, such as /_run/questions", where, st.Doc)
 		}
-		if n := len(st.Options); n < minQuestionOptions || n > maxQuestionOptions {
+		// A digest's one question may have a single option: its entries are
+		// the other choices.
+		if n := len(st.Options); (n < minQuestionOptions && !(n == 1 && len(s.Digest) > 0)) || n > maxQuestionOptions {
 			return fmt.Errorf("%s: needs %d to %d options, got %d (the reviewer can always type something else)", where, minQuestionOptions, maxQuestionOptions, n)
 		}
 		for j, o := range st.Options {
@@ -230,6 +285,17 @@ func ValidateQuestionSet(s QuestionSet) error {
 		}
 		if r := st.Recommended; r != nil && (*r < 0 || *r >= len(st.Options)) {
 			return fmt.Errorf("%s: \"recommended\" %d is out of range (0..%d)", where, *r, len(st.Options)-1)
+		}
+	}
+	if !slices.Contains([]string{"", LevelHigh, LevelMedium, LevelLow}, s.Level) {
+		return fmt.Errorf("unknown level %q (want high, medium or low)", s.Level)
+	}
+	for i, e := range s.Digest {
+		if e.Text == "" || e.Set.ID == "" || len(e.Set.Digest) > 0 {
+			return fmt.Errorf("digest entry %d needs \"text\" and a \"set\" with an id, and no digest of its own", i+1)
+		}
+		if err := ValidateQuestionSet(NormalizeQuestionSet(e.Set)); err != nil {
+			return fmt.Errorf("digest entry %d: %w", i+1, err)
 		}
 	}
 	return nil
@@ -276,6 +342,21 @@ func loadQuestionAnswers(path string) map[string]QuestionAnswer {
 		out[questionAnswerKey(a.SetID, a.StepID)] = a
 	})
 	return out
+}
+
+// QuestionAnsweredAt is when the reviewer last answered a step of set id in
+// the store whose CSV is csvPath, or the zero time when they have not.
+func QuestionAnsweredAt(csvPath, id string) time.Time {
+	var at int64
+	for _, a := range loadQuestionAnswers(QuestionAnswersPath(csvPath)) {
+		if a.SetID == id {
+			at = max(at, a.At)
+		}
+	}
+	if at == 0 {
+		return time.Time{}
+	}
+	return time.Unix(0, at)
 }
 
 // saveQuestionAnswers rewrites the answers file atomically. Safe because the

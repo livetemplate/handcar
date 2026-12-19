@@ -231,3 +231,77 @@ func TestE2E_NextStepHeldAndWaiting(t *testing.T) {
 		t.Errorf("on a phone the next step's button = %q, want an arrow the ⋯ menu names%s", got, diag())
 	}
 }
+
+// TestE2E_QuizHoldsApprove (#372): on a review whose next step waits for the
+// quiz (exec's last review), the step's button is not offered while a quiz
+// question is open. The bar says how many are left, on a phone too, and a tap
+// opens the quiz. The review stays open until the last answer.
+func TestE2E_QuizHoldsApprove(t *testing.T) {
+	p := bootChromeAgainstPrereview(t, 390, 844, "--agent", "--run-header", `{"step":"Run r-test · step 6 of 8","title":"Last review","approve":"Push","quiz_gate":true}`)
+	diag := captureDiag(t, p)
+	p.waitReadyAt(390, 844)
+	p.clickFile("edited.go")
+	waitJSDiag(t, p, `!!document.querySelector("header.bar .next-step-go")`, "Push is offered before a quiz exists", diag)
+
+	submitQuiz(t, p, quizJSON)
+	waitJSDiag(t, p, `(() => { const b = document.querySelector('header.bar .next-step-quiz'); return !!b && b.checkVisibility() && b.getAttribute('aria-label') === '4 quiz questions left' && b.innerText.trim() === 'Quiz: 4 left' && !document.querySelector("button[name='approveAndEnd']"); })()`,
+		"a phone's bar says the quiz has 4 left, and offers no Push", diag)
+	if got := evalStr(t, p, `(() => { const bar = document.querySelector('header.bar'), r = document.querySelector('header.bar .next-step-quiz').getBoundingClientRect(); return [bar.offsetHeight <= 60 ? 'one row' : 'wrapped to ' + bar.offsetHeight, bar.scrollWidth <= bar.clientWidth && r.right <= innerWidth ? 'fits' : 'cut off'].join(', ') })()`); got != "one row, fits" {
+		t.Errorf("the phone's bar with the quiz count on it: %s%s", got, diag())
+	}
+	if got := evalStr(t, p, `(document.querySelector('.more-menu .menu-next-why') || {}).textContent || ''`); got != "4 quiz questions left" {
+		t.Errorf("the ⋯ menu's reason = %q%s", got, diag())
+	}
+
+	// The shortcut can't approve past it either: the review stays open.
+	if err := chromedp.Run(p.ctx, chromedp.Evaluate(`window.dispatchEvent(new KeyboardEvent('keydown', {key: 'd', ctrlKey: true, bubbles: true, cancelable: true}))`, nil)); err != nil {
+		t.Fatalf("press Ctrl+D: %v%s", err, diag())
+	}
+	waitJSDiag(t, p, `document.body.innerText.includes('4 quiz questions left.')`, "the shortcut is refused with the reason", diag)
+	if data, _ := os.ReadFile(filepath.Join(p.store, "events.jsonl")); strings.Contains(string(data), `"event":"end"`) {
+		t.Fatalf("the review ended with the quiz open%s", diag())
+	}
+
+	// A tap on the count opens the quiz.
+	tapIn(t, p, `header.bar .next-step-quiz`, "open the quiz from the bar", diag)
+	waitJSDiag(t, p, `!!document.querySelector('.quiz .quiz-list') && !document.querySelector('header.bar .next-step-quiz')`, "the quiz opened", diag)
+	for left := 4; left > 0; left-- {
+		tapIn(t, p, `.quiz .quiz-q:not(.is-answered) button[name='answerQuestion']`, "answer a question", diag)
+		waitJSDiag(t, p, fmt.Sprintf(`document.querySelectorAll('.quiz .quiz-q:not(.is-answered)').length === %d`, left-1), "the answer landed", diag)
+	}
+	waitJSDiag(t, p, `(() => { const b = document.querySelector("header.bar .next-step-go"); return !!b && !b.disabled && !document.querySelector('.next-step-hold, .next-step-quiz'); })()`,
+		"Push is offered once every question is answered", diag)
+}
+
+// TestE2E_StillOpenListsItems (#340): the dialog that asks before the next
+// step lists each item it counts, with its file and line, and a tap opens it.
+// A question on a line of an HTML file that is in no block of the preview
+// shows at the file head, so the tap lands on a card the reviewer can answer.
+func TestE2E_StillOpenListsItems(t *testing.T) {
+	p := bootChromeAgainstRepo(t, setupFixtureHTMLRegionRepo(t), 390, 844, "--agent", "--next", "Commit")
+	diag := captureDiag(t, p)
+	p.waitReadyAt(390, 844)
+	// Line 2 is the <head>: no block of the preview holds it.
+	runAgentVerb(t, p, "ask", `{"id":"qhead","file":"region.html","from_line":2,"to_line":2,"no_work":true,
+	 "steps":[{"id":"s","prompt":"ASK-HEAD Keep the inline style?","options":[{"label":"Yes"},{"label":"No"}]}]}`)
+	const card = `.question-card[data-key='question-qhead']`
+	waitJSDiag(t, p, `(() => { const c = document.querySelector("`+card+`"); return !!c && c.checkVisibility() && !!document.querySelector('iframe'); })()`,
+		"the question shows on the HTML file's rendered view, at the file head", diag)
+	const dialog = `#confirm-next-step[open]`
+	if !tapNextStep(t, p, false, diag) {
+		t.Fatalf("the next step did not ask first%s", diag())
+	}
+	if got := evalStr(t, p, `[...document.querySelectorAll("`+dialog+` .still-open-item")].map(b => b.querySelector('.still-open-label').textContent + ' @ ' + b.querySelector('small').textContent).join(' | ')`); got != "ASK-HEAD Keep the inline style? @ region.html:2" {
+		t.Fatalf("the dialog lists %q, want the open question with its file and line%s", got, diag())
+	}
+	if n := evalInt(t, p, `[...document.querySelectorAll("`+dialog+` button")].filter(b => { const r = b.getBoundingClientRect(); return r.left < 0 || r.right > window.innerWidth; }).length`); n != 0 {
+		t.Errorf("%d dialog button(s) off the phone's screen%s", n, diag())
+	}
+	tapIn(t, p, dialog+` .still-open-item`, "open the listed question", diag)
+	waitJSDiag(t, p, `(() => { const c = document.querySelector("`+card+`"); return !document.querySelector('#confirm-next-step') && !!c && c.checkVisibility(); })()`,
+		"the dialog closed on the question's card", diag)
+	tapIn(t, p, card+` button[name='pickQuestionOption']`, "answer it there", diag)
+	if tapNextStep(t, p, false, diag) {
+		t.Errorf("the next step still asks after the question is answered%s", diag())
+	}
+}

@@ -335,7 +335,11 @@ func (s HandcarState) NextStepWaits() bool { return s.NextStepWaitText() != "" }
 // questions the reviewer has not answered, so more changes and questions are
 // likely to follow. "" when nothing holds it.
 //
-// Only the agent's own questions hold it. A question the asking tool reads for
+// A quiz the next step waits for holds it too (QuizGate, #372): the push would
+// not happen, so the page says how many questions are left instead of taking
+// an approval that does nothing.
+//
+// Of questions, only the agent's own hold it. A question the asking tool reads for
 // itself (NoWork), such as exec's setup questions, can be left unanswered: it
 // keeps its default, so it only asks first (NextStepWaitText).
 func (s HandcarState) NextStepHold() string {
@@ -345,7 +349,21 @@ func (s HandcarState) NextStepHold() string {
 	case n > 1:
 		return "Answer the " + strconv.Itoa(n) + " open questions to go on"
 	}
+	if n := s.QuizLeft(); n > 0 {
+		return strconv.Itoa(n) + " quiz question" + plural(n) + " left"
+	}
 	return ""
+}
+
+// QuizLeft is how many quiz questions hold the next step: the unanswered
+// ones, in a review whose next step waits for the quiz (QuizGate). 0 while the
+// agent's own questions are open: those are answered first.
+func (s HandcarState) QuizLeft() int {
+	if !s.QuizGate || s.awaitingAnswers(false) > 0 {
+		return 0
+	}
+	total, answered, _ := s.quizTally()
+	return total - answered
 }
 
 // NextStepBlock says why the next step's button is shown but can't be
@@ -401,6 +419,42 @@ func (s HandcarState) NextStepWaitText() string {
 	return strings.Join(parts[:len(parts)-1], ", ") + " and " + parts[len(parts)-1]
 }
 
+// OpenItem is one thing that still waits on the reviewer, as the next step's
+// dialog lists it: what it is, where, and the id its row opens.
+type OpenItem struct {
+	Kind  string // "question" or "suggestion": which card ID names
+	ID    string
+	Label string
+	Where string // file, or file:line
+}
+
+// StillOpenItems is what NextStepWaitText counts, one row each, so the dialog
+// names every item it counts and a tap opens it (#340). Both read the same
+// lists (awaitingSets, openForks, acceptedPending), so they can't disagree.
+func (s HandcarState) StillOpenItems() []OpenItem {
+	var out []OpenItem
+	where := func(file string, line int) string {
+		if line > 0 {
+			return file + ":" + strconv.Itoa(line)
+		}
+		return file
+	}
+	for _, set := range s.awaitingSets(true) {
+		label := "A question"
+		if len(set.Steps) > 0 {
+			label = firstLine(set.Steps[0].Prompt)
+		}
+		out = append(out, OpenItem{Kind: "question", ID: set.ID, Label: label, Where: where(set.File, set.FromLine)})
+	}
+	for _, sg := range s.openForks() {
+		out = append(out, OpenItem{Kind: "suggestion", ID: sg.ID, Label: "A fork to pick", Where: where(sg.File, sg.FromLine)})
+	}
+	for _, sg := range s.acceptedPending() {
+		out = append(out, OpenItem{Kind: "suggestion", ID: sg.ID, Label: "An accepted edit the agent has not applied", Where: where(sg.File, sg.FromLine)})
+	}
+	return out
+}
+
 // AwaitingAnswerCount is how many of the agent's question sets wait on the
 // reviewer: not submitted, resolved or hidden. Whole review, like
 // AwaitingPickCount: it warns before End session, and a count limited to the
@@ -417,14 +471,17 @@ func (s HandcarState) AwaitingAnswerCount() int {
 
 // awaitingAnswers is AwaitingAnswerCount for one kind of set: the ones the
 // asking tool reads for itself (noWork), or the agent's.
-func (s HandcarState) awaitingAnswers(noWork bool) int {
-	n := 0
+func (s HandcarState) awaitingAnswers(noWork bool) int { return len(s.awaitingSets(noWork)) }
+
+// awaitingSets is the question sets of one kind that wait on the reviewer.
+func (s HandcarState) awaitingSets(noWork bool) []QuestionSet {
+	var out []QuestionSet
 	for _, set := range s.scopedQuestionSets() {
 		if set.NoWork == noWork && s.questionAwaitingAnswer(set) {
-			n++
+			out = append(out, set)
 		}
 	}
-	return n
+	return out
 }
 
 // AwaitingApplyCount is how many suggestions the reviewer has ACCEPTED but the agent has
@@ -446,14 +503,18 @@ func (s HandcarState) awaitingAnswers(noWork bool) int {
 // that only saw the file you happen to be looking at would cheerfully let you end the
 // session with unapplied accepts stranded on another file, which is the exact failure it
 // exists to prevent.
-func (s HandcarState) AwaitingApplyCount() int {
-	n := 0
+func (s HandcarState) AwaitingApplyCount() int { return len(s.acceptedPending()) }
+
+// acceptedPending is the suggestions AwaitingApplyCount counts.
+func (s HandcarState) acceptedPending() []Suggestion {
+	var out []Suggestion
+	decided := s.DecisionsBySuggestion()
 	for _, sg := range s.scopedSuggestions() {
-		if s.suggestionAcceptedPending(sg) {
-			n++
+		if s.acceptedIn(decided, sg) {
+			out = append(out, sg)
 		}
 	}
-	return n
+	return out
 }
 
 // AwaitingPickCount is how many forks (groups of 2+ alternative suggestions, #117)
@@ -468,21 +529,25 @@ func (s HandcarState) AwaitingApplyCount() int {
 // is gone, so counting it would show a number the reviewer can't clear. Grouped over
 // scopedSuggestions, not visibleSuggestions: hiding cards is view-only and must not zero
 // the count.
-func (s HandcarState) AwaitingPickCount() int {
+func (s HandcarState) AwaitingPickCount() int { return len(s.openForks()) }
+
+// openForks is the forks AwaitingPickCount counts, each as its first member
+// the reviewer can still pick.
+func (s HandcarState) openForks() []Suggestion {
+	var out []Suggestion
 	decided := s.DecisionsBySuggestion()
-	n := 0
 	for _, g := range groupByKey(s.scopedSuggestions()) {
 		closed := slices.ContainsFunc(g, func(sg Suggestion) bool {
 			return decided[sg.ID].Verdict == verdictAccept || sg.AnchorOutdated()
 		})
-		open := slices.ContainsFunc(g, func(sg Suggestion) bool {
+		open := slices.IndexFunc(g, func(sg Suggestion) bool {
 			return decided[sg.ID].Verdict != verdictReject && sg.Withdrawn == ""
 		})
-		if !closed && open { // picked or outdated → closed; every member rejected → the agent's turn
-			n++
+		if !closed && open >= 0 { // picked or outdated → closed; every member rejected → the agent's turn
+			out = append(out, g[open])
 		}
 	}
-	return n
+	return out
 }
 
 // AwaitingReplyCount tallies, across the WHOLE REVIEW, every reviewer reply still awaiting

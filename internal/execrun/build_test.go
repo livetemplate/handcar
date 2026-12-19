@@ -59,7 +59,7 @@ func TestBuild_Task(t *testing.T) {
 	}
 	// The agent stops when the goal is in its way, and notes its own decisions
 	// for the reviewer instead of settling them.
-	for _, want := range []string{"do not design around it", filepath.Join(s.store.Dir(s.id), decisionsFile), "They rule on"} {
+	for _, want := range []string{"do not design around it", filepath.Join(s.store.Dir(s.id), decisionsFile), "[level] What you built; not what you did not build", "do not call one low to keep the reviewer from seeing it"} {
 		if !strings.Contains(strings.Join(strings.Fields(out), " "), want) {
 			t.Errorf("the build task has no %q:\n%s", want, out)
 		}

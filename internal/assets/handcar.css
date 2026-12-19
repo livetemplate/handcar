@@ -4686,10 +4686,21 @@ header.bar a.tb-run-step { max-width: none; color: var(--accent); }
 .next-step-slot, .next-step { display: contents; }
 .next-step-hold, .next-step-why { flex: 1 1 0; min-width: 0; max-width: max-content; overflow: hidden; text-overflow: ellipsis; text-align: right; color: var(--text-muted); font-size: .8rem; white-space: nowrap; }
 @media (max-width: 899px) { header.bar :is(.next-step-hold, .next-step-why) { display: none; } }
+/* The quiz holds the next step: the count is a button that opens the quiz,
+   and it stays on a phone's bar, where the step's own button would be. */
+header.bar .next-step-quiz { flex: 0 0 auto; width: auto; margin: 0; padding: .15rem .5rem; font-size: .8rem; white-space: nowrap; }
+header.bar .next-step-quiz .next-step-short { display: none; }
+@media (min-width: 900px) { header.bar .next-step-quiz { order: 1; margin-left: var(--ctl-in); } }
+@media (max-width: 899px) { header.bar .next-step-quiz .next-step-label { display: none; } header.bar .next-step-quiz .next-step-short { display: inline; } }
 @media (min-width: 900px) {
   header.bar :is(.next-step-hold, .next-step-why, .next-step-go) { order: 1; }
   header.bar :is(.next-step-hold, .next-step-why, .next-step-go) { margin-left: var(--ctl-in); }
 }
+.next-step-confirm .still-open { list-style: none; margin: 0 0 var(--pico-spacing); padding: 0; display: grid; gap: .4rem; }
+.next-step-confirm .still-open li { list-style: none; margin: 0; }
+.next-step-confirm .still-open form { margin: 0; }
+.next-step-confirm .still-open-item { display: grid; width: 100%; margin: 0; padding: .4rem .6rem; text-align: left; }
+.next-step-confirm .still-open-item small { color: var(--text-muted); overflow-wrap: anywhere; }
 .next-step-confirm footer { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: .5rem; }
 .next-step-confirm footer form { margin: 0; }
 .next-step-confirm footer button { width: auto; margin: 0; }
@@ -4710,7 +4721,7 @@ header.bar .next-step-go:not(#_):is(:hover, :focus-visible):not([disabled]) { ba
 @media (min-width: 900px) { .next-step-go svg { display: none; } }
 @media (max-width: 899px) {
   header.bar .next-step-label { display: none; }
-  header.bar:has(.next-step-go) { flex-wrap: nowrap; gap: .2rem; }
+  header.bar:has(:is(.next-step-go, .next-step-quiz)) { flex-wrap: nowrap; gap: .2rem; }
   header.bar:has(.live-toggle):has(.next-step-go) .library-form { display: none; }
 }
 .more-menu .menu-next { display: flex; flex-wrap: wrap; align-items: center; gap: .15rem .4rem; }
@@ -4733,6 +4744,19 @@ header.bar .tb-menu-trigger.is-on { color: var(--accent); border-color: var(--ac
 .tb-dropdown-panel a.menu-item .menu-icon svg { display: block; }
 .queue-run-ready { padding: .5rem .7rem; font-weight: 600; border-bottom: 1px solid var(--pico-muted-border-color); }
 .question-noted { display: block; opacity: .8; }
+/* The digest card's list: what was decided without asking, by heading. */
+.digest { margin-top: .4rem; }
+.digest .digest-toggle, .digest-actions button { width: auto; margin: 0; padding: .2rem .55rem; font-size: .78rem; }
+.digest-group { margin: .6rem 0 .2rem; font-weight: 600; font-size: .78rem; color: var(--text-muted); }
+.digest-list { list-style: none; margin: 0; padding: 0; }
+.digest-list > li { list-style: none; margin: 0; padding: .4rem 0; border-top: 1px solid color-mix(in srgb, var(--accent) 18%, transparent); }
+.digest-entry p { margin: 0; overflow-wrap: anywhere; }
+.digest-entry.is-settled .digest-text { opacity: .7; }
+.digest-new { padding: 0 .3rem; border-radius: var(--radius-sm, 4px); background: var(--accent); color: var(--pico-primary-inverse, var(--surface)); font-weight: 600; }
+.digest-where { color: var(--text-muted); font-family: var(--mono); }
+.digest-alt, .digest-note { color: var(--text-muted); font-size: .78rem; }
+.digest-actions { display: flex; flex-wrap: wrap; gap: .3rem; margin: .3rem 0 0; }
+.digest-actions button.is-on { border-color: var(--accent); color: var(--accent); }
 .queue-end-btn.is-run { margin: 0 0 .5rem; padding: .55rem .6rem; font-size: .9rem; font-weight: 600; border-color: var(--accent); background: var(--accent); color: var(--pico-primary-inverse, var(--surface)); }
 .queue-end-btn.is-run:hover { color: var(--pico-primary-inverse, var(--surface)); border-color: var(--accent); filter: brightness(1.08); }
 
@@ -4892,4 +4916,47 @@ header.bar .tb-menu-trigger.is-on { color: var(--accent); border-color: var(--ac
 }
 @container filehead (max-width: 1040px) {
   header.file-head:has(.fh-seg):has(.region-toggle) :is(.file-head-comment-label, .versions-trigger-label, .checks-trigger-label, .resume-label, .file-head-edit-label) { display: none; }
+}
+
+/* The answer view (templates/answerview.tmpl): the open questions one at a
+   time. It reuses the question card's option styles. */
+.answer-view { max-width: 46rem; margin: 0 auto; padding: 0 0 2rem; font-family: var(--sans); }
+.av-head { padding: 0.7rem 0.8rem 0.5rem; background: var(--surface-2, var(--surface)); border-bottom: 1px solid var(--border-strong); }
+.av-title { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; }
+.av-title strong { font-size: 1.05rem; color: var(--text-strong); }
+.av-title form { margin: 0; }
+.av-close { width: auto; min-height: 36px; margin: 0; padding: 0.1rem 0.7rem; }
+.av-sub { display: block; color: var(--pico-muted-color); }
+.av-progress { height: 6px; margin-top: 0.5rem; border-radius: 999px; background: var(--border-strong); overflow: hidden; }
+.av-progress-fill { height: 100%; background: var(--accent); }
+.av-file { padding: 0.35rem 0.8rem; font-family: var(--mono); font-size: 0.78rem; color: var(--pico-muted-color); border-bottom: 1px solid var(--border-strong); overflow-wrap: anywhere; }
+.av-lines { font-family: var(--mono); font-size: 0.8rem; line-height: 1.55; overflow-x: auto; }
+.av-line { display: flex; gap: 0.6rem; padding: 0 0.8rem; white-space: pre; }
+.av-line.is-on { background: color-mix(in srgb, var(--pr-add, var(--accent)) 16%, transparent); }
+.av-num { flex: none; min-width: 2.2rem; text-align: right; color: var(--pico-muted-color); user-select: none; }
+.av-card { margin: 0.8rem; }
+.av-card.is-high { border-color: var(--pr-del); border-left-color: var(--pr-del); }
+.av-level { display: inline-block; padding: 0 0.5rem; border-radius: 999px; font-size: 0.7rem; font-weight: 700; line-height: 1.5; color: var(--pico-muted-color); border: 1px solid var(--border-strong); }
+.av-level.is-high { color: var(--pico-primary-inverse); background: var(--pr-del); border-color: var(--pr-del); }
+.av-kind { font-weight: 600; }
+.av-actions { display: flex; flex-direction: column; gap: 0.4rem; margin: 0.6rem 0 0; }
+.av-rows + .av-actions { margin: 0.6rem 0.8rem 0; }
+.av-actions form { margin: 0; }
+.av-actions button.av-accept, .av-actions button.av-rest, .av-actions button.av-send { width: 100%; min-height: 44px; margin: 0; }
+.av-more { display: flex; justify-content: space-between; gap: 0.6rem; }
+.av-note { margin: 0.6rem 0.8rem 0; padding: 0.45rem 0.7rem; font-size: 0.8rem; color: var(--pico-muted-color); border-left: 3px solid var(--accent); background: color-mix(in srgb, var(--accent) 8%, var(--surface)); border-radius: var(--radius-md); }
+.av-rows { list-style: none; margin: 0; padding: 0; }
+.av-row { margin: 0; padding: 0.55rem 0.8rem; border-bottom: 1px solid var(--border-strong); font-size: 0.85rem; }
+.av-row-prompt { margin: 0.15rem 0; white-space: pre-line; color: var(--text-strong); display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.av-row-answer { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.5rem; }
+.av-row:not(.is-answered) .av-row-answer i { color: var(--pico-muted-color); }
+.av-where { color: var(--pico-muted-color); overflow-wrap: anywhere; }
+.ann-nav .ann-answer, .ann-nav .ann-auto { width: auto; margin: 0; white-space: nowrap; }
+.ann-nav .ann-auto[aria-pressed="false"] { color: var(--pico-muted-color); border-style: dashed; }
+.ann-nav .ann-auto[aria-pressed="false"] .ann-auto-glyph { text-decoration: line-through; }
+.ann-auto-glyph { margin-right: 0.25rem; }
+/* A phone's bar has no room for the words: the glyph alone, named by its label. */
+@media (max-width: 600px) {
+  .ann-auto-text { display: none; }
+  .ann-auto-glyph { margin-right: 0; }
 }

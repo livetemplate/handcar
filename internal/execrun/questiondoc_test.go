@@ -86,7 +86,7 @@ func TestFitQuestions_AtTheCodeReview(t *testing.T) {
 	s.page = true
 	work(t, r, "done.txt", "ok\n")
 	work(t, r, "login.go", "package login\n\nfunc f() { //nolint\n}\n")
-	s.write(decisionsFile, "- "+strings.Repeat("A long note that names no line, ", 12)+"\n- Another note with no line.\n")
+	s.write(decisionsFile, "- [high] "+strings.Repeat("A long note that names no line, ", 12)+"\n- [high] Another note with no line.\n")
 	s.call(true)
 	var more *review.QuestionStep
 	for i, q := range s.reviews.asked {

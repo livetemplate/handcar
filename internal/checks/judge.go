@@ -141,13 +141,13 @@ func JudgePrompt(file, store, contentHash string, judges []*Rule) string {
 	b.WriteString("A verdict is binary: pass only if the file clearly meets the rubric. The critique says why in one or two sentences; when it is about a specific passage, add `--quote` with that exact text from the file so the reviewer can jump to it.\n")
 	for _, j := range judges {
 		fmt.Fprintf(&b, "\n### %s\n\n%s\n\n```\nhandcar judge --out %s --file %s --judge %s --content-hash %s --rubric-hash %s --verdict pass|fail --critique \"…\" [--quote \"exact text\"] [--model <your model id>]\n```\n",
-			j.Name, j.Rubric, shellQuote(store), shellQuote(file), j.ID, contentHash, j.RubricHash)
+			j.Name, j.Rubric, ShellQuote(store), ShellQuote(file), j.ID, contentHash, j.RubricHash)
 	}
 	return b.String()
 }
 
-// shellQuote single-quotes s when it holds anything a shell would split on.
-func shellQuote(s string) string {
+// ShellQuote single-quotes s when it holds anything a shell would split on.
+func ShellQuote(s string) string {
 	if s != "" && strings.IndexFunc(s, func(r rune) bool {
 		return !(r == '/' || r == '.' || r == '-' || r == '_' || r >= '0' && r <= '9' || r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z')
 	}) < 0 {

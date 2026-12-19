@@ -163,6 +163,74 @@ func TestBaseMerge_ReviewShowsOnlyTheResolution(t *testing.T) {
 	}
 }
 
+// A conflict resolved to the branch's own side leaves the files as they were
+// pushed. The merge is still reviewed, committed and pushed (#374): it is not
+// "nothing changed", even with a new line in the decisions file.
+// (The multi-repository form is TestMultiRepo_BaseMergeWithNoFileChange.)
+func TestBaseMerge_ResolvedToTheBranchsOwnFiles(t *testing.T) {
+	s, r, bare, tip := toBaseMerge(t)
+	execruntest.Git(t, r.Worktree, "checkout", "--ours", "--", "login.go")
+	execruntest.Git(t, r.Worktree, "add", "--", "login.go")
+	if diff := execruntest.Git(t, r.Worktree, "diff", "HEAD", "--", ".", ":(exclude).handcar"); diff != "" {
+		t.Fatalf("the resolution changed files:\n%s", diff)
+	}
+	s.write(decisionsFile, "- [low] Kept the branch's login.go over main's.\n")
+	// The files are the ones the reviewer approved, and the review still
+	// opens, against the merge git makes: the result leaves the base's change
+	// to login.go out, and only the reviewer can allow that.
+	out, r, err := s.call(true)
+	if !errors.Is(err, ErrHandedOff) || r.Stage != StageCodeReview || strings.Contains(out, "Skipped the code review") {
+		t.Fatalf("stage %q paused %q err %v\n%s", r.Stage, r.PausedReason, err, out)
+	}
+	if base := s.reviews.bases[len(s.reviews.bases)-1]; base != r.ReviewBase {
+		t.Errorf("the code review diffs against %q, not the automatic merge %q", base, r.ReviewBase)
+	}
+	s.approve()
+	out, r, err = s.call(true)
+	if !errors.Is(err, ErrHandedOff) || r.Stage != StageCommit || !strings.Contains(out, "merge commit") || r.SeenMerge != tip {
+		t.Fatalf("stage %q seen merge %q paused %q err %v\n%s", r.Stage, r.SeenMerge, r.PausedReason, err, out)
+	}
+	commitMerge(t, s, r)
+	merge := execruntest.Git(t, r.Worktree, "rev-parse", "HEAD")
+	out, r, err = s.ship()
+	if !errors.Is(err, ErrHandedOff) || r.Stage != StageWatch || r.Pushed != merge || remoteHead(t, bare, r) != merge || r.Base != tip {
+		t.Fatalf("stage %q pushed %q paused %q err %v\n%s", r.Stage, r.Pushed, r.PausedReason, err, out)
+	}
+}
+
+// A base merge pushed with no review ends the approval given before it: the
+// same tree pushed again is not one the reviewer has seen on the new base.
+func TestBaseMerge_UnseenMergeEndsTheOldApproval(t *testing.T) {
+	st := &RepoState{Base: "b0", Pushed: "c1", Reviewed: "c1", SeenTree: "t", SeenSend: "card", MergeTip: "m1", ReviewBase: "auto"}
+	st.sent("c2", "origin", false)
+	if st.SeenTree != "" || st.SeenSend != "" || st.Reviewed != "m1" || st.Base != "m1" || st.MergeTip != "" {
+		t.Fatalf("after an unseen merge: %+v", st)
+	}
+	r := &Run{ReviewAt: ReviewBeforeMerge, RepoState: *st}
+	if !r.unseenPushes() {
+		t.Error("the merge does not wait for the review before the merge")
+	}
+	// A merge the reviewer approved keeps their approval.
+	st = &RepoState{Base: "b0", Pushed: "c1", SeenTree: "t", SeenMerge: "m1", MergeTip: "m1"}
+	st.sent("c2", "origin", true)
+	if st.SeenTree != "t" || st.Reviewed != "c2" || st.SeenMerge != "" {
+		t.Fatalf("after a reviewed merge: %+v", st)
+	}
+}
+
+// In a run that pushes without a review, a base merge the reviewer did not
+// approve is not "seen", even when its tree is one they approved: the review
+// before the merge shows it.
+func TestBaseMerge_UnreviewedMergeIsNotSeen(t *testing.T) {
+	r := &Run{ReviewAt: ReviewBeforeMerge, RepoState: RepoState{MergeTip: "abc", SeenTree: "t"}}
+	if !r.goesOn() {
+		t.Fatal("the fixture is not a run that goes on")
+	}
+	if r.seen(context.Background(), "HEAD") {
+		t.Error("a merge approved by nobody reads as seen")
+	}
+}
+
 // Anything but the one merge commit of the last push and the fetched base is
 // refused, with how to start again.
 func TestBaseMerge_OtherCommitsRefused(t *testing.T) {
