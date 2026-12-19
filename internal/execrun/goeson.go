@@ -76,7 +76,7 @@ func (r *Run) briefHolds() bool {
 			continue // shown nowhere: nothing to answer
 		}
 		if c.Rule != digestRule {
-			if !r.BriefSettled[c.ID] {
+			if !r.BriefSettled[c.settled()] {
 				return true
 			}
 			continue
@@ -107,6 +107,12 @@ func (d Deps) unchecked(r *Run) string {
 	return ""
 }
 
+// replies reports whether the round r is in has a reply to post.
+func (d Deps) replies(r *Run) bool {
+	reply, err := os.ReadFile(d.path(r, repliesFile))
+	return err == nil && strings.TrimSpace(string(reply)) != ""
+}
+
 // unsettled counts the digest entries the reviewer has not let stand.
 func (r *Run) unsettled() int {
 	n := 0
@@ -133,6 +139,13 @@ func (d Deps) goOn(ctx context.Context, r *Run) (Stage, error) {
 	} else if unasked != "" {
 		r.Notes = []string{unasked}
 		return StageBuild, nil
+	}
+	// The cards were made from the work a moment ago. Work that changed since
+	// in a way that needs another card is looked at again, not taken as it is.
+	if changed, err := d.briefChanged(ctx, r, tree); err != nil {
+		return "", err
+	} else if changed {
+		return StageCodeReview, nil
 	}
 	ship, err := d.shipAllowed(r, nil)
 	if ship == "" {
@@ -185,8 +198,14 @@ func (r *Run) unseenPushes() bool {
 // on; else the run goes to the stage returned.
 func (d Deps) reviewBeforeMerge(ctx context.Context, r *Run, also []review.QuestionSet) (next Stage, merge bool, err error) {
 	if !(r.Handed && d.Next) {
-		if r.SendCard, err = d.mergeText(ctx, r); err != nil {
+		if r.MergeText, err = d.mergeText(ctx, r); err != nil {
 			return "", false, err
+		}
+		// What is not dealt with on the pull request is on the card too, and
+		// kept as shown: the merge goes on only with nothing said since.
+		r.SendCard = r.MergeText
+		if left := d.outstanding(ctx, r); left != "" {
+			r.SendCard += "\n\n" + strings.TrimSpace(left)
 		}
 	}
 	out, err := d.openWorkReview(ctx, r, r.Worktree, also...)
@@ -219,7 +238,7 @@ func (d Deps) reviewBeforeMerge(ctx context.Context, r *Run, also []review.Quest
 	}
 	if now, err := d.mergeText(ctx, r); err != nil {
 		return "", false, err
-	} else if now != r.SendCard {
+	} else if now != r.MergeText {
 		fmt.Fprintln(d.Out, "MERGE  The pull request text changed during the review. It opens again.")
 		return StageMerge, false, nil
 	}
@@ -238,6 +257,6 @@ func (d Deps) reviewBeforeMerge(ctx context.Context, r *Run, also []review.Quest
 		fmt.Fprintln(d.Out, "MERGE  the work changed during the review; it is pushed first")
 		return StageCheck, false, nil
 	}
-	r.Reviewed, r.SendCard = r.Pushed, ""
+	r.Reviewed, r.SendCard, r.MergeText = r.Pushed, "", ""
 	return "", true, nil
 }

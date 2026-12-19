@@ -313,7 +313,8 @@ Each phase is one pull request, and a run is better after each.
 - Drift from the decisions:
   - 17: built for the default only. With `--review before-push` the code review and the last review are still two pages.
   - 1 to 3: a run across several repositories, a `--no-watch` run and a run sent by a team's own commands keep a review before each push.
-  - 3: a person's round is pushed and answered with no stop, like a bot's. It is listed at the review before the merge.
+  - 3: a person's round is pushed with no stop, like a bot's, and listed at the review before the merge. A round that posts a reply opens the code review first (`TestGoesOn_AReplyIsReviewedBeforeItIsPosted`): the security review of the first commit asked for it.
+  - An answer to a card handcar made holds for the content it was found in (`TestBrief_AnswerHoldsForTheContentSeen`).
   - 7: any protected file is a high card, not only CI and hook files.
   - A draft pull request needs a host with drafts. Only the gh CLI has them; another host opens the pull request ready for review.
   - 20: the release question is unchanged from before this plan. No test of a merge from main in the three-stop run: the base merge is covered by the unit tests of `basemerge.go`.

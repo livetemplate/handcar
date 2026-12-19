@@ -65,6 +65,10 @@ func (d Deps) codeReview(ctx context.Context, r *Run) (Stage, error) {
 		case why != "":
 			// As for a bot's fix: what no command checked is not pushed unseen.
 			fmt.Fprintf(d.Out, "CODE   %s You review the work before it is pushed.\n", why)
+		case d.replies(r):
+			// A reply is posted where others read it, and what it answers was
+			// written by someone else: the reviewer reads it first.
+			fmt.Fprintln(d.Out, "CODE   This round posts a reply on the pull request. You review it before it is posted.")
 		case !r.briefHolds():
 			return d.goOn(ctx, r)
 		}

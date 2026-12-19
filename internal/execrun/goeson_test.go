@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/livetemplate/handcar/internal/execrun/execruntest"
+	"github.com/livetemplate/handcar/internal/review"
 )
 
 // toGoesOn is a run reviewed before the merge, with its build handed out and
@@ -149,9 +150,10 @@ func TestWatch_GuardedPathStops(t *testing.T) {
 	}
 }
 
-// A person's comment on the pull request is fixed and pushed with no stop,
-// as a bot's is, and the review before the merge lists both pushes.
-func TestGoesOn_PersonRoundPushesWithoutAStop(t *testing.T) {
+// A person's comment is fixed and pushed with no stop when the round posts
+// nothing. A round with a reply is reviewed first: nothing the agent wrote in
+// answer to someone else is posted unread.
+func TestGoesOn_AReplyIsReviewedBeforeItIsPosted(t *testing.T) {
 	s, r, bare := toDraft(t)
 	first := r.Pushed
 	s.forge.info.Items = []PRItem{{Key: "p1", Author: "dana", Body: "Close the login too."}}
@@ -164,26 +166,58 @@ func TestGoesOn_PersonRoundPushesWithoutAStop(t *testing.T) {
 	s.write(commitMsgName(r), "Close the login\n")
 	s.write(repliesFile, "Closed in the same change.\n")
 	out, r, err = s.call(true)
-	if !errors.Is(err, ErrHandedOff) || r.Stage != StageWatch || s.reviews.opens != opens || r.Pushed == first || remoteHead(t, bare, r) != r.Pushed {
-		t.Fatalf("stage %q err %v opens %d pushed %q\n%s", r.Stage, err, s.reviews.opens-opens, r.Pushed, out)
+	if !errors.Is(err, ErrHandedOff) || r.Stage != StageCodeReview || s.reviews.opens != opens+1 || r.Pushed != first || len(s.forge.comments) != 0 || !strings.Contains(out, "You review it before it is posted") {
+		t.Fatalf("stage %q err %v opens %d pushed %q comments %q\n%s", r.Stage, err, s.reviews.opens-opens, r.Pushed, s.forge.comments, out)
 	}
-	if r.Reviewed != r.Base || len(s.forge.comments) != 1 || !strings.Contains(s.forge.comments[0], "Closed in the same change.") {
-		t.Fatalf("reviewed %q comments %q", r.Reviewed, s.forge.comments)
+	if !slices.ContainsFunc(s.reviews.asked, func(q review.QuestionSet) bool {
+		return strings.Contains(q.Steps[0].Prompt, "Closed in the same change.")
+	}) {
+		t.Errorf("the review does not show the reply: %+v", s.reviews.asked)
+	}
+	s.approve()
+	out, r, err = s.call(true)
+	if !errors.Is(err, ErrHandedOff) || r.Stage != StageWatch || r.Pushed == first || remoteHead(t, bare, r) != r.Pushed {
+		t.Fatalf("after the approval: stage %q err %v\n%s", r.Stage, err, out)
+	}
+	if len(s.forge.comments) != 1 || !strings.Contains(s.forge.comments[0], "Closed in the same change.") {
+		t.Fatalf("comments %q", s.forge.comments)
 	}
 	if subject := execruntest.Git(t, r.Worktree, "log", "-1", "--format=%s"); subject != "Close the login" {
 		t.Errorf("the round's commit is %q", subject)
 	}
-	s.forge.info = PRInfo{State: "OPEN", Head: r.Pushed, Items: s.forge.info.Items}
-	if out, r, err = s.call(true); !errors.Is(err, ErrHandedOff) || r.Stage != StageMerge {
+}
+
+// A guarded file the reviewer let stand is asked about again when a later
+// round changes it: the answer was for what the file held then.
+func TestBrief_AnswerHoldsForTheContentSeen(t *testing.T) {
+	s, r, _ := toGoesOn(t)
+	work(t, r, "done.txt", "ok\n")
+	work(t, r, ".github/workflows/ci.yml", "on: push\n")
+	out, r, err := s.call(true)
+	if !errors.Is(err, ErrHandedOff) || r.Stage != StageCodeReview {
 		t.Fatalf("stage %q err %v\n%s", r.Stage, err, out)
 	}
-	found := false
-	for _, q := range s.reviews.asked {
-		text := q.Steps[0].Prompt
-		found = found || (strings.Contains(text, "Retry the login once") && strings.Contains(text, "Close the login"))
+	s.reviews.cards = map[string][]string{}
+	for _, c := range r.Brief {
+		if c.Rule != digestRule {
+			s.reviews.cards[c.ID] = []string{briefFine}
+		}
 	}
-	if !found {
-		t.Errorf("the review before the merge does not list both pushes: %+v", s.reviews.asked)
+	s.approve()
+	if out, r, err = s.call(true); !errors.Is(err, ErrHandedOff) || r.Stage != StageCommit {
+		t.Fatalf("after the answer: stage %q err %v\n%s", r.Stage, err, out)
+	}
+	if r.briefHolds() {
+		t.Fatal("the answered card still holds the run")
+	}
+	// The same file, changed: the same card, not answered for this content.
+	work(t, r, ".github/workflows/ci.yml", "on: push\npermissions: write-all\n")
+	r.Stage, r.Handed, r.CodeApproved, r.Ship = StageCodeReview, false, "", ""
+	if err := s.store.Save(r); err != nil {
+		t.Fatal(err)
+	}
+	if out, r, err = s.call(false); !errors.Is(err, ErrHandedOff) || r.Stage != StageCodeReview || !r.briefHolds() {
+		t.Fatalf("the changed file: stage %q err %v holds %v\n%s", r.Stage, err, r.briefHolds(), out)
 	}
 }
 

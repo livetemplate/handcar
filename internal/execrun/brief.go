@@ -57,6 +57,9 @@ type BriefCard struct {
 	Note string `json:"note,omitempty"`
 	// New marks a card no earlier round of this review carried.
 	New bool `json:"new,omitempty"`
+	// Seen is the content a card handcar made was found in: the file's blob
+	// for a card on a line, else the work's tree.
+	Seen string `json:"seen,omitempty"`
 	// Settled marks a digest entry the reviewer already let stand.
 	Settled bool `json:"settled,omitempty"`
 	// Entries are what a digest card lists: every medium and low card.
@@ -619,7 +622,32 @@ func (d Deps) cardsFor(ctx context.Context, r *Run, tree, decisions string) ([]B
 		return nil, err
 	}
 	found = append(found, d.outsidePlan(ctx, r, tree)...)
-	return r.briefCards(found, briefDecisions(r, decisions), anyChanged(ctx, r, tree)), nil
+	cards := r.briefCards(found, briefDecisions(r, decisions), anyChanged(ctx, r, tree))
+	// What handcar found is answered for the content it was found in. A card
+	// on one line of a file holds that file's content; any other, the work's.
+	for i := range cards {
+		c := &cards[i]
+		if c.Agent || c.Rule == digestRule {
+			continue
+		}
+		c.Seen = tree
+		if c.File != "" && c.Line > 0 && c.Of == "" {
+			if blob, err := git(ctx, r.Worktree, "rev-parse", "--verify", "--quiet", tree+":"+c.File); err == nil && blob != "" {
+				c.Seen = blob
+			}
+		}
+	}
+	return cards, nil
+}
+
+// settled is the key the reviewer's answer to c is kept under: the card, and
+// for what handcar found, the content it was found in. A later change there
+// asks again.
+func (c BriefCard) settled() string {
+	if c.Seen == "" {
+		return c.ID
+	}
+	return c.ID + "@" + c.Seen
 }
 
 // briefQuestions finds the code review's cards for the repository r is on,
@@ -737,7 +765,7 @@ func (d Deps) briefAfterApproval(r *Run) (back []string, hold string) {
 		}
 		stands, _ := judge(c)
 		if stands && c.Rule != digestRule {
-			settle(c.ID) // answered: a later round does not stop the run for it
+			settle(c.settled()) // answered: a later round does not stop the run for it
 		}
 		for _, e := range c.Entries {
 			// Let stand by its own answer, or with the whole digest.

@@ -328,6 +328,9 @@ type Run struct {
 	// SendCard is what the code review's To be committed and pushed card
 	// shows, or "" for a review with no such card: its button is then Commit.
 	SendCard string `json:"send_card,omitempty"`
+	// MergeText is the text and commits the review before the merge showed,
+	// without what was still open on the pull request.
+	MergeText string `json:"merge_text,omitempty"`
 	// PausedRelease: a check on one pull request fails after an earlier one
 	// merged, which may need that one released first.
 	PausedRelease *ReleasePause `json:"paused_release,omitempty"`

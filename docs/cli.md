@@ -633,15 +633,16 @@ check on the host once the release is out.
 | Code review before the first commit | Only for a card you must answer | Always |
 | Last review before the first push | No | Yes |
 | The pull request opens as | A draft | Ready for review |
-| A person's comment | Fixed, pushed and answered | A code review first |
+| A person's comment | Fixed and pushed; a reply is reviewed first | A code review first |
 | Review before the merge | The whole unseen change, with a quiz | The pull request text |
 
 **Before the merge.** The run pushes without you, so nothing reaches the base
 branch before you have seen it. The review before the merge is the code review
 page. It shows every change since your last approval. A card,
 **To be merged**, holds the pull request text and each commit pushed without
-your review. The decisions the agent made without asking are listed on the
-page, and each can be pulled out or reversed. The agent writes a quiz, and
+your review, and what is not dealt with yet on the pull request. The
+decisions the agent made without asking are listed on the page, and each can
+be pulled out or reversed. The agent writes a quiz, and
 **Merge** waits for your answers. If you ask for a change, the agent makes it,
 the checks run, and the review opens again. On **Merge**, `exec` marks the
 draft ready and merges it.
@@ -650,7 +651,9 @@ draft ready and merges it.
 first commit when:
 
 - a card is marked high: a decision that changes the product, its data or its
-  design, a skipped test, or a change to a CI, hook or other protected file;
+  design, a skipped test, or a change to a CI, hook or other protected file.
+  An answer to a card handcar made holds for the content it was found in: a
+  later change to that file asks again;
 - no command checks the work: the goal has none, or you chose to run none.
 
 `--ask medium` also stops for design choices inside the code, and
@@ -677,8 +680,10 @@ same comments. Then one round of fixes answers them all. A check that never
 finishes holds a round for 30 minutes at most.
 
 With `--review before-push`, each kind of comment goes as below. With the
-default, a person's comment is handled like a bot's: fixed, pushed and
-answered with no stop, and shown at the review before the merge.
+default, a person's comment is fixed and pushed with no stop, like a bot's,
+and shown at the review before the merge. A round that posts a reply still
+opens the code review first, because a reply is read by others and answers
+text someone else wrote.
 
 - **A bot or a failed check.** The agent fixes it and commits, and `exec`
   pushes with no review. This happens only when the goal's commands pass and no
