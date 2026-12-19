@@ -71,7 +71,7 @@ Two more were asked during the build, after an audit of a run across three repos
 11. handcar makes the only card for a decision, from the decisions file. The agent no longer runs `handcar ask` for each one.
 12. A card's id no longer holds its line number, so a card that moved keeps its answer.
 13. A settled card comes back only when the lines under it changed. It then says what changed since the answer.
-14. Each review page says how many cards are new since the last round.
+14. Each review page says how many cards are new since the last round. The "decided for you" card says what was decided in at most 50 words, the new ones first, never a count.
 15. The checks, stack and ticket answers are kept per repository after the first run. Later runs show them as one line with a Change link.
 16. The plan draft lists the choices the agent expects to meet, each with a level and a recommended option. The reviewer answers them with the plan.
 

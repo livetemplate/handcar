@@ -68,7 +68,7 @@ func TestGoesOn_OneReviewBeforeTheMerge(t *testing.T) {
 	for _, q := range s.reviews.asked {
 		text := q.Steps[0].Prompt
 		card = card || (strings.Contains(text, "Pull request text, now:\nRetry the login once") && strings.Contains(text, "Pushed without your review:") && strings.Contains(text, "Retry the login once"))
-		digest = digest || strings.Contains(text, "made 1 decision without asking")
+		digest = digest || (q.Steps[0].Header == "Decided for you" && strings.HasSuffix(text, ". Fine as is?"))
 	}
 	if !card || !digest {
 		t.Fatalf("the review before the merge: text card %v, digest %v\n%+v", card, digest, s.reviews.asked)

@@ -106,8 +106,11 @@ func TestBrief_Limit(t *testing.T) {
 		t.Fatalf("cards = %+v", cards)
 	}
 	q := cards[1].question()
-	if p := q.Steps[0].Prompt; p != "The agent made 3 decisions without asking, and handcar found 7 things worth a look. Fine as is?" {
-		t.Errorf("the digest's prompt = %q", p)
+	// The prompt says what was decided, in 50 words at most, and counts only
+	// what it has no room for.
+	p := q.Steps[0].Prompt
+	if want := "Kept the old API. Chose a map over a slice. Moved it. New dependency in go.mod (7). Fine as is?"; p != want {
+		t.Errorf("the digest's prompt = %q\n   want %q", p, want)
 	}
 	if err := review.ValidateQuestionSet(review.NormalizeQuestionSet(q)); err != nil {
 		t.Errorf("the digest is not a valid question: %v", err)
@@ -286,7 +289,7 @@ func TestBrief_ChangedLinesAskAgain(t *testing.T) {
 	if !strings.Contains(out, "BRIEF  1 new since the last round") {
 		t.Errorf("the task does not say how many are new:\n%s", out)
 	}
-	if p := r.Brief[0].question().Steps[0].Prompt; !strings.Contains(p, "1 is new since the last round.") {
+	if p := r.Brief[0].question().Steps[0].Prompt; !strings.HasPrefix(p, "New: ") || !strings.Contains(p, " Earlier: ") {
 		t.Errorf("the digest's prompt = %q", p)
 	}
 }
@@ -496,6 +499,34 @@ func TestBrief_RepositorySettingsHideNothing(t *testing.T) {
 	}
 	if !attrs {
 		t.Error("a changed .gitattributes has no high card")
+	}
+}
+
+// The digest's prompt is a summary of at most 50 words: each decision's first
+// clause, the new ones first, and a count of what does not fit.
+func TestBrief_DigestSummary(t *testing.T) {
+	agent := func(text string, fresh bool) BriefCard {
+		return BriefCard{Rule: "the agent's decision", Agent: true, Text: text, New: fresh}
+	}
+	got := digestSummary([]BriefCard{
+		agent("One file for the login; not a package (an hour to redo). login.go:1", false),
+		agent("The reason is a comment; not a page in the docs. why.go:3", true),
+		{Rule: "new dependency", File: "go.mod", Line: 5, Text: "This line adds a dependency."},
+		{Rule: "the agent's decision", Agent: true, Text: "Retry once.", Chosen: "Retry once"},
+	})
+	if want := "New: The reason is a comment. Earlier: One file for the login. New dependency in go.mod. Plus 1 you chose with the plan. Fine as is?"; got != want {
+		t.Errorf("summary = %q\n   want   %q", got, want)
+	}
+	var many []BriefCard
+	for i := 0; i < 30; i++ {
+		many = append(many, agent(fmt.Sprintf("Decision %d keeps the old name for the login handler in this package; not a new one.", i), false))
+	}
+	got = digestSummary(many)
+	if n := len(strings.Fields(got)); n > digestWords || len(got) > maxPrompt || !strings.Contains(got, " more in the list. Fine as is?") || !strings.HasPrefix(got, "Decision 0 keeps") {
+		t.Errorf("summary of 30 (%d words) = %q", n, got)
+	}
+	if got := digestSummary([]BriefCard{agent(strings.Repeat("word ", 40), false)}); !strings.Contains(got, "…") || len(strings.Fields(got)) > digestWords {
+		t.Errorf("a long decision = %q", got)
 	}
 }
 

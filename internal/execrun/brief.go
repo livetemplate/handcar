@@ -617,25 +617,18 @@ func (c BriefCard) question() review.QuestionSet {
 // digestQuestion is the digest card as a question: one tap lets every entry
 // stand, and each entry carries the question it becomes when pulled out.
 func (c BriefCard) digestQuestion() review.QuestionSet {
-	decided, found, fresh, chose := 0, 0, 0, 0
 	q := review.QuestionSet{ID: c.ID, File: c.File, NoWork: true, Kind: review.QuestionKindFile, Level: c.level()}
 	for _, e := range c.Entries {
 		entry := review.DigestEntry{Text: e.said(), Alt: e.Alt, Cost: e.Cost, New: e.New, Settled: e.Settled, Note: e.Note}
 		if e.Chosen != "" {
-			chose++
 			entry.Group = "You chose with the plan"
 		} else if e.Agent {
-			decided++
 			entry.Group = "The agent decided"
 		} else {
-			found++
 			entry.Group = upperFirst(e.Rule)
 			if e.Key != "" {
 				entry.Text = e.Key
 			}
-		}
-		if e.New {
-			fresh++
 		}
 		if e.File == "" {
 			e.File = c.File // nowhere of its own: asked on the digest's file
@@ -643,23 +636,131 @@ func (c BriefCard) digestQuestion() review.QuestionSet {
 		entry.Set = e.question()
 		q.Digest = append(q.Digest, entry)
 	}
-	var parts []string
-	if decided > 0 {
-		parts = append(parts, fmt.Sprintf("The agent made %d decision%s without asking", decided, library.Plural(decided)))
-	}
-	if found > 0 {
-		parts = append(parts, fmt.Sprintf("handcar found %d thing%s worth a look", found, library.Plural(found)))
-	}
-	prompt := strings.Join(parts, ", and ") + "."
-	if chose > 0 {
-		prompt += fmt.Sprintf(" The list also holds the %d you chose with the plan.", chose)
-	}
-	if fresh > 0 {
-		prompt += fmt.Sprintf(" %d %s new since the last round.", fresh, map[bool]string{true: "is", false: "are"}[fresh == 1])
-	}
-	q.Steps = []review.QuestionStep{{ID: "judge", Header: "Decided for you", Prompt: prompt + " Fine as is?",
+	q.Steps = []review.QuestionStep{{ID: "judge", Header: "Decided for you", Prompt: digestSummary(c.Entries),
 		Options: []review.QuestionOption{{Label: briefFine}}}}
 	return q
+}
+
+// digestWords is the most words the digest's prompt holds: it is read at a
+// glance, and the list below it has the rest.
+const digestWords = 50
+
+// digestSummary is the digest's prompt: what was decided, in the entries' own
+// words, never a count of them. What is new since the last round comes first.
+// Each entry gives its first clause, and what does not fit in digestWords is
+// counted as more in the list. What the reviewer chose with the plan is theirs
+// already, and only in the list.
+func digestSummary(entries []BriefCard) string {
+	const ask = "Fine as is?"
+	short := func(e BriefCard) string {
+		text := e.said()
+		if !e.Agent {
+			text = upperFirst(e.Rule)
+			if e.File != "" {
+				text += " in " + e.File
+			}
+		}
+		// A decision reads "what was built; not what was not".
+		text, _, _ = strings.Cut(text, ";")
+		words := strings.Fields(text)
+		if len(words) > 12 {
+			return strings.Join(words[:12], " ") + "…"
+		}
+		return strings.TrimRight(strings.Join(words, " "), ".")
+	}
+	// The agent's decisions come before what handcar found, and findings that
+	// read alike are one item with their number.
+	var fresh, rest []string
+	chose := 0
+	for _, agent := range []bool{true, false} {
+		for _, e := range entries {
+			switch {
+			case e.Chosen != "":
+				if agent {
+					chose++
+				}
+			case e.Agent != agent:
+			case e.New:
+				fresh = append(fresh, short(e))
+			default:
+				rest = append(rest, short(e))
+			}
+		}
+	}
+	fresh, rest = countAlike(fresh), countAlike(rest)
+	total := len(fresh) + len(rest)
+	// What the reviewer chose with the plan is only counted: it is theirs.
+	tail := ""
+	if chose > 0 {
+		tail = fmt.Sprintf("Plus %d you chose with the plan. ", chose)
+	}
+	// Room for the question, the tail and "12 more in the list. ", in words
+	// and in what a card holds before it is cut (maxPrompt).
+	const more = "12 more in the list. "
+	left := digestWords - len(strings.Fields(ask+" "+tail+more))
+	room := maxPrompt - utf8.RuneCountInString(ask+tail+more)
+	shown := 0
+	group := func(label string, items []string) string {
+		var out []string
+		for _, it := range items {
+			n := len(strings.Fields(it))
+			if len(out) == 0 {
+				n += len(strings.Fields(label))
+			}
+			size := utf8.RuneCountInString(it) + 2
+			if len(out) == 0 {
+				size += utf8.RuneCountInString(label) + 1
+			}
+			if n > left || size > room {
+				break
+			}
+			left, room = left-n, room-size
+			out = append(out, it)
+		}
+		shown += len(out)
+		if len(out) == 0 {
+			return ""
+		}
+		if label != "" {
+			label += " "
+		}
+		return label + strings.Join(out, ". ") + ". "
+	}
+	var b strings.Builder
+	if len(fresh) > 0 && len(rest) > 0 {
+		b.WriteString(group("New:", fresh))
+		if shown == len(fresh) {
+			b.WriteString(group("Earlier:", rest))
+		}
+	} else {
+		// No label: the card's header says "Decided for you".
+		b.WriteString(group("", append(fresh, rest...)))
+	}
+	if more := total - shown; more > 0 {
+		fmt.Fprintf(&b, "%d more in the list. ", more)
+	}
+	return b.String() + tail + ask
+}
+
+// countAlike joins the items that read the same into one, with their number:
+// "New dependency in go.mod (7)". The first of each keeps its place.
+func countAlike(items []string) []string {
+	n := map[string]int{}
+	for _, it := range items {
+		n[it]++
+	}
+	var out []string
+	for _, it := range items {
+		switch c := n[it]; {
+		case c == 0:
+		case c == 1:
+			out = append(out, it)
+		default:
+			out = append(out, fmt.Sprintf("%s (%d)", it, c))
+		}
+		n[it] = 0
+	}
+	return out
 }
 
 // cardsFor is the cards for the work at tree and the agent's decisions: what

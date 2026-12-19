@@ -106,7 +106,7 @@ func TestE2E_ExecExpectedChoices(t *testing.T) {
 	if n := evalInt(t, p, `document.querySelectorAll('`+highCard+`').length`); n != 0 {
 		t.Errorf("%d cards beside the digest, want none%s", n, diag())
 	}
-	if got := evalStr(t, p, `document.querySelector('`+digestCard+`').innerText`); !strings.Contains(got, "The agent made 1 decision without asking.") || !strings.Contains(got, "the 1 you chose with the plan") {
+	if got := evalStr(t, p, `document.querySelector('`+digestCard+`').innerText`); !strings.Contains(got, "Kept the package name. Plus 1 you chose with the plan. Fine as is?") {
 		t.Errorf("the digest reads %q%s", got, diag())
 	}
 	openDigest(t, p, digestCard, diag)

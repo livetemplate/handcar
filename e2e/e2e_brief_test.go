@@ -53,7 +53,7 @@ func TestE2E_ExecBrief(t *testing.T) {
 		t.Errorf("cards: %s", cards)
 	}
 	// The other decisions are one digest card.
-	if !strings.Contains(cards, "The agent made 2 decisions without asking. Fine as is?") || !strings.Contains(cards, "Look through them (2)") {
+	if !strings.Contains(cards, ". Fine as is?") || strings.Contains(cards, "decisions without asking") || !strings.Contains(cards, "Look through them (2)") {
 		t.Errorf("no digest card: %s%s", cards, diag())
 	}
 	// Approved with the high card unanswered: the review opens again, saying why.

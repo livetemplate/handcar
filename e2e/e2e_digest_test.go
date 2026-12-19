@@ -75,7 +75,7 @@ func TestE2E_ExecDigest(t *testing.T) {
 	if got := evalStr(t, p, `document.querySelector('`+highCard+` .question-prompt').innerText`); !strings.Contains(got, "skipped test: 12 places.") || !strings.Contains(got, "Read it in full") {
 		t.Errorf("the high card reads %q", got)
 	}
-	if got := evalStr(t, p, `document.querySelector('`+digestCard+`').innerText`); !strings.Contains(got, "The agent made 20 decisions without asking. Fine as is?") || !strings.Contains(got, "Look through them (20)") {
+	if got := evalStr(t, p, `document.querySelector('`+digestCard+`').innerText`); !strings.Contains(got, "Retry twice. Decision number 2. ") || !strings.Contains(got, " more in the list. Fine as is?") || strings.Contains(got, "Read it in full") || !strings.Contains(got, "Look through them (20)") {
 		t.Errorf("the digest card reads %q", got)
 	}
 	// The list, by heading, with what was not built under the entry.
