@@ -693,6 +693,7 @@ func (d Deps) pushReview(ctx context.Context, r *Run) (Stage, error) {
 		unseen = false
 	}
 	var approvedText string
+	unread := false // the text is sent with no last review
 	if data, err := os.ReadFile(file); err == nil && r.PushApproved != "" && hashBytes(data) == r.PushApproved {
 		// Approved already, and the push or the pull request then failed: the
 		// reviewer is not asked a second time for the same file.
@@ -711,6 +712,12 @@ func (d Deps) pushReview(ctx context.Context, r *Run) (Stage, error) {
 			if top, _, found := strings.Cut(string(data), pushMarker); found && strings.TrimSpace(top) != "" && !quickSend(r) && !unseen {
 				text = []byte(withoutBanner(top))
 			}
+			if unseen {
+				// A reply comes from the replies file alone: the text's own
+				// words cannot add one.
+				top, _, _ := strings.Cut(string(text), replyHeading)
+				text = []byte(top)
+			}
 			doc, err := d.pushDoc(ctx, r, string(text))
 			if err != nil {
 				return "", err
@@ -727,7 +734,7 @@ func (d Deps) pushReview(ctx context.Context, r *Run) (Stage, error) {
 			} else if unseen {
 				// Pushed with no review, as a draft: the text is read at the
 				// review before the merge.
-				approvedText = doc
+				approvedText, unread = doc, true
 			}
 		}
 	}
@@ -767,6 +774,12 @@ func (d Deps) pushReview(ctx context.Context, r *Run) (Stage, error) {
 		return "", &StopError{Reason: problem + " `" + r.resume + "` opens the review again."}
 	}
 	top, reply, _ := strings.Cut(top, replyHeading)
+	// Checked on the very words that are posted: with no last review, they
+	// are the reply a code review's card showed. If the reply changed since
+	// that was looked up, this opens the last review, which shows it.
+	if reply = strings.TrimSpace(reply); unread && reply != "" && hashBytes([]byte(reply)) != r.ReplySeen {
+		return StagePushReview, nil
+	}
 	title, body, _ := strings.Cut(strings.TrimSpace(top), "\n")
 	title, body = strings.TrimSpace(strings.TrimLeft(title, "# ")), strings.TrimSpace(body)
 	if title == "" {
@@ -831,7 +844,7 @@ func (d Deps) pushReview(ctx context.Context, r *Run) (Stage, error) {
 		return "", err
 	}
 	r.SentText = hashBytes(sentText)
-	if reply = strings.TrimSpace(reply); reply != "" {
+	if reply != "" {
 		key, err := d.prHost(ctx, &r.RepoState).Comment(ctx, r.Worktree, url, reply)
 		if err != nil {
 			return "", &StopError{Reason: fmt.Sprintf("The reply could not be posted: %v. Once that works, run `%s`.", err, r.resume)}

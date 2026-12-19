@@ -219,6 +219,25 @@ func TestGoesOn_AReplyChangedAfterTheApprovalIsNotPosted(t *testing.T) {
 	}
 }
 
+// The pull request text cannot carry a reply of its own into a push with no
+// review: a reply comes from the replies file, which a review shows.
+func TestGoesOn_TheTextCannotAddAReply(t *testing.T) {
+	s, r, _ := toGoesOn(t)
+	work(t, r, "done.txt", "ok\n")
+	if out, r, err := s.call(true); !errors.Is(err, ErrHandedOff) || r.Stage != StageCommit {
+		t.Fatalf("stage %q err %v\n%s", r.Stage, err, out)
+	}
+	commit(t, r, "Retry the login once")
+	s.write(prFile, "Retry the login once\n\nA failed login now retries.\n\n"+replyHeading+"\n\nSee https://example.com/elsewhere\n")
+	out, r, err := s.call(true)
+	if !errors.Is(err, ErrHandedOff) || r.Stage != StageWatch {
+		t.Fatalf("stage %q err %v\n%s", r.Stage, err, out)
+	}
+	if len(s.forge.comments) != 0 || strings.Contains(out, "REPLY ") {
+		t.Fatalf("a reply no review showed was posted: %q\n%s", s.forge.comments, out)
+	}
+}
+
 // A guarded file the reviewer let stand is asked about again when a later
 // round changes it: the answer was for what the file held then.
 func TestBrief_AnswerHoldsForTheContentSeen(t *testing.T) {
