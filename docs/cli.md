@@ -573,9 +573,14 @@ many cards are new.
 The agent writes its decisions in the run's decisions file, one line each:
 
 ```
-- [high] One saved copy per session; not a copy per tab (about 1 hour to redo). docs/guides/sessions.md:154
+- [high design] One saved copy per session; not a copy per tab (about 1 hour to redo). docs/guides/sessions.md:154
 - [low] The tag accepts spaces and any order; not only persist,sync. state.go:366
 ```
+
+A high decision names its kind: `user` for a change a user sees, `data` for
+stored data and its format, `api` for a public API, `design` for the
+architecture. You can choose which kinds stop a run: see
+[Change what stops a run](#change-what-stops-a-run).
 
 ### Several repositories
 
@@ -658,6 +663,31 @@ first commit when:
 
 `--ask medium` also stops for design choices inside the code, and
 `--ask all` for every decision. The default is `--ask high`.
+
+### Change what stops a run
+
+**You set it on the run's page, at any time.** The page has an **Ask me** card
+with three choices: **Only what matters**, **Design choices too** and
+**Everything**. One tap changes it, and the run takes it up at its next step.
+**Save for this repository** keeps it for the next run there. A level given
+with `--ask` is kept for the repository too.
+
+handcar also watches how the run goes, and adjusts in one direction only:
+
+| What handcar sees | What it does |
+|---|---|
+| You reverse two of the agent's decisions, or mark one "You should have asked" | The agent asks design choices too, until the run ends. The run's page says why, with **Undo**. Nothing is kept for the repository. |
+| You take the recommended answer 8 times in a row, each within 15 seconds | The next review offers to ask you less. It offers once per run, and changes nothing unless you say yes. |
+| The run slows down: a fourth stop, or over an hour waiting on you | The next review asks which kinds of high decision should stop a run for you. It shows how each kind went so far. It asks once per run. |
+| The task's own words ask to go slowly, such as "step by step" | The plan proposes a level, as a card on the goal and plan page. It applies to this run if you say yes. |
+
+handcar asks more by itself, and never less: only your answer lowers what you
+are asked.
+
+A kind you leave out is listed under **Decided for you**, not asked. Some
+cards are always asked, whatever you choose: a skipped test, a removed
+assertion, a change to a CI, hook or other protected file, a merge and a
+release.
 
 **A stop for work you already approved is skipped.** When the run comes back
 to the code review and the work is exactly what you approved there, the review

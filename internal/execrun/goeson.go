@@ -48,7 +48,7 @@ func ValidReview(v string) bool {
 // request handcar opens, and a watch that reaches the merge. Any other run
 // keeps its reviews before each push.
 func (r *Run) goesOn() bool {
-	return r.ReviewAt == ReviewBeforeMerge && !r.multi() && !r.NoWatch && (r.SendWay == "" || r.SendWay == sendGitHub)
+	return r.ReviewAt == ReviewBeforeMerge && !r.multi() && !r.NoWatch && r.opensPR()
 }
 
 // seen reports whether the reviewer approved the tree of commit in person.
@@ -60,34 +60,16 @@ func (r *Run) seen(ctx context.Context, commit string) bool {
 	return err == nil && tree == r.SeenTree
 }
 
-// asks is the lowest level that stops r.
-func (r *Run) asks() string {
-	if r.Ask == "" {
-		return AskHigh
-	}
-	return r.Ask
-}
+// opensPR reports whether handcar itself opens r's pull request, which it can
+// then watch and merge; else the team's own commands send the work.
+func (r *Run) opensPR() bool { return r.SendWay == "" || r.SendWay == sendGitHub }
 
-// briefHolds reports whether a card of r.Brief stops the run: one at a level
-// the run asks about that the reviewer has not answered.
+// briefHolds reports whether a card of r.Brief stops the run: one of its own,
+// at a level the run asks about, that the reviewer has not answered.
 func (r *Run) briefHolds() bool {
 	for _, c := range r.Brief {
-		if c.File == "" {
-			continue // shown nowhere: nothing to answer
-		}
-		if c.Rule != digestRule {
-			if !r.BriefSettled[c.settled()] {
-				return true
-			}
-			continue
-		}
-		for _, e := range c.Entries {
-			if e.Settled {
-				continue
-			}
-			if r.asks() == AskAll || (r.asks() == AskMedium && e.level() == review.LevelMedium) {
-				return true
-			}
+		if c.File != "" && !c.informs() && !r.BriefSettled[c.settled()] {
+			return true
 		}
 	}
 	return false

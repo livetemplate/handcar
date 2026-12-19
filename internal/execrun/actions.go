@@ -470,10 +470,22 @@ func (d Deps) approvePlanAndGoal(ctx context.Context, r *Run) (Stage, error) {
 	}
 	releaseQs, releaseKeys := d.releaseQuestions(ctx, r, planText)
 	also = append(also, releaseQs...)
+	// A pace the plan proposes from the task's own words.
+	d.takePace(ctx, r)
+	paceQ, paceLevel := paceProposal(r, planText)
+	if paceQ != nil {
+		also = append(also, *paceQ)
+	}
 	approved, _, err := d.reviewWith(ctx, r, path, "the goal and the plan", ask,
 		"The goal is above the heading `"+planMarker+"` and the plan below it. Keep that heading, and the banner at the top.", false, also)
 	if err != nil {
 		return "", err
+	}
+	if paceQ != nil {
+		if picked, _, err := d.Reviews.StepAnswer(r.ReviewStore, paceQ.ID, "ask"); err == nil && slices.Contains(picked, pacePlanYes) {
+			r.Ask = paceLevel
+			d.say(r, "You took the pace the plan proposed. What stops this run: "+askWords[paceLevel]+".")
+		}
 	}
 	top, plan, found := strings.Cut(approved, planMarker)
 	if !found || strings.Contains(plan, planMarker) || !keptBanner(top, approvalBanner(r, "")) {
@@ -790,7 +802,14 @@ func (e *LookAgain) Error() string {
 // quizPage, for a last review, is the page's file name: the agent is first
 // asked to write a quiz on it, when the review has none.
 func (d Deps) review(ctx context.Context, r *Run, o OpenRequest, ask *review.QuestionSet, promptName string, data, batch map[string]string, answerEnds bool, quizPage string) (ReviewOutcome, error) {
+	d.takePace(ctx, r)
 	if !(r.Handed && d.Next) {
+		// The cards about the pace, on the file the review's own cards are
+		// on. A review that asks a question of its own carries only that.
+		r.stopped()
+		if file := paceFile(r, o.Also); ask == nil && file != "" {
+			o.Also = append(o.Also, d.paceQuestions(r, file)...)
+		}
 		o.Host, o.Log = r.Host, d.path(r, string(r.Stage)+".log")
 		// The header carries the next step's button, so it is there with or
 		// without the run page.
@@ -884,7 +903,28 @@ func (d Deps) review(ctx context.Context, r *Run, o OpenRequest, ask *review.Que
 	if err == nil && out.State == ReviewApproved {
 		r.learnFrom(r.ReviewStore)
 	}
+	if err == nil && out.State != ReviewOpen {
+		d.paceAnswers(ctx, r)
+		r.resumed()
+	}
 	return out, err
+}
+
+// paceFile is a file one of the review's own cards is on, where a card about
+// the pace is shown too; "" when the review has no card on a file.
+func paceFile(r *Run, also []review.QuestionSet) string {
+	// Beside a card that still waits, which is where the reviewer looks.
+	for _, c := range r.Brief {
+		if c.File != "" && !r.BriefSettled[c.settled()] && slices.ContainsFunc(also, func(q review.QuestionSet) bool { return q.ID == c.ID }) {
+			return c.File
+		}
+	}
+	for _, q := range also {
+		if q.File != "" {
+			return q.File
+		}
+	}
+	return ""
 }
 
 // reviewSummary is what a notification says for each review a run stops at.

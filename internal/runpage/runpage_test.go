@@ -501,3 +501,63 @@ func TestRunPage_Detached(t *testing.T) {
 		t.Errorf("a detached run's current step reads:\n%s", step)
 	}
 }
+
+// The run's page shows what stops the run and takes the reviewer's choice.
+// The choice is written for the run to take up; a post without the run's
+// cookie, from another origin, or naming no level is refused. A slow-down
+// handcar made is shown with its undo.
+func TestRunPage_AskMe(t *testing.T) {
+	p := newPage(t)
+	if code, _, _ := p.post("/_run/ask", p.url, url.Values{"level": {"medium"}}); code != http.StatusForbidden {
+		t.Fatalf("a post with no token: %d", code)
+	}
+	code, _, body := p.do("GET", "/?token=secret", "")
+	if code != 200 || !strings.Contains(body, "Ask me") || !strings.Contains(body, `value="high" class="question-option is-on"`) || !strings.Contains(body, "Only what matters") || strings.Contains(body, `value="medium" class="question-option is-on"`) {
+		t.Fatalf("the page does not show what stops the run: %d %s", code, body)
+	}
+	if code, _, _ := p.post("/_run/ask", "https://elsewhere.example", url.Values{"level": {"medium"}}); code != http.StatusForbidden {
+		t.Fatalf("a post from another origin: %d", code)
+	}
+	if code, _, _ := p.post("/_run/ask", p.url, url.Values{}); code != http.StatusBadRequest {
+		t.Fatalf("a post that names no level: %d", code)
+	}
+	if code, _, _ := p.post("/_run/ask", p.url, url.Values{"level": {"loud"}}); code != http.StatusBadRequest {
+		t.Fatalf("a level that is none: %d", code)
+	}
+	if _, ok := p.store.PendingPace(p.id); ok {
+		t.Fatal("a refused post left a choice")
+	}
+	code, at, body := p.post("/_run/ask", p.url, url.Values{"level": {"medium"}, "keep": {"1"}})
+	if code != 200 || at != "/_run/" || !strings.Contains(body, `value="medium" class="question-option is-on"`) {
+		t.Fatalf("after the choice: %d at %s\n%s", code, at, body)
+	}
+	if c, ok := p.store.PendingPace(p.id); !ok || c.Level != execrun.AskMedium || !c.Keep {
+		t.Fatalf("the choice kept for the run: %+v %v", c, ok)
+	}
+	// A slow-down handcar made, and its undo.
+	r, err := p.store.Load(p.id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.Pace.Raised = "You reversed 2 decisions in this run, so the agent now asks design choices too, until the run ends."
+	if err := p.store.Save(r); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(filepath.Join(p.store.Dir(p.id), execrun.PaceFile)); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, body = p.do("GET", "/_run/", ""); !strings.Contains(body, "You reversed 2 decisions in this run") || !strings.Contains(body, `name="undo"`) || !strings.Contains(body, `value="medium" class="question-option is-on"`) {
+		t.Fatalf("the slow-down is not on the page:\n%s", body)
+	}
+	if code, _, body = p.post("/_run/ask", p.url, url.Values{"undo": {"1"}}); code != 200 || strings.Contains(body, "You reversed 2 decisions") || !strings.Contains(body, `value="high" class="question-option is-on"`) {
+		t.Fatalf("after the undo: %d\n%s", code, body)
+	}
+	// A run that ended has nothing to set.
+	r.Stage = execrun.StageDone
+	if err := p.store.Save(r); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, body = p.do("GET", "/_run/", ""); strings.Contains(body, `action="/_run/ask"`) {
+		t.Error("a finished run still offers the setting")
+	}
+}

@@ -1,6 +1,6 @@
 # handcar exec: fewer stops, and only the questions that matter
 
-State: `Done: this plan's review, and Phases 1 to 3 on feat/exec-flow (#356, #372, #340 fixed; a Stop hook for #348; levels and the "Decided for you" card; kept settings, plan choices, the scope question), and the first half of Phase 4 (the run goes on to one review before the merge: 1 to 4, 7, 17 to 20, 22). Next: the second half of Phase 4, the pace (32 to 39).`
+State: `Done: this plan's review, and Phases 1 to 3 on feat/exec-flow (#356, #372, #340 fixed; a Stop hook for #348; levels and the "Decided for you" card; kept settings, plan choices, the scope question), and Phase 4 (the run goes on to one review before the merge: 1 to 4, 7, 17 to 20, 22; the pace: 32 to 39). Next: Phase 5, answering (23 to 25).`
 
 A run stops for the reviewer too often and asks too much, so the reviewer clicks through and misses the questions that matter. This plan gives every question a level, shows only the high ones, lets the run go on by itself until the pull request is ready to merge, and fixes the bugs that strand a run. It covers #354, #356, #358, #360, #361, #362, #364, #365, #372, #340 and #348.
 
@@ -295,21 +295,27 @@ Each phase is one pull request, and a run is better after each.
 - Audit: replay r-e1a8's timeline against the new rules and write down each stop that stays and why.
 - Implementation: one review page, the push without a review, rounds without a stop, the quiet wait, skipped stops, `--ask` and `--review`.
 - Acceptance:
-  - [ ] `/simplify`
+  - [x] `/simplify` ✅ (four reviewers on the phase's code; fixes below under Learn; `go test ./internal/...` and the exec browser tests pass after them)
   - [x] `TestE2E_ExecStopsThreeTimes`: a run with one high question, a bot's round and a person's round stops at the goal, the question and the review before the merge ✅ (`go test -tags browser ./e2e/ -run TestE2E_ExecStopsThreeTimes`)
   - [x] `TestWatch_GuardedPathStops`, `TestBrief_HighHoldsPush` ✅ (`go test ./internal/execrun/`)
   - [x] `TestE2E_ExecReviewBeforePush`: `--review before-push` stops before the first push ✅
   - [x] `TestE2E_ExecMergeDigest`: the merge page lists both unreviewed pushes and the decisions made without the reviewer, within 390 px ✅
   - [x] `TestWatch_UnchangedStopIsSkipped`, with the timeline note ✅
   - [x] `TestWatch_WaitsUntilQuiet`, `TestWatch_QuietWaitEnds`: one round once the checks finished and two reads agree, 30 minutes at most ✅
-  - [ ] `TestE2E_PaceOffer`: eight quick recommended answers show the offer once; Yes changes `ask` and is kept for the repository
-  - [ ] `TestE2E_SlowRunAsksHighKinds`: a fourth stop shows the question once; an unticked kind's next question goes to the digest; a skipped test still stops the run
-  - [ ] `TestExec_ReversalsRaiseAsk`: two reversals make the next medium decision a card, for this run only
+  - [x] `TestE2E_PaceOffer`: eight quick recommended answers show the offer once; Yes changes `ask` and is kept for the repository ✅ (`go test -tags browser ./e2e/ -run 'TestE2E_PaceOffer$'`)
+  - [x] `TestE2E_SlowRunAsksHighKinds`: a fourth stop shows the question once; an unticked kind's next question goes to the digest; a skipped test still stops the run ✅
+  - [x] `TestExec_ReversalsRaiseAsk`: two reversals make the next medium decision a card, for this run only ✅ (`go test ./internal/execrun/ -run 'Pace|Reversals|AMark'`)
+  - [x] `TestE2E_RunPageAskMe`, `TestRunPage_AskMe`: the run's page sets what stops the run with one tap at 390 px, and the run takes it up at its next step ✅
 - Learn:
   - The review before the merge needed no new page. It is the code review opened at the merge stage: the diff since the last approval, a "To be merged" card and the quiz. The merge page of a run that pushed nothing unseen is unchanged.
   - A run that goes on rests on the checks, so work no command checks is never pushed unseen: the code review opens.
   - An answered high card had to be recorded as settled. Without that, every later round stopped for the same card.
   - The helper that waits for the run page after an approval polled in the page being left, and failed about once in five runs under load. It now starts the poll again in the new page.
+  - Answered cards used up a review's six places, so a later round's decisions were folded into a list. An answered card now takes no place (`TestBrief_AnsweredCardsTakeNoPlace`).
+  - One store serves every review of a run. An answer about the pace is counted by its card and the time it was given, not by the store.
+  - A run asks one question of its own at a time, and a newer one closes the older. The pace cards stand beside the review's question (`exec-page-` ids), and a review carries one pace card at a time: the offer first.
+  - A kept setting was written to the working directory when a run had no library folder. `saveLibJSON` now refuses.
+  - `/simplify` found that the code review's cards were made up to three times in one step, and a second making lost "new" and "changed at your word". They are made once per step for the same work.
 - Drift from the decisions:
   - 17: built for the default only. With `--review before-push` the code review and the last review are still two pages.
   - 1 to 3: a run across several repositories, a `--no-watch` run and a run sent by a team's own commands keep a review before each push.
@@ -317,6 +323,14 @@ Each phase is one pull request, and a run is better after each.
   - An answer to a card handcar made holds for the content it was found in (`TestBrief_AnswerHoldsForTheContentSeen`).
   - 7: any protected file is a high card, not only CI and hook files.
   - A draft pull request needs a host with drafts. Only the gh CLI has them; another host opens the pull request ready for review.
+  - 32, 36: the "Ask me" setting is on the run's page only. A review page has no control for it.
+  - 34, 37: the offer and the question about kinds are cards on the next code review, not pages of their own.
+  - 35: the plan's proposal is a card on the goal and plan page. It applies to this run only.
+  - 38: the kinds are `user`, `data`, `api` and `design`, written by the agent as `[high api]`. What handcar finds itself, and a high decision with no kind, always stop.
+  - `/simplify` findings left for later:
+    - the level and kind tables are spelled out in several places;
+    - the merge stage builds its old page, and the review before the merge then replaces it;
+    - `unseen` and `quickSend` are two flags for one idea in `ship.go`.
   - 20: the release question is unchanged from before this plan. No test of a merge from main in the three-stop run: the base merge is covered by the unit tests of `basemerge.go`.
 
 ### Phase 5: answering (23 to 25)

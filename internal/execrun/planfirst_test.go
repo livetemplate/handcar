@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-const samplePlan = "# Plan\n\nRetry in the refresh call.\n\n## Constraints\n\n- Keep `a.txt` small.\n"
+var samplePlan = "# Plan\n\nRetry in the refresh call.\n\n## Constraints\n\n- Keep `a.txt` small.\n"
 
 // toApproval drives a new run to the page with its goal and plan.
 func toApproval(t *testing.T) *session {

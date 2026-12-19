@@ -797,7 +797,7 @@ func (d Deps) pushReview(ctx context.Context, r *Run) (Stage, error) {
 	for _, line := range strings.Split(commits, "\n") {
 		fmt.Fprintf(d.Out, "PUSH   %s\n", line)
 	}
-	if r.SendWay != "" && r.SendWay != sendGitHub {
+	if !r.opensPR() {
 		target, shown, err := d.sendOther(ctx, r, commit, title, body)
 		if err != nil {
 			return "", &StopError{Reason: fmt.Sprintf("The change could not be sent: %v. It is committed on %s in %s. Once that works, run `%s`.", err, r.Branch, r.Worktree, r.resume)}

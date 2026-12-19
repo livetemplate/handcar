@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"time"
 
 	"github.com/livetemplate/handcar/csv"
 	"github.com/livetemplate/handcar/internal/library"
@@ -341,6 +342,21 @@ func loadQuestionAnswers(path string) map[string]QuestionAnswer {
 		out[questionAnswerKey(a.SetID, a.StepID)] = a
 	})
 	return out
+}
+
+// QuestionAnsweredAt is when the reviewer last answered a step of set id in
+// the store whose CSV is csvPath, or the zero time when they have not.
+func QuestionAnsweredAt(csvPath, id string) time.Time {
+	var at int64
+	for _, a := range loadQuestionAnswers(QuestionAnswersPath(csvPath)) {
+		if a.SetID == id {
+			at = max(at, a.At)
+		}
+	}
+	if at == 0 {
+		return time.Time{}
+	}
+	return time.Unix(0, at)
 }
 
 // saveQuestionAnswers rewrites the answers file atomically. Safe because the

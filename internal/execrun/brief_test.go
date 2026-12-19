@@ -3,6 +3,7 @@ package execrun
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -563,5 +564,30 @@ func TestBuild_LeavesPlanFilesAsksOnce(t *testing.T) {
 	out, r, _ := s.call(true)
 	if r.Stage != StageBuild || !strings.Contains(out, "wants the rest split off") || !strings.Contains(out, followUpFile) {
 		t.Fatalf("stage %q\n%s", r.Stage, out)
+	}
+}
+
+// An answered card takes none of a review's places: the next round's cards
+// each stand alone, up to the same number.
+func TestBrief_AnsweredCardsTakeNoPlace(t *testing.T) {
+	r := &Run{ID: "r-1", Ask: AskAll, BriefSettled: map[string]bool{}}
+	var decided []BriefCard
+	for i := range 4 {
+		decided = append(decided, BriefCard{Agent: true, Level: review.LevelLow, File: "a.go", Line: i + 1, Key: fmt.Sprint("a", i), Text: fmt.Sprint("Decision ", i)})
+	}
+	for _, c := range r.briefCards(nil, decided, "a.go") {
+		r.BriefSettled[c.settled()] = true
+	}
+	for i := range 4 {
+		decided = append(decided, BriefCard{Agent: true, Level: review.LevelLow, File: "b.go", Line: i + 1, Key: fmt.Sprint("b", i), Text: fmt.Sprint("Later decision ", i)})
+	}
+	cards := r.briefCards(nil, decided, "a.go")
+	if len(cards) != 8 {
+		t.Fatalf("%d cards, want 8 of their own: %+v", len(cards), cards)
+	}
+	for _, c := range cards {
+		if c.Rule == "more" || c.Rule == digestRule {
+			t.Errorf("a card that lists others: %+v", c)
+		}
 	}
 }

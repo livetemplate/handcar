@@ -3,6 +3,7 @@ package execrun
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -50,6 +51,11 @@ type RepoSettings struct {
 	Checks   []string `json:"checks,omitempty"`
 	NoChecks bool     `json:"no_checks,omitempty"`
 	Stack    string   `json:"stack,omitempty"`
+	// Ask is which decisions stop a run here, and Kinds the kinds of high
+	// decision the reviewer wants to be asked about; none means every kind
+	// (pace.go).
+	Ask   string   `json:"ask,omitempty"`
+	Kinds []string `json:"kinds,omitempty"`
 	// Rules are the house rules the last approved plan here listed.
 	Rules []HouseRule `json:"rules,omitempty"`
 }
@@ -99,6 +105,10 @@ func loadLibJSON[T any](lib, name string) T {
 
 // saveLibJSON writes v as the library's JSON file name.
 func saveLibJSON(lib, name string, v any) error {
+	if lib == "" {
+		// Never the working directory, which a path joined to "" would be.
+		return errors.New("no library folder to keep " + name + " in")
+	}
 	data, err := json.MarshalIndent(v, "", "  ")
 	if err != nil {
 		return err

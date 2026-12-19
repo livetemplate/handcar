@@ -111,7 +111,7 @@ func TestHouseRules_ThroughARun(t *testing.T) {
 	s.approvePage(approvalFile)
 	out, r, _ := s.call(true)
 	flat := strings.Join(strings.Fields(out), " ")
-	if r.Stage != StageBuild || len(r.Rules) != 3 || !strings.Contains(flat, "Follow them while you work: - Tests beside the code (CONTRIBUTING.md)") || !strings.Contains(flat, "- /code-checks") || strings.Contains(flat, "make-change-request") {
+	if r.Stage != StageBuild || len(r.Rules) != 3 || !strings.Contains(flat, "Follow them while you work. - Tests beside the code (CONTRIBUTING.md)") || !strings.Contains(flat, "- /code-checks") || strings.Contains(flat, "make-change-request") {
 		t.Fatalf("build: stage %q rules %+v\n%s", r.Stage, r.Rules, out)
 	}
 	work(t, r, "done.txt", "ok\n")

@@ -498,7 +498,7 @@ func (d Deps) lastReviews(ctx context.Context, r *Run) (Stage, error) {
 				links = append(links, r.PR)
 				return nil
 			}
-			if r.SendWay != "" && r.SendWay != sendGitHub {
+			if !r.opensPR() {
 				if r.Pushed == r.Committed {
 					return nil // sent by an earlier attempt
 				}

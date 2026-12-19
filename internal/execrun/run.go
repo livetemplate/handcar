@@ -184,6 +184,11 @@ type RepoState struct {
 }
 
 type Run struct {
+	// briefMemo is what the code review's cards were last made from in this
+	// process, and briefSets those cards as questions (brief.go).
+	briefMemo string
+	briefSets []review.QuestionSet
+
 	// RepoState is the first repository of the run, or its only one. It is
 	// embedded, so a saved run of one repository reads as it always has.
 	RepoState
@@ -328,6 +333,8 @@ type Run struct {
 	// SendCard is what the code review's To be committed and pushed card
 	// shows, or "" for a review with no such card: its button is then Commit.
 	SendCard string `json:"send_card,omitempty"`
+	// Pace is what the run has learned about its reviewer's pace (pace.go).
+	Pace Pace `json:"pace,omitzero"`
 	// ReplySeen is the hash of the reply a code review's card showed the
 	// reviewer, who approved it: the only reply sent with no last review.
 	ReplySeen string `json:"reply_seen,omitempty"`

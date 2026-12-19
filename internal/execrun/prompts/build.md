@@ -17,18 +17,18 @@ If the goal itself is wrong, propose a new one and stop:
   {{.Cmd}} exec goal {{.Run}} --file <the whole new goal> --reason "<why>"
 Only the reviewer's approval changes the goal.
 {{if .Checks}}
-When you say you are done, handcar runs these commands in the worktree, and
-the work goes on to the reviewer only if they pass:
+When you say you are done, handcar runs these commands in the worktree.
+The work goes on to the reviewer only if they pass.
 {{range .Checks}}  {{.}}
 {{end}}{{end}}
 {{if .BuildRules}}
-The reviewer approved these house rules for this work. Follow them while you work:
+The reviewer approved the house rules below for this work. Follow them while you work.
 {{.BuildRules}}
 {{end}}{{if .ReviewRules}}
-Before you say you are done, run each of these on your change, fix what it
-reports, and write {{.HouseChecks}}: a part headed "## <its name>" for each,
-with what it found and what you changed. handcar takes the work to the
-reviewer only once that file has a part for every one:
+Before you say you are done, run each check below on your change, and fix
+what it reports. Then write {{.HouseChecks}}. Give each check a part headed
+"## <its name>", with what it found and what you changed. handcar takes the
+work to the reviewer only once that file has a part for every one.
 {{.ReviewRules}}
 {{end}}{{if .Stack}}
 The reviewer wants the change tried in a running dev or test stack before the
@@ -71,6 +71,10 @@ The level says how much the reviewer needs to see it:
     stored data, the architecture, or the scope of the work.
   - medium: a choice between two designs inside the code.
   - low: tests, wording, a refactor, tooling.
+After "high", say which kind it is. The reviewer chooses which kinds stop a
+run. Write "[high user]" for what a user sees or can do, and "[high api]" for
+a public API. Write "[high data]" for stored data, and "[high design]" for
+the architecture.
 When in doubt, take the higher one. handcar raises a level where the change
 itself calls for it; it never lowers one.
 

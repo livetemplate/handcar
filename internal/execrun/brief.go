@@ -57,6 +57,8 @@ type BriefCard struct {
 	Note string `json:"note,omitempty"`
 	// New marks a card no earlier round of this review carried.
 	New bool `json:"new,omitempty"`
+	// Kind is the kind of high decision the agent says this is (pace.go).
+	Kind string `json:"kind,omitempty"`
 	// Seen is the content a card handcar made was found in: the file's blob
 	// for a card on a line, else the work's tree.
 	Seen string `json:"seen,omitempty"`
@@ -126,7 +128,7 @@ var (
 	hunkRE       = regexp.MustCompile(`^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@(.*)$`)
 	decisionAtRE = regexp.MustCompile(`\s(\S+?):(\d+)\.?\s*$`)
 	// A decision's line: "[high] What was built; not what was not (2 hours to redo). file:12"
-	decisionLevelRE = regexp.MustCompile(`^\[(high|medium|low)\]\s*`)
+	decisionLevelRE = regexp.MustCompile(`^\[(high|medium|low)(?:[ :,]+(user|data|api|design))?\]\s*`)
 	decisionAltRE   = regexp.MustCompile(`;\s+not\s+(.+?)(?:\s*\(([^()]*to redo)\))?\.?$`)
 )
 
@@ -252,7 +254,7 @@ func briefDecisions(r *Run, decisions string) []BriefCard {
 		// The agent says how much the decision matters; unsaid, it is medium.
 		c := BriefCard{Rule: "the agent's decision", Agent: true, Level: review.LevelMedium}
 		if m := decisionLevelRE.FindStringSubmatch(text); m != nil {
-			c.Level, text = m[1], text[len(m[0]):]
+			c.Level, c.Kind, text = m[1], m[2], text[len(m[0]):]
 		} else if m := choiceRefRE.FindStringSubmatch(text); m != nil {
 			// The mark is the agent's word and settles nothing. A choice the
 			// reviewer answered with the plan is listed with the question and
@@ -333,6 +335,11 @@ func (r *Run) briefCards(found, decisions []BriefCard, anyFile string) []BriefCa
 	for i := range all {
 		c := &all[i]
 		c.Level = c.level()
+		if c.high() && r.unasked(*c) {
+			// A kind the reviewer chose not to be asked about is listed.
+			c.Level = review.LevelMedium
+			c.Note = "Listed, not asked: you chose not to be asked about " + strings.ToLower(kindLabel(c.Kind)) + "."
+		}
 		if c.Agent && c.File != "" {
 			// The agent can raise a level, and cannot lower what a rule found
 			// at the same place.
@@ -354,7 +361,7 @@ func (r *Run) briefCards(found, decisions []BriefCard, anyFile string) []BriefCa
 	}
 	var high, rest []BriefCard
 	for _, c := range all {
-		if c.high() {
+		if r.alone(c) {
 			if !c.Agent && c.File == "" {
 				c.File = anyFile // a finding about no one file is shown on a changed one
 			}
@@ -363,15 +370,23 @@ func (r *Run) briefCards(found, decisions []BriefCard, anyFile string) []BriefCa
 			rest = append(rest, c)
 		}
 	}
+	// An answered card stays where it is and takes none of the review's places:
+	// those are for what the reviewer has yet to answer.
 	var placed, over []BriefCard
+	open := 0
 	for _, c := range groupFindings(high) {
-		if c.File != "" && len(placed) < briefMax-1 {
+		c.ID = r.cardID(c)
+		switch {
+		case c.File != "" && r.BriefSettled[c.settled()]:
 			placed = append(placed, c)
-		} else {
+		case c.File != "" && open < briefMax-1:
+			placed = append(placed, c)
+			open++
+		default:
 			over = append(over, c)
 		}
 	}
-	if len(over) == 1 && over[0].File != "" && len(placed) < briefMax {
+	if len(over) == 1 && over[0].File != "" && open < briefMax {
 		placed, over = append(placed, over[0]), nil
 	}
 	if over != nil {
@@ -640,6 +655,12 @@ func (d Deps) cardsFor(ctx context.Context, r *Run, tree, decisions string) ([]B
 	return cards, nil
 }
 
+// informs reports whether c only tells the reviewer something: the list of
+// what was decided, and what is sent or merged. Such a card holds no approval.
+func (c BriefCard) informs() bool {
+	return c.Rule == digestRule || c.Rule == sendRule || c.Rule == mergeRule
+}
+
 // settled is the key the reviewer's answer to c is kept under: the card, and
 // for what handcar found, the content it was found in. A later change there
 // asks again.
@@ -656,11 +677,19 @@ func (d Deps) briefQuestions(ctx context.Context, r *Run) ([]review.QuestionSet,
 	if !r.M4 {
 		return nil, nil
 	}
+	d.takePace(ctx, r) // what the reviewer set counts from this question on
 	tree, err := workTree(ctx, d.path(r, "brief.index"), r)
 	if err != nil {
 		return nil, err
 	}
 	decisions, _ := os.ReadFile(d.path(r, decisionsFile))
+	// One step can come here more than once for the same work. The cards are
+	// made once: what a first making says ("new", "changed at your word") is
+	// used up by it.
+	memo := fmt.Sprintf("%s:%s:%s:%v:%d:%d", tree, hashBytes(decisions), r.asks(), r.Pace.Kinds, len(r.BriefSettled), len(r.BriefBack))
+	if r.briefMemo == memo {
+		return r.briefSets, nil
+	}
 	if r.Brief, err = d.cardsFor(ctx, r, tree, string(decisions)); err != nil {
 		return nil, err
 	}
@@ -703,6 +732,7 @@ func (d Deps) briefQuestions(ctx context.Context, r *Run) ([]review.QuestionSet,
 		}
 		out = append(out, c.question())
 	}
+	r.briefMemo, r.briefSets = memo, out
 	return out, nil
 }
 
@@ -719,7 +749,8 @@ func (d Deps) briefAfterApproval(r *Run) (back []string, hold string) {
 		r.BriefSettled[id] = true
 	}
 	// judge reads c's answer: whether it lets c stand, or asks for a change.
-	judge := func(c BriefCard) (fine, changed bool) {
+	var answers []paceAnswer // what was answered, for the pace
+	judge := func(c BriefCard, alone bool) (fine, changed bool) {
 		picked, typed, err := d.Reviews.StepAnswer(r.ReviewStore, c.ID, "judge")
 		typed = strings.TrimSpace(typed)
 		change := typed != "" || (len(picked) > 0 && !slices.Contains(picked, briefFine))
@@ -754,8 +785,11 @@ func (d Deps) briefAfterApproval(r *Run) (back []string, hold string) {
 				r.BriefReversed = map[string]bool{}
 			}
 			r.BriefReversed[c.stable()] = true
-		case len(picked) == 0 && c.high():
+		case len(picked) == 0 && alone:
 			open++
+		}
+		if c.Rule != digestRule && (len(picked) > 0 || typed != "") {
+			answers = append(answers, paceAnswer{card: c, fine: !change, alone: alone})
 		}
 		return len(picked) > 0 && !change, change
 	}
@@ -763,17 +797,20 @@ func (d Deps) briefAfterApproval(r *Run) (back []string, hold string) {
 		if c.File == "" {
 			continue
 		}
-		stands, _ := judge(c)
+		// A card of its own holds the approval at the level the run asks
+		// about. The card that shows what is sent informs, and holds nothing.
+		stands, _ := judge(c, !c.informs() && r.alone(c))
 		if stands && c.Rule != digestRule {
 			settle(c.settled()) // answered: a later round does not stop the run for it
 		}
 		for _, e := range c.Entries {
 			// Let stand by its own answer, or with the whole digest.
-			if fine, changed := judge(e); fine || (stands && !changed) {
+			if fine, changed := judge(e, false); fine || (stands && !changed) {
 				settle(e.ID)
 			}
 		}
 	}
+	d.paceFrom(r, answers)
 	if back != nil || open == 0 {
 		return back, ""
 	}

@@ -38,6 +38,7 @@ type fakeReviews struct {
 	// cards and cardTyped are the answers to single brief cards, by id.
 	cards     map[string][]string
 	cardTyped map[string]string
+	at        map[string]time.Time // when a card was answered
 }
 
 func (f *fakeReviews) Open(_ context.Context, o OpenRequest) (Review, error) {
@@ -61,6 +62,8 @@ func (f *fakeReviews) Handled(_, id string) bool { return f.handled[id] }
 func (f *fakeReviews) Answer(string, string) ([]string, string, error) {
 	return f.picked, f.typed, nil
 }
+
+func (f *fakeReviews) AnsweredAt(_, id string) time.Time { return f.at[id] }
 
 func (f *fakeReviews) StepAnswer(_, id, step string) ([]string, string, error) {
 	if picked, ok := f.cards[id]; ok {

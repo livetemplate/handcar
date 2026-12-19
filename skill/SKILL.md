@@ -1079,6 +1079,10 @@ checks what you did and prints the next task. Repeat until it prints `STOP` or
   the merge. So a code review or a last review may not open: do the task
   `exec next` prints, and do not ask the user for an approval it did not ask
   for. Mark each decision honestly: a run that goes on rests on your levels.
+- **A high decision names its kind**, as the build task says: `[high user]`,
+  `[high data]`, `[high api]` or `[high design]`. The user chooses which
+  kinds stop a run, and how much they are asked. A `PACE` line says when that
+  changes. Do not change it for them, and do not lower a level to avoid a stop.
 - **After the pull request opens** the run watches it. Run the `watch` task's
   command in the background. A `fix` task says whether to commit, and whether
   the fix is pushed with no review.
