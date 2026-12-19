@@ -384,12 +384,13 @@ func (d Deps) lastReviews(ctx context.Context, r *Run) (Stage, error) {
 	// reviewer reads it on the last review first.
 	goes := r.goesOn()
 	auto := quickSend(r)
+	// Read once: what decides here is what the page carries.
+	replyNow := d.reply(r)
 	if goes {
 		// Commit and push is no proof that a person approved: a run that
 		// goes on takes it by itself. So the reply decides, and only one a
 		// code review's card showed the reviewer is sent unread.
-		reply := d.reply(r)
-		auto = reply == "" || hashBytes([]byte(reply)) == r.ReplySeen
+		auto = replyNow == "" || hashBytes([]byte(replyNow)) == r.ReplySeen
 	}
 	var approvedText string
 	if r.PushApproved != "" && hashBytes(data) == r.PushApproved {
@@ -425,8 +426,8 @@ func (d Deps) lastReviews(ctx context.Context, r *Run) (Stage, error) {
 					}
 					// A reply is public text, so it is on the page that is approved,
 					// with the repository whose pull request it goes on.
-					if reply, err := os.ReadFile(d.path(r, repliesFile)); err == nil && strings.TrimSpace(string(reply)) != "" && i == r.Commented {
-						body += "\n\n" + replyHeading + "\n\n" + strings.TrimSpace(string(reply))
+					if replyNow != "" && i == r.Commented {
+						body += "\n\n" + replyHeading + "\n\n" + replyNow
 					}
 					page.WriteString(repoHeading(r.Name) + "\n\n" + body + "\n\n" + pushMarker + "\n\n" + strings.TrimSpace(summary) + "\n\n")
 					return nil
@@ -496,6 +497,11 @@ func (d Deps) lastReviews(ctx context.Context, r *Run) (Stage, error) {
 		texts[i] = pr{strings.TrimSpace(strings.TrimLeft(title, "# ")), strings.TrimSpace(body), strings.TrimSpace(reply)}
 		if texts[i].title == "" {
 			return altered()
+		}
+		// A page nobody read sends no reply but the one a code review showed.
+		if reply := texts[i].reply; goes && auto && reply != "" && hashBytes([]byte(reply)) != r.ReplySeen {
+			r.PushApproved = ""
+			return StageCodeReview, nil
 		}
 		// Every repository is checked before any is pushed.
 		var moved bool
