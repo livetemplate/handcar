@@ -394,6 +394,7 @@ Each phase is one pull request, and a run is better after each.
   - Guard for 42: the approval holds the whole pull request text too (`mergeApproval`, `TestMergeApproval_IsForTheTreeAndTheText`), so a text changed after the review opens the merge page.
   - Guard for 40, from the security review: in the one review a path starts with its repository's name, and the CI-file rule missed it. It now reads the path inside the repository (`TestMultiRepo_CIChangeStopsARunThatGoesOn`). A page nobody reads cuts the pull request text at the reply heading, so the text cannot add a reply (`TestMultiRepo_ARoundThatGoesOnPostsNoReplyFromTheText`). "Commit and push" taken by the run is no proof that a person approved, so a reply is sent unread only when a code review's card showed it (`ReplySeen`).
   - Left from `/simplify`: `goOnAll` and `reviewAllBeforeMerge` stand beside `goOn` and `reviewBeforeMerge` where one function taking the repositories' names would do; "print the note and record it" is written out at each site.
+  - The full browser suite found that the fix for #376 showed a comment past the end of a file twice: in its end-of-file block and in the last Markdown block. Such a comment or suggestion now joins no block (`TestE2E_AnchorPastEOF`, `TestE2E_SuggestionPastEOF`).
   - Guard for 43: the tags are fetched into a repository of exec's own, and `landed` decides whether a tag holds the change, the same test the watch uses for the base branch.
 
 ## Constraints

@@ -422,5 +422,5 @@ func (s HandcarState) lineHasRow(line int) bool {
 // rendered block (Markdown or the HTML preview), like BlockComments, so they
 // render under their block and count toward its marker.
 func (s HandcarState) BlockQuestions() map[string][]QuestionCard {
-	return groupByBlock(s, s.lineQuestionCards(), func(c QuestionCard) int { return c.ToLine })
+	return groupByBlock(s, s.lineQuestionCards(), func(c QuestionCard) int { return c.ToLine }, nil)
 }

@@ -103,6 +103,13 @@ func (s HandcarState) pastEndRule() func(side string, toLine int) bool {
 	}
 }
 
+// pastEnd is pastEndRule for a view that may show no file.
+func (s HandcarState) pastEnd(side string, toLine int) bool {
+	return s.CurrentDiff != nil && s.pastEndRule()(side, toLine)
+}
+
+func (s HandcarState) suggestionPastEnd(sg Suggestion) bool { return s.pastEnd(sg.Side, sg.ToLine) }
+
 // PastEndComments / PastEndSuggestions are the end-of-file block's cards.
 func (s HandcarState) PastEndComments() []Comment {
 	cs, _ := s.pastEndSet()
@@ -377,7 +384,7 @@ func (s HandcarState) HiddenSuggestionBlocks() map[string]*HiddenMark {
 		return nil
 	}
 	out := map[string]*HiddenMark{}
-	for key, in := range groupByBlock(s, sgs, func(sg Suggestion) int { return sg.ToLine }) {
+	for key, in := range groupByBlock(s, sgs, func(sg Suggestion) int { return sg.ToLine }, s.suggestionPastEnd) {
 		for _, sg := range in {
 			markAt(out, key, sg.ID)
 		}
@@ -922,19 +929,23 @@ func (s HandcarState) FileComments() []Comment {
 // one block instead of every block's copy of the whole file's list. Zero-arg;
 // nil when none.
 func (s HandcarState) BlockComments() map[string][]Comment {
-	return groupByBlock(s, s.FileComments(), func(c Comment) int { return c.ToLine })
+	return groupByBlock(s, s.FileComments(), func(c Comment) int { return c.ToLine }, func(c Comment) bool { return s.pastEnd(c.Side, c.ToLine) })
 }
 
 // BlockSuggestions is BlockComments for FileSuggestions.
 func (s HandcarState) BlockSuggestions() map[string][]Suggestion {
-	return groupByBlock(s, s.FileSuggestions(), func(sg Suggestion) int { return sg.ToLine })
+	return groupByBlock(s, s.FileSuggestions(), func(sg Suggestion) int { return sg.ToLine }, s.suggestionPastEnd)
 }
 
 // groupByBlock files each item under every block of the showing block view
 // (rendered Markdown, or the HTML preview's comment anchors) whose source range
 // holds its line, keyed by markdownBlockKey, in the items' order. Blocks with no
 // items have no entry. This is the one place the block-membership rule lives.
-func groupByBlock[T any](s HandcarState, items []T, line func(T) int) map[string][]T {
+//
+// elsewhere, when not nil, names the items another part of the page shows
+// when their line is in no block: a comment or a suggestion past the end of
+// the file is in the end-of-file block. Such an item joins no block here.
+func groupByBlock[T any](s HandcarState, items []T, line func(T) int, elsewhere func(T) bool) map[string][]T {
 	if len(items) == 0 {
 		return nil
 	}
@@ -959,6 +970,9 @@ func groupByBlock[T any](s HandcarState, items []T, line func(T) int) map[string
 	for _, it := range items {
 		l := line(it)
 		if slices.ContainsFunc(md, func(b gitdiff.MarkdownBlock) bool { return l >= b.StartLine && l <= b.EndLine }) {
+			continue
+		}
+		if elsewhere != nil && elsewhere(it) {
 			continue
 		}
 		home[l] = 0

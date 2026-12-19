@@ -320,7 +320,7 @@ func (s HandcarState) QuizByEndLine() map[int][]QuizItem {
 // rendered block (Markdown or the HTML preview), like BlockComments, so a quiz
 // question renders under its block there too.
 func (s HandcarState) BlockQuizItems() map[string][]QuizItem {
-	return groupByBlock(s, s.lineQuizItems(), func(it QuizItem) int { return it.EndLine() })
+	return groupByBlock(s, s.lineQuizItems(), func(it QuizItem) int { return it.EndLine() }, nil)
 }
 
 // lineQuizItems is the open file's quiz questions with a line in the diff: the
