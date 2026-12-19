@@ -35,7 +35,7 @@ func TestE2E_ExecAdoptedPlan(t *testing.T) {
 	mustWrite(t, e.repo, "a.txt", "one\nby hand\n")
 	out := e.start("--adopt", e.repo, "--plan", file, "sign the user out when a refresh fails")
 	p, diag := e.review(out, "goal-review.log")
-	e.open(p, checksCard, diag)
+	e.open(p, settingsCard, diag)
 	var body string
 	if err := chromedp.Run(p.ctx, chromedp.Text(`body`, &body, chromedp.ByQuery)); err != nil {
 		t.Fatalf("read the page: %v%s", err, diag())

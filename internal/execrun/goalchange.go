@@ -13,7 +13,6 @@ import (
 
 	"github.com/livetemplate/handcar/internal/library"
 	"github.com/livetemplate/handcar/internal/names"
-	"github.com/livetemplate/handcar/internal/review"
 )
 
 // A run's goal is approved before the work, and the work can show it was
@@ -206,18 +205,13 @@ func (d Deps) goalChange(ctx context.Context, r *Run) (Stage, error) {
 	if err != nil {
 		return "", err
 	}
-	before, current, found := cutGoal(string(data))
+	_, _, found := cutGoal(string(data))
 	if !found {
 		return "", &StopError{Reason: "The goal change page lost the line that starts the new goal. Delete " + path + " and run `" + r.resume + "`."}
 	}
-	proposed := ParseGoal(current)
-	asked := checksQuestionFor(proposed)
-	if asked != nil {
-		asked.File = changeFile
-		asked.FromLine = strings.Count(before, "\n") + proposed.DoneLine
-		asked.ToLine = asked.FromLine
-	}
-	approvedText, outcome, err := d.reviewOutcome(ctx, r, path, "the goal change", asked,
+	// The page shows the commands the new goal adds or drops, and approving the
+	// change approves them: no question is asked. A run set to run none stays so.
+	approvedText, outcome, err := d.reviewOutcome(ctx, r, path, "the goal change", nil,
 		"Change the goal only below the line `"+goalMarker+"`, as their comments ask, and keep the lines above it.")
 	if err != nil && outcome != ReviewEndedUnapproved {
 		return "", err
@@ -255,14 +249,7 @@ func (d Deps) goalChange(ctx context.Context, r *Run) (Stage, error) {
 	// Approved with no change, nothing is ruled on: the run goes back to where
 	// it was, and a pause asks its question again. An answer about the commands
 	// or the stack that differs from the run's is a ruling, and is applied below.
-	same := goalDiff(withoutBanner(string(now)), next) == nil
-	if same && asked != nil {
-		var err error
-		if same, err = d.answersStand(r, asked); err != nil {
-			return "", err // not knowing the answer must not drop it
-		}
-	}
-	if same {
+	if goalDiff(withoutBanner(string(now)), next) == nil {
 		finish()
 		fmt.Fprintln(d.Out, "GOAL   approved with no change; the goal stands")
 		if fromPause {
@@ -274,8 +261,8 @@ func (d Deps) goalChange(ctx context.Context, r *Run) (Stage, error) {
 	// A file the old goal protected and the new one still names keeps the
 	// content it had at approval: a change made since is not accepted unseen.
 	was := r.Locked
-	// The change asked about its commands only: the stack answer stands.
-	if err := d.acceptGoal(ctx, r, ParseGoal(next), checksQuestionFor(ParseGoal(next))); err != nil {
+	// What the run does about commands and the stack stands.
+	if err := d.acceptGoal(ctx, r, ParseGoal(next), nil); err != nil {
 		return "", err
 	}
 	for file, sum := range was {
@@ -302,16 +289,6 @@ func (d Deps) goalChange(ctx context.Context, r *Run) (Stage, error) {
 	}
 	// The work may not be finished: the agent carries on, then the checks run.
 	return StageBuild, nil
-}
-
-// answersStand reports whether the reviewer's answer to the question asked
-// on the goal change leaves the run's commands and stack as they are.
-func (d Deps) answersStand(r *Run, asked *review.QuestionSet) (bool, error) {
-	if asked.ID != r.AskedQuestion {
-		return false, nil // acceptGoal stops on it
-	}
-	skip, stack, err := d.checksAnswer(r, asked)
-	return skip == r.SkipChecks && stack == r.Stack, err
 }
 
 // wrap breaks text into lines of at most width characters where it has spaces.

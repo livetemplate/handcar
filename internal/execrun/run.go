@@ -269,7 +269,10 @@ type Run struct {
 	// kept-answers card the open goal and plan page shows, "" when it asks
 	// the questions themselves.
 	KeptTicket string `json:"kept_ticket,omitempty"`
-	KeptAsked  string `json:"kept_asked,omitempty"`
+	// AskAgain: the reviewer asked for the settings questions, so the page
+	// decides none of them for this run.
+	AskAgain  bool   `json:"ask_again,omitempty"`
+	KeptAsked string `json:"kept_asked,omitempty"`
 	// BriefReversed is the cards whose answer sent the work back, until the
 	// next review says so on them.
 	BriefReversed map[string]bool `json:"brief_reversed,omitempty"`

@@ -9,13 +9,21 @@ import (
 	"github.com/livetemplate/handcar/internal/review"
 )
 
-// The goal and plan page asks three things on every run: whether the goal's
-// commands run, whether to try the change in a dev stack, and whether to
-// update the ticket. The answers are kept for the repository (and the ticket's
-// for its tracker), so a later run shows them as one card and asks nothing.
+// The goal and plan page used to ask three things on every run: whether the
+// goal's commands run, whether to try the change in a dev stack, and whether
+// to update the ticket. Where the answer is plain, handcar decides it and the
+// page shows one card with the result:
+//   - the goal's commands run, because approving the goal approves them;
+//   - the stack is the one found in the repository, or none;
+//   - a ticket that lives in the repository's own remote gets its note.
+//
+// An answer the reviewer gave on an earlier run still wins (it is kept for the
+// repository, and the ticket's for its tracker). A case that is not plain, such
+// as a ticket in another repository, is asked as before.
 const (
 	keptQuestion = besideQuestion + "kept-"
 	keptKeep     = "Keep them"
+	keptGoAhead  = "Go ahead"
 	keptAsk      = "Ask me again"
 	keptNoStack  = "none"
 	// ticketSendKey is where a tracker's kept Send or Skip sits, beside its
@@ -30,51 +38,76 @@ type kept struct {
 	stack  string // the stack's command, or "" for none
 	ticket string // keptSend or keptSkip; "" with no ticket
 	lines  []string
+	// decided is set when some answer is handcar's decision, not one the
+	// reviewer gave on an earlier run.
+	decided bool
 }
 
-// keptFor is the kept answers when they cover everything the page would ask
-// for goal g, or nil when something has no answer yet. A kept "Run them"
-// covers only the very commands the reviewer let run: a goal with a command
-// they have not seen is asked about.
-func (d Deps) keptFor(ctx context.Context, r *Run, g Goal) *kept {
-	if d.Library == "" || r.Workspace != "" || r.Repo == "" {
+// keptDirs are the checkouts the run works in, or its one repository.
+func keptDirs(r *Run, plan string) []string {
+	dirs := checkouts(r, plan)
+	if len(dirs) == 0 && r.Workspace == "" && r.Repo != "" {
+		dirs = []string{r.Repo}
+	}
+	return dirs
+}
+
+// keptFor is the answers the page stands on for goal g: the ones an earlier
+// run kept, and handcar's decision for each the reviewer never gave. It is nil
+// when some question is not plain and must be asked, or when the reviewer
+// asked to be asked again. Only a single repository has answers kept for it.
+func (d Deps) keptFor(ctx context.Context, r *Run, g Goal, plan string) *kept {
+	if d.Library == "" || r.AskAgain {
 		return nil
 	}
-	s := loadRepoSettings(d.Library)[repoKey(ctx, r.Repo)]
+	dirs := keptDirs(r, plan)
+	var s RepoSettings
+	if len(dirs) == 1 {
+		s = loadRepoSettings(d.Library)[repoKey(ctx, dirs[0])]
+	}
 	k := &kept{}
 	if checks := g.Checks(); len(checks) > 0 {
-		switch {
-		case s.NoChecks:
+		if s.NoChecks {
 			k.skip = true
 			k.lines = append(k.lines, "• Checks: no command is run.")
-		case slices.ContainsFunc(checks, func(c string) bool { return !slices.Contains(s.Checks, c) }):
-			return nil
-		default:
+		} else {
+			// The reviewer approves these commands by approving the goal, and
+			// the card lists them. A goal edited on the page is another card.
+			k.decided = k.decided || slices.ContainsFunc(checks, func(c string) bool { return !slices.Contains(s.Checks, c) })
 			k.lines = append(k.lines, "• Checks: handcar runs `"+strings.Join(checks, "`, `")+"` after each round of work.")
 		}
 	}
 	if r.M3 {
-		switch s.Stack {
-		case "":
-			return nil
-		case keptNoStack:
+		stack := s.Stack
+		if stack == "" {
+			stack, k.decided = r.StackFound, true
+		}
+		if stack == "" || stack == keptNoStack {
 			k.lines = append(k.lines, "• Dev stack: none.")
-		default:
-			k.stack = s.Stack
-			k.lines = append(k.lines, "• Dev stack: the change is tried in `"+s.Stack+"` before the code review.")
+		} else {
+			k.stack = stack
+			k.lines = append(k.lines, "• Dev stack: the change is tried in `"+stack+"` before the code review.")
 		}
 	}
 	if _, key, ok := d.tracker(r); ok {
-		m := loadTicketMaps(d.Library)[key]
-		switch m[ticketSendKey] {
+		switch loadTicketMaps(d.Library)[key][ticketSendKey] {
 		case keptSend:
 			k.ticket = keptSend
-			k.lines = append(k.lines, "• Ticket: "+r.Input+" is moved and gets a note at each step.")
 		case keptSkip:
 			k.ticket = keptSkip
-			k.lines = append(k.lines, "• Ticket: "+r.Input+" is left as it is.")
 		default:
-			return nil
+			// Only a ticket in the repository's own remote is sent to without
+			// a question: a note elsewhere reaches people the reviewer may not
+			// know.
+			if !ownsTicket(ctx, dirs, key) {
+				return nil
+			}
+			k.ticket, k.decided = keptSend, true
+		}
+		if k.ticket == keptSend {
+			k.lines = append(k.lines, "• Ticket: "+r.Input+" gets a note at each step.")
+		} else {
+			k.lines = append(k.lines, "• Ticket: "+r.Input+" is left as it is.")
 		}
 	}
 	if k.lines == nil {
@@ -83,16 +116,52 @@ func (d Deps) keptFor(ctx context.Context, r *Run, g Goal) *kept {
 	return k
 }
 
+// ownsTicket reports whether the tracker key (host/owner/name) is the origin
+// of one of dirs.
+func ownsTicket(ctx context.Context, dirs []string, key string) bool {
+	for _, dir := range dirs {
+		if remoteKey(repoKey(ctx, dir)) == strings.ToLower(key) {
+			return true
+		}
+	}
+	return false
+}
+
+// remoteKey is a remote's address as host/owner/name, so an https and an ssh
+// address of one repository are equal.
+func remoteKey(url string) string {
+	u := strings.ToLower(strings.TrimSpace(url))
+	hasScheme := false
+	if _, r, ok := strings.Cut(u, "://"); ok {
+		u, hasScheme = r, true
+	}
+	if _, r, ok := strings.Cut(u, "@"); ok {
+		u = r
+	}
+	if hasScheme {
+		// host:port/path: the port is not part of the name.
+		host, path, _ := strings.Cut(u, "/")
+		host, _, _ = strings.Cut(host, ":")
+		u = host + "/" + path
+	} else {
+		u = strings.Replace(u, ":", "/", 1) // scp style: host:owner/name
+	}
+	return strings.TrimSuffix(strings.TrimSuffix(u, "/"), ".git")
+}
+
 // question is the one card that shows the kept answers. Left unanswered, they
 // stand: the card holds nothing. Its id holds what it shows, so answers that
 // changed since are another card.
 func (k *kept) question(r *Run) review.QuestionSet {
-	rec := 0
+	rec, head, keep := 0, "Kept from the last run here:", keptKeep
+	if k.decided {
+		head, keep = "Settings for this run:", keptGoAhead
+	}
 	return review.QuestionSet{ID: keptQuestion + hashBytes([]byte(r.ID + "\n" + strings.Join(k.lines, "\n")))[:10], File: approvalFile, NoWork: true, Kind: review.QuestionKindFile, Level: review.LevelLow,
 		Steps: []review.QuestionStep{{ID: "keep", Header: "Settings",
-			Prompt: "Kept from the last run here:\n" + strings.Join(k.lines, "\n") + "\n\nKeep them?",
+			Prompt: head + "\n" + strings.Join(k.lines, "\n") + "\n\n" + keep + "?",
 			Options: []review.QuestionOption{
-				{Label: keptKeep},
+				{Label: keep},
 				{Label: keptAsk, Detail: "The page opens again with each question."},
 			}, Recommended: &rec}}}
 }

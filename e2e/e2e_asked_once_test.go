@@ -19,48 +19,78 @@ const (
 	choiceCard = `[id^="qs-exec-page-choice-"]`
 )
 
-// TestE2E_ExecSecondRunAsksNoSettings: the first run on a repository asks
-// whether the goal's commands run and whether to use a dev stack. A second
-// run there shows the kept answers on one card, asks neither again, and goes
-// on with them when the reviewer approves without touching the card.
-func TestE2E_ExecSecondRunAsksNoSettings(t *testing.T) {
+// TestE2E_SettingsCardDecided: the card that shows what the page decided says
+// what it decided and fits a 390px screen.
+func TestE2E_SettingsCardDecided(t *testing.T) {
 	e := newExecRun(t)
 	out := e.start("--no-watch", "--repo", e.repo, "sign the user out when a refresh fails")
 	p, diag := e.review(out, "goal-review.log")
-	e.open(p, checksCard, diag)
-	if n := evalInt(t, p, `document.querySelectorAll('`+keptCard+`').length`); n != 0 {
-		t.Fatalf("the first run shows a kept card%s", diag())
-	}
-	answerGoalQuestion(t, p, 1, diag)
-	e.end(p, "approveAndEnd", execrun.ReviewApproved, diag)
-	if out = e.exec("next", e.id); !strings.Contains(out, "1 check(s) will be run") || !strings.Contains(out, "DO     build") {
-		t.Fatalf("the first run after approval:\n%s", out)
-	}
-
-	out = e.start("--no-watch", "--repo", e.repo, "show the sign-in page after a sign-out")
-	p, diag = e.review(out, "goal-review-2.log")
 	e.open(p, keptCard, diag)
+	if n := evalInt(t, p, `document.querySelectorAll('`+checksCard+`').length`); n != 0 {
+		t.Fatalf("the page asks about the commands%s", diag())
+	}
 	phoneWidth(t, p, diag)
 	captureShot(t, p.ctx, "exec-kept-settings")
 	got := evalStr(t, p, `document.querySelector('`+keptCard+`').innerText`)
-	for _, want := range []string{"Kept from the last run here", "go test ./auth/...", "Dev stack: none", "Keep them", "Ask me again"} {
+	for _, want := range []string{"Settings for this run", "go test ./auth/...", "Dev stack: none", "Go ahead", "Ask me again"} {
 		if !strings.Contains(got, want) {
-			t.Errorf("the kept card has no %q: %q%s", want, got, diag())
+			t.Errorf("the card has no %q: %q%s", want, got, diag())
 		}
 	}
-	if n := evalInt(t, p, `document.querySelectorAll('`+checksCard+`').length`); n != 0 {
-		t.Errorf("the second run asks about the commands again%s", diag())
-	}
 	if w := evalInt(t, p, `Math.round(Math.max(...[...document.querySelectorAll('`+keptCard+` *')].map(n => n.getBoundingClientRect().right)))`); w > 390 {
-		t.Errorf("the kept card reaches %dpx on a 390px screen%s", w, diag())
+		t.Errorf("the card reaches %dpx on a 390px screen%s", w, diag())
 	}
 	if err := chromedp.Run(p.ctx, chromedp.EmulateReset()); err != nil {
 		t.Fatal(err)
 	}
-	// Approved with the card untouched: the kept answers stand.
+}
+
+// TestE2E_ExecSettingsDecided: the goal and plan page does not ask whether the
+// goal's commands run or whether to use a dev stack. It decides, and shows the
+// result on one card that fits a phone. Approving with the card untouched goes
+// on with it. Ask me again opens the page with the questions; what the
+// reviewer answers there is kept, and a later run shows it as kept.
+func TestE2E_ExecSettingsDecided(t *testing.T) {
+	e := newExecRun(t)
+	out := e.start("--no-watch", "--repo", e.repo, "sign the user out when a refresh fails")
+	p, diag := e.review(out, "goal-review.log")
+	e.open(p, keptCard, diag)
+	if n := evalInt(t, p, `document.querySelectorAll('`+checksCard+`').length`); n != 0 {
+		t.Fatalf("the first run asks about the commands%s", diag())
+	}
+	// Approved with the card untouched: the decision stands, and the commands run.
 	e.end(p, "approveAndEnd", execrun.ReviewApproved, diag)
 	if out = e.exec("next", e.id); !strings.Contains(out, "1 check(s) will be run") || !strings.Contains(out, "DO     build") {
-		t.Fatalf("the second run after approval:\n%s%s", out, diag())
+		t.Fatalf("the first run after approval:\n%s%s", out, diag())
+	}
+	if kept := keptRepos(t, e.repo)[e.repo]; kept["no_checks"] != nil || kept["checks"] != nil {
+		t.Errorf("a decision was kept as an answer: %v", kept)
+	}
+
+	// Ask me again: the page opens again with the commands question.
+	out = e.start("--no-watch", "--repo", e.repo, "show the sign-in page after a sign-out")
+	p, diag = e.review(out, "goal-review-2.log")
+	e.open(p, keptCard, diag)
+	tapIn(t, p, keptCard+` .question-option-form:nth-of-type(2) button[name='pickQuestionOption']`, "ask me again", diag)
+	e.end(p, "approveAndEnd", execrun.ReviewApproved, diag)
+	out = e.exec("next", e.id)
+	if !strings.Contains(out, "opens again") {
+		t.Fatalf("Ask me again did not open the page again:\n%s%s", out, diag())
+	}
+	p, diag = e.review(out, "goal-review-3.log")
+	e.open(p, checksCard, diag)
+	answerGoalQuestion(t, p, 2, diag)
+	e.end(p, "approveAndEnd", execrun.ReviewApproved, diag)
+	if out = e.exec("next", e.id); !strings.Contains(out, "no command will be run") {
+		t.Fatalf("the answer was not used:\n%s%s", out, diag())
+	}
+
+	// The next run shows what was answered as kept.
+	out = e.start("--no-watch", "--repo", e.repo, "show the sign-out time")
+	p, diag = e.review(out, "goal-review-4.log")
+	e.open(p, keptCard, diag)
+	if got := evalStr(t, p, `document.querySelector('`+keptCard+`').innerText`); !strings.Contains(got, "no command is run") {
+		t.Errorf("the kept answer is not shown: %q%s", got, diag())
 	}
 }
 

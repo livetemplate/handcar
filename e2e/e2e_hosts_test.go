@@ -39,7 +39,7 @@ func keptRepos(t *testing.T, repo string) map[string]map[string]any {
 
 // keepRepo keeps value under key for remote in repo's exec-repos.json, as the
 // reviewer's earlier answer would.
-func keepRepo(t *testing.T, repo, remote, key, value string) {
+func keepRepo(t *testing.T, repo, remote, key string, value any) {
 	t.Helper()
 	kept := keptRepos(t, repo)
 	if kept[remote] == nil {
@@ -83,7 +83,7 @@ func TestE2E_ExecHostFound(t *testing.T) {
 	if err := chromedp.Run(p.ctx, chromedp.WaitVisible(hostCard+`.is-sent`, chromedp.ByQuery)); err != nil {
 		t.Fatalf("answer not sent: %v%s", err, diag())
 	}
-	answerGoalQuestion(t, p, 2, diag)
+	answerGoalQuestion(t, p, 1, diag)
 	e.end(p, "approveAndEnd", execrun.ReviewApproved, diag)
 	e.exec("next", e.id)
 

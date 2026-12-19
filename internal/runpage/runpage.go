@@ -9,6 +9,7 @@ package runpage
 
 import (
 	"bytes"
+	"context"
 	"crypto/rand"
 	"crypto/sha256"
 	"crypto/subtle"
@@ -298,6 +299,8 @@ type view struct {
 	// once the run has ended. Raised is why handcar asks more for this run.
 	Pace   []paceView
 	Raised string
+	// PaceNote says the level in force is saved for the repository, or will be.
+	PaceNote string
 	// Status says who the run waits on; nil once it has ended.
 	Status *execrun.Status
 	// PlanDone of PlanTotal steps of the plan's progress tracker are ticked;
@@ -414,6 +417,7 @@ func (s Server) page(w http.ResponseWriter, run *execrun.Run, name string, now r
 		} {
 			v.Pace = append(v.Pace, paceView{Level: l.level, Label: execrun.AskLabel(l.level), Note: l.note, On: l.level == now})
 		}
+		v.PaceNote = s.Store.PaceNote(context.Background(), run, now)
 		if c, ok := s.Store.PendingPace(run.ID); !ok || !c.Undo {
 			v.Raised = run.Pace.Raised
 		}

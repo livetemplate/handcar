@@ -39,7 +39,7 @@ func stopsThreeTimes(t *testing.T) {
 	out := e.start("--review", "before-merge", "--no-plan", "--repo", e.repo, "retry the login once")
 	p, diag := e.review(out, "goal-review.log")
 	stops++
-	e.open(p, checksCard, diag)
+	e.open(p, settingsCard, diag)
 	e.end(p, "approveAndEnd", execrun.ReviewApproved, diag)
 	e.exec("next", e.id)
 	r := e.listed()
@@ -180,7 +180,7 @@ func TestE2E_ExecReviewBeforePush(t *testing.T) {
 	e.sendsByPR(bare)
 	out := e.start("--review", "before-push", "--no-plan", "--repo", e.repo, "retry the login once")
 	p, diag := e.review(out, "goal-review.log")
-	e.open(p, checksCard, diag)
+	e.open(p, settingsCard, diag)
 	e.end(p, "approveAndEnd", execrun.ReviewApproved, diag)
 	e.exec("next", e.id)
 	r := e.listed()

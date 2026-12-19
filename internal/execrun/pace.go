@@ -135,6 +135,20 @@ func (s Store) PendingPace(id string) (PaceChoice, bool) {
 	return c, true
 }
 
+// PaceNote says whether the level now in force, now, is saved for r's
+// repository: "" when it is not, and the words the run's page shows when it
+// is, or when the save waits for the run's next step. The run's page shows it,
+// so a tap on Save changes the page.
+func (s Store) PaceNote(ctx context.Context, r *Run, now string) string {
+	if c, ok := s.PendingPace(r.ID); ok && c.Keep && c.Level == now {
+		return "Will be saved for this repository at the run's next step."
+	}
+	if r.Repo != "" && loadRepoSettings(filepath.Dir(s.Root))[repoKey(ctx, r.Repo)].Ask == now {
+		return "Saved for this repository."
+	}
+	return ""
+}
+
 // AskNow is the level that stops r now, with a choice not yet taken up.
 func (s Store) AskNow(r *Run) string {
 	if c, ok := s.PendingPace(r.ID); ok {
