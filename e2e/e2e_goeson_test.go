@@ -132,7 +132,9 @@ func stopsThreeTimes(t *testing.T) {
 	}
 	// The decision made without the reviewer is listed here, once.
 	waitJSDiag(t, p, `!!document.querySelector('`+digestCard+`')`, "the digest at the review before the merge", diag)
-	tapIn(t, p, digestCard+` button[name='toggleDigest']`, "open the list", diag)
+	// The page is at phone width since a moment: one tap can miss (tapUntil).
+	tapUntil(t, p, digestCard+` button[name='toggleDigest']`,
+		`document.querySelector('`+digestCard+` button[name="toggleDigest"]')?.getAttribute('aria-expanded') === 'true'`, "open the list", diag)
 	waitJSDiag(t, p, `[...document.querySelectorAll('`+digestCard+` .digest-entry')].some(e => e.innerText.includes('The reason is a comment'))`, "the round's decision in the list", diag)
 	if wide := evalInt(t, p, `Math.max(...[...document.querySelectorAll('.question-card, .question-card *')].map(el => Math.round(el.getBoundingClientRect().right)))`); wide > 390 {
 		t.Errorf("a card reaches %dpx on a 390px screen%s", wide, diag())

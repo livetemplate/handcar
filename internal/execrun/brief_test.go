@@ -445,6 +445,53 @@ func TestBrief_ChangedDuringReview(t *testing.T) {
 	}
 }
 
+// What the work's own .gitattributes or the repository's git settings say
+// does not hide a line from the rules, and an added line that looks like a
+// diff header is read as the line it is.
+func TestBrief_RepositorySettingsHideNothing(t *testing.T) {
+	repo := execruntest.GitRepo(t)
+	write := func(name, body string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(repo, name), []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("a_test.go", "package a\n\nfunc TestA(t *testing.T) {\n}\n")
+	write("b_test.go", "package a\n")
+	execruntest.Git(t, repo, "add", ".")
+	execruntest.Git(t, repo, "-c", "user.name=t", "-c", "user.email=t@e", "commit", "-qm", "base")
+	base := execruntest.Git(t, repo, "rev-parse", "HEAD")
+
+	write(".gitattributes", "*.go -diff\n")
+	execruntest.Git(t, repo, "config", "diff.noprefix", "true")
+	write("a_test.go", "package a\n\nfunc TestA(t *testing.T) {\n\tt.Skip(\"later\")\n}\n")
+	// "++ b/notes.txt" as an added line reads "+++ b/notes.txt" in the diff.
+	write("b_test.go", "package a\n++ b/notes.txt\nfunc TestB(t *testing.T) { t.Skip(\"later\") }\n")
+	r := &Run{RepoState: RepoState{Repo: repo, Worktree: repo, Base: base}}
+	tree, err := workTree(context.Background(), filepath.Join(t.TempDir(), "i"), r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cards, err := briefFindings(context.Background(), r, tree)
+	if err != nil {
+		t.Fatal(err)
+	}
+	skips := map[string]bool{}
+	attrs := false
+	for _, c := range cards {
+		if c.Rule == "skipped test" {
+			skips[c.File] = true
+		}
+		attrs = attrs || (c.File == ".gitattributes" && c.high())
+	}
+	if !skips["a_test.go"] || !skips["b_test.go"] {
+		t.Errorf("skipped tests found in %v, want a_test.go and b_test.go", skips)
+	}
+	if !attrs {
+		t.Error("a changed .gitattributes has no high card")
+	}
+}
+
 // A path git quotes is matched as the path it is.
 func TestBrief_QuotedPath(t *testing.T) {
 	if got := diffPath(`"b/.github/wf \"x\".yml"`, "b/"); got != `.github/wf "x".yml` {

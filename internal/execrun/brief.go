@@ -125,7 +125,7 @@ var (
 	ciFileRE     = regexp.MustCompile(`^(\.github/|\.githooks/)|^lefthook\.ya?ml$`)
 	depFileRE    = regexp.MustCompile(`(^|/)(go\.mod|package\.json|Cargo\.toml)$|(^|/)requirements[^/]*\.txt$`)
 	depLineRE    = regexp.MustCompile(`^\s*((require\s+)?[a-z0-9.-]+\.[a-z]+/\S+\s+v\d|"[^"]+":\s*"[\^~]?\d|[A-Za-z0-9_.-]+\s*(==|>=|~=)|[a-z0-9_-]+\s*=\s*"\d)`)
-	hunkRE       = regexp.MustCompile(`^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@(.*)$`)
+	hunkRE       = regexp.MustCompile(`^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@(.*)$`)
 	decisionAtRE = regexp.MustCompile(`\s(\S+?):(\d+)\.?\s*$`)
 	// A decision's line: "[high] What was built; not what was not (2 hours to redo). file:12"
 	decisionLevelRE = regexp.MustCompile(`^\[(high|medium|low)(?:[ :,]+(user|data|api|design))?\]\s*`)
@@ -156,7 +156,12 @@ func anyChanged(ctx context.Context, r *Run, tree string) string {
 // briefFindings is what exec's rules find in the diff between the run's base
 // and the work's tree in the repository r is on.
 func briefFindings(ctx context.Context, r *Run, tree string) ([]BriefCard, error) {
-	out, err := git(ctx, r.Worktree, "-c", "core.quotePath=false", "diff", "-U0", "--no-color", "--no-renames", r.from(), tree)
+	// The work can hold a .gitattributes file, and the agent can write the
+	// repository's git settings. Neither may decide what these rules read:
+	// every file is read as text, with no outside diff program, and with the
+	// prefixes the reading below expects.
+	out, err := gitEnv(ctx, r.Worktree, safeGit, "-c", "core.quotePath=false", "diff-tree", "-r", "-p", "-U0", "--text",
+		"--no-ext-diff", "--no-textconv", "--no-color", "--no-renames", "--src-prefix=a/", "--dst-prefix=b/", r.from(), tree)
 	if err != nil {
 		return nil, err
 	}
@@ -176,7 +181,7 @@ func briefFindings(ctx context.Context, r *Run, tree string) ([]BriefCard, error
 	const high, medium = review.LevelHigh, review.LevelMedium
 	// Every changed path, a mode or binary change included, from git's own
 	// list: the line diff below has no header for those.
-	names, err := gitRaw(ctx, r.Worktree, nil, "diff", "--name-status", "-z", "--no-renames", r.from(), tree)
+	names, err := gitRaw(ctx, r.Worktree, safeGit, "diff-tree", "-r", "--name-status", "-z", "--no-renames", r.from(), tree)
 	if err != nil {
 		return nil, err
 	}
@@ -190,6 +195,8 @@ func briefFindings(ctx context.Context, r *Run, tree string) ([]BriefCard, error
 		// repository's name: the rule reads the path inside the repository.
 		if in := r.repoPath(path); ciFileRE.MatchString(in) || guarded(in) {
 			add("CI or hook change", high, path, 0, "", "The work changes a CI or hook file.", "")
+		} else if in == ".gitattributes" || strings.HasSuffix(in, "/.gitattributes") {
+			add("CI or hook change", high, path, 0, "", "The work changes how git reads this repository's files.", "")
 		}
 	}
 	var file string
@@ -200,24 +207,18 @@ func briefFindings(ctx context.Context, r *Run, tree string) ([]BriefCard, error
 		cards = append(cards, removedAsserts...)
 		removedAsserts = nil
 	}
+	// A hunk's header says how many lines follow it. Those are the work's
+	// lines whatever they start with: an added line "++ b/x" is no header.
+	var leftOld, leftNew int
 	for _, l := range strings.Split(out, "\n") {
+		body := leftOld > 0 || leftNew > 0
 		switch {
-		case strings.HasPrefix(l, "diff --git "):
-			flush()
-			file, deleted = "", false
-		case strings.HasPrefix(l, "deleted file mode"):
-			deleted = true // the path follows on the "--- a/" line
-		case deleted && (strings.HasPrefix(l, "--- a/") || strings.HasPrefix(l, `--- "a/`)):
-			file = diffPath(strings.TrimPrefix(l, "--- "), "a/")
-		case strings.HasPrefix(l, "+++ b/") || strings.HasPrefix(l, `+++ "b/`):
-			file = diffPath(strings.TrimPrefix(l, "+++ "), "b/")
-		case hunkRE.MatchString(l):
-			flush()
-			m := hunkRE.FindStringSubmatch(l)
-			oldLn, _ = strconv.Atoi(m[1])
-			newLn, _ = strconv.Atoi(m[2])
-			within = strings.TrimSpace(m[3])
-		case strings.HasPrefix(l, "+") && !strings.HasPrefix(l, "+++"):
+		case body && strings.HasPrefix(l, `\`):
+			// "\ No newline at end of file"
+		case body && !(leftNew > 0 && strings.HasPrefix(l, "+")) && !(leftOld > 0 && strings.HasPrefix(l, "-")):
+			return nil, fmt.Errorf("the diff of %s is not as git writes it: %q", file, l)
+		case body && strings.HasPrefix(l, "+"):
+			leftNew--
 			text := l[1:]
 			switch {
 			case testFileRE.MatchString(file) && skipRE.MatchString(text):
@@ -231,11 +232,35 @@ func briefFindings(ctx context.Context, r *Run, tree string) ([]BriefCard, error
 				removedAsserts = nil // an assertion took the removed one's place
 			}
 			newLn++
-		case strings.HasPrefix(l, "-") && !strings.HasPrefix(l, "---"):
+		case body:
+			leftOld--
 			if !deleted && testFileRE.MatchString(file) && assertRE.MatchString(l[1:]) {
 				removedAsserts = append(removedAsserts, BriefCard{Rule: "removed assertion", Level: high, File: file, Line: oldLn, Side: "old", Text: "The work removes this assertion, and puts none in its place.", Key: lineKey(l[1:]), In: in(l[1:])})
 			}
 			oldLn++
+		case strings.HasPrefix(l, "diff --git "):
+			flush()
+			file, deleted = "", false
+		case strings.HasPrefix(l, "deleted file mode"):
+			deleted = true // the path follows on the "--- a/" line
+		case deleted && (strings.HasPrefix(l, "--- a/") || strings.HasPrefix(l, `--- "a/`)):
+			file = diffPath(strings.TrimPrefix(l, "--- "), "a/")
+		case strings.HasPrefix(l, "+++ b/") || strings.HasPrefix(l, `+++ "b/`):
+			file = diffPath(strings.TrimPrefix(l, "+++ "), "b/")
+		case hunkRE.MatchString(l):
+			flush()
+			m := hunkRE.FindStringSubmatch(l)
+			count := func(s string) int {
+				if s == "" {
+					return 1
+				}
+				n, _ := strconv.Atoi(s)
+				return n
+			}
+			oldLn, _ = strconv.Atoi(m[1])
+			newLn, _ = strconv.Atoi(m[3])
+			leftOld, leftNew = count(m[2]), count(m[4])
+			within = strings.TrimSpace(m[5])
 		}
 	}
 	flush()
@@ -658,6 +683,14 @@ func (d Deps) cardsFor(ctx context.Context, r *Run, tree, decisions string) ([]B
 			if blob, err := git(ctx, r.Worktree, "rev-parse", "--verify", "--quiet", tree+":"+c.File); err == nil && blob != "" {
 				c.Seen = blob
 			}
+		}
+		// The question carries the content too, so an answer given for other
+		// content is no answer to it. No "-": the id stays in its family, and
+		// asking it closes the earlier card.
+		// The card for work outside the plan's files is asked once, by design:
+		// its answer is about the run, not about one content.
+		if c.Rule != scopeRule {
+			c.ID += "s" + c.Seen[:min(len(c.Seen), 12)]
 		}
 	}
 	return cards, nil

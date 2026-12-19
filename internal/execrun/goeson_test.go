@@ -270,6 +270,12 @@ func TestBrief_AnswerHoldsForTheContentSeen(t *testing.T) {
 	if out, r, err = s.call(false); !errors.Is(err, ErrHandedOff) || r.Stage != StageCodeReview || !r.briefHolds() {
 		t.Fatalf("the changed file: stage %q err %v holds %v\n%s", r.Stage, err, r.briefHolds(), out)
 	}
+	// The review still holds "Fine as is" for what the file held before. An
+	// approval with no new answer does not pass on it.
+	s.approve()
+	if out, r, err = s.call(true); r.Stage != StageCodeReview || !r.briefHolds() {
+		t.Fatalf("approved on the old answer: stage %q err %v holds %v\n%s", r.Stage, err, r.briefHolds(), out)
+	}
 }
 
 // A round starts once the checks have finished and the comments have stopped
