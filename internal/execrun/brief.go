@@ -861,7 +861,11 @@ func (d Deps) briefAfterApproval(r *Run) (back []string, hold string) {
 // diffPath is a path from a diff header (a/x or b/x), unquoted: git quotes a
 // path that holds a quote, a backslash or a control character, and a rule
 // matched against the quoted form would miss it.
+//
+// git ends the header of a path that holds a space with one tab. A tab in the
+// name itself is always quoted, so the last tab is never the name's.
 func diffPath(s, prefix string) string {
+	s = strings.TrimSuffix(s, "\t")
 	if strings.HasPrefix(s, `"`) {
 		if u, err := strconv.Unquote(s); err == nil {
 			s = u

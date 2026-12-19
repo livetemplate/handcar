@@ -458,6 +458,8 @@ func TestBrief_RepositorySettingsHideNothing(t *testing.T) {
 	}
 	write("a_test.go", "package a\n\nfunc TestA(t *testing.T) {\n}\n")
 	write("b_test.go", "package a\n")
+	write("c d_test.go", "package a\n")
+	write(`e "f"_test.go`, "package a\n")
 	execruntest.Git(t, repo, "add", ".")
 	execruntest.Git(t, repo, "-c", "user.name=t", "-c", "user.email=t@e", "commit", "-qm", "base")
 	base := execruntest.Git(t, repo, "rev-parse", "HEAD")
@@ -467,6 +469,9 @@ func TestBrief_RepositorySettingsHideNothing(t *testing.T) {
 	write("a_test.go", "package a\n\nfunc TestA(t *testing.T) {\n\tt.Skip(\"later\")\n}\n")
 	// "++ b/notes.txt" as an added line reads "+++ b/notes.txt" in the diff.
 	write("b_test.go", "package a\n++ b/notes.txt\nfunc TestB(t *testing.T) { t.Skip(\"later\") }\n")
+	// A space in a name, and a space with a quote: git writes each its own way.
+	write("c d_test.go", "package a\n\nfunc TestC(t *testing.T) { t.Skip(\"later\") }\n")
+	write(`e "f"_test.go`, "package a\n\nfunc TestE(t *testing.T) { t.Skip(\"later\") }\n")
 	r := &Run{RepoState: RepoState{Repo: repo, Worktree: repo, Base: base}}
 	tree, err := workTree(context.Background(), filepath.Join(t.TempDir(), "i"), r)
 	if err != nil {
@@ -484,8 +489,10 @@ func TestBrief_RepositorySettingsHideNothing(t *testing.T) {
 		}
 		attrs = attrs || (c.File == ".gitattributes" && c.high())
 	}
-	if !skips["a_test.go"] || !skips["b_test.go"] {
-		t.Errorf("skipped tests found in %v, want a_test.go and b_test.go", skips)
+	for _, name := range []string{"a_test.go", "b_test.go", "c d_test.go", `e "f"_test.go`} {
+		if !skips[name] {
+			t.Errorf("no skipped test found in %q; found in %v", name, skips)
+		}
 	}
 	if !attrs {
 		t.Error("a changed .gitattributes has no high card")
