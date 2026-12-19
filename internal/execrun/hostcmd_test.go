@@ -138,7 +138,7 @@ func TestHost_PinnedToTheOpener(t *testing.T) {
 		t.Fatal(err)
 	}
 	r := &Run{RepoState: RepoState{Repo: repo, Worktree: repo, Branch: "exec/r-1"}}
-	url, err := d.openWithHost(ctx, r, "", "T", "B")
+	url, err := d.openWithHost(ctx, r, "", "T", "B", false)
 	if err != nil || r.PRHost != name || !strings.Contains(url, "changes/7") {
 		t.Fatalf("open: %q host %q err %v", url, r.PRHost, err)
 	}

@@ -2,6 +2,7 @@ package execrun
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"os"
@@ -110,6 +111,11 @@ type fakeForge struct {
 	comments, edits []string
 	merged          []string
 	reruns          []string
+	drafts, readied int
+	// reads counts the reads of the pull request. Its checks still run for
+	// the first pendingReads of them, and late is said on it from read lateAt.
+	reads, pendingReads, lateAt int
+	late                        *PRItem
 }
 
 func (f *fakeForge) Hosts(string) bool { return !f.notHost }
@@ -118,7 +124,13 @@ func (f *fakeForge) PR(_ context.Context, dir, _ string) (PRInfo, error) {
 	if info, ok := f.byDir[dir]; ok {
 		return info, nil
 	}
-	return f.info, nil
+	f.reads++
+	info := f.info
+	info.Pending = info.Pending || f.reads <= f.pendingReads
+	if f.late != nil && f.reads >= f.lateAt {
+		info.Items = append(append([]PRItem(nil), info.Items...), *f.late)
+	}
+	return info, nil
 }
 
 func (f *fakeForge) Comment(_ context.Context, _, _, body string) (string, error) {
@@ -157,6 +169,16 @@ func (f *fakeForge) OpenPR(_ context.Context, _, _, branch, title, body string) 
 	return "https://github.com/acme/app/pull/431", nil
 }
 
+func (f *fakeForge) OpenDraftPR(ctx context.Context, dir, remote, branch, title, body string) (string, error) {
+	f.drafts++
+	return f.OpenPR(ctx, dir, remote, branch, title, body)
+}
+
+func (f *fakeForge) ReadyPR(context.Context, string, string) error {
+	f.readied++
+	return nil
+}
+
 // fakeNotifier records what the reviewer would be told.
 type fakeNotifier struct{ notices []Notice }
 
@@ -175,10 +197,11 @@ type session struct {
 	notes     *fakeNotifier
 	id        string
 	out       bytes.Buffer
-	stopped   []string // the review stores exec stopped the server of
-	lib       string   // the library learnings go to; empty learns nothing
-	noQuiz    bool     // the last review is approved with no quiz written or answered
-	quizBlock bool     // the reviewer's quiz: block setting
+	stopped   []string      // the review stores exec stopped the server of
+	lib       string        // the library learnings go to; empty learns nothing
+	noQuiz    bool          // the last review is approved with no quiz written or answered
+	gather    time.Duration // how long a round waits for a quiet pull request; a millisecond when 0
+	quizBlock bool          // the reviewer's quiz: block setting
 	trackers  []Tracker
 	check     func(name, text string) []string
 	page      bool // the run has a page, where a stop that changed nothing asks
@@ -208,7 +231,7 @@ func newSession(t *testing.T, input string, o Options) *session {
 func (s *session) call(next bool) (string, *Run, error) {
 	s.t.Helper()
 	s.out.Reset()
-	d := Deps{Store: s.store, Out: &s.out, Agent: Session{Out: &s.out}, Forge: s.forge, Reviews: s.reviews, Notifier: s.notes, Next: next, Poll: time.Millisecond, Quiet: s.quiet, Library: s.lib, Check: s.check, QuizBlock: s.quizBlock, Trackers: s.trackers,
+	d := Deps{Store: s.store, Out: &s.out, Agent: Session{Out: &s.out}, Forge: s.forge, Reviews: s.reviews, Notifier: s.notes, Next: next, Poll: time.Millisecond, Gather: cmp.Or(s.gather, time.Millisecond), Quiet: s.quiet, Library: s.lib, Check: s.check, QuizBlock: s.quizBlock, Trackers: s.trackers,
 		StopReview: func(store string) { s.stopped = append(s.stopped, store) }}
 	if s.page {
 		d.Page = func(*Run) (Review, error) { return Review{Ready: "http://100.64.0.1:4000/?token=page"}, nil }
@@ -231,7 +254,7 @@ func (s *session) approve() {
 	if err != nil {
 		s.t.Fatal(err)
 	}
-	if r.Stage == StageCodeReview {
+	if r.Stage == StageCodeReview || (r.Stage == StageMerge && r.unseenPushes()) {
 		// One review of several repositories shows each under its name.
 		at, prefix := []int{r.At}, func(*Run) string { return "" }
 		if r.oneReview() {
@@ -251,6 +274,10 @@ func (s *session) approve() {
 			if err != nil {
 				s.t.Fatal(err)
 			}
+		}
+		// The review before the merge is approved after its quiz.
+		if r.Stage == StageMerge && r.ReviewStore != "" && !s.noQuiz {
+			s.answeredQuiz(r.ReviewStore, 0)
 		}
 		return
 	}

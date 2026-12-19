@@ -506,7 +506,7 @@ func (d Deps) lastReviews(ctx context.Context, r *Run) (Stage, error) {
 				if err != nil {
 					return &StopError{Reason: fmt.Sprintf("%s could not be sent: %v. The others that were sent stay. Run `%s` once it can.", r.Name, err, r.resume)}
 				}
-				r.sent(r.Committed, target)
+				r.sent(r.Committed, target, true)
 				fmt.Fprintf(d.Out, "SENT   %s %s\n", r.Name, shown)
 				return nil
 			}
@@ -515,13 +515,13 @@ func (d Deps) lastReviews(ctx context.Context, r *Run) (Stage, error) {
 				return &StopError{Reason: fmt.Sprintf("%s could not be pushed: %v. The others that were pushed stay. Run `%s` once it can.", r.Name, err, r.resume)}
 			}
 			if r.PR == "" {
-				url, err := d.openWithHost(ctx, r, target, texts[i].title, texts[i].body)
+				url, err := d.openWithHost(ctx, r, target, texts[i].title, texts[i].body, false)
 				if err != nil {
 					return &StopError{Reason: fmt.Sprintf("%s is pushed, but its pull request could not be opened: %v. Run `%s` once it can.", r.Name, err, r.resume)}
 				}
 				r.PR = url
 			}
-			r.sent(r.Committed, target)
+			r.sent(r.Committed, target, true)
 			links = append(links, r.PR)
 			fmt.Fprintf(d.Out, "PR     %s %s\n", r.Name, r.PR)
 			return nil

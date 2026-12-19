@@ -204,6 +204,12 @@ func (d Deps) check(ctx context.Context, r *Run) (Stage, error) {
 			return StageBuild, nil
 		}
 		r.Unasked = 0
+		r.CheckedTree = ""
+		if !r.multi() {
+			if tree, err := workTree(ctx, d.path(r, "checked.index"), r); err == nil {
+				r.CheckedTree = tree
+			}
+		}
 		approved := r.CodeApproved != ""
 		if r.multi() {
 			var err error

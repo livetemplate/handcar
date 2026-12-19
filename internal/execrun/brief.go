@@ -181,7 +181,7 @@ func briefFindings(ctx context.Context, r *Run, tree string) ([]BriefCard, error
 		if status == "D" {
 			add("deleted file", medium, path, 0, "", "The work deletes this file.", "")
 		}
-		if ciFileRE.MatchString(path) {
+		if ciFileRE.MatchString(path) || guarded(path) {
 			add("CI or hook change", high, path, 0, "", "The work changes a CI or hook file.", "")
 		}
 	}
@@ -736,6 +736,9 @@ func (d Deps) briefAfterApproval(r *Run) (back []string, hold string) {
 			continue
 		}
 		stands, _ := judge(c)
+		if stands && c.Rule != digestRule {
+			settle(c.ID) // answered: a later round does not stop the run for it
+		}
 		for _, e := range c.Entries {
 			// Let stand by its own answer, or with the whole digest.
 			if fine, changed := judge(e); fine || (stands && !changed) {

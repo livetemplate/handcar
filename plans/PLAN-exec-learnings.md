@@ -132,7 +132,7 @@ The "Told" rows are instructions to an agent. A test can confirm the task carrie
 - The agent notes its decisions while building, and asks them at the code review.
 - The agent stops, and does not design around the goal, when the goal is in its way.
 - The agent changes no file while the run is paused.
-- The last review shows the text, the commits and the change, and nothing is pushed before it is approved.
+- The last review shows the text, the commits and the change, and nothing is pushed before it is approved. Since [PLAN-exec-flow.md](PLAN-exec-flow.md) (decisions 1 to 3) this holds only with `--review before-push`: by default a run pushes a draft pull request with no review, and nothing is merged before one review of everything.
 
 ## Decisions waiting on the reviewer
 

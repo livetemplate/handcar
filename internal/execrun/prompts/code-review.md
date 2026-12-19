@@ -1,5 +1,10 @@
-The checks pass. The reviewer now reviews the work.
-
+{{if .Merge}}The pull request {{.Merge}} holds work the reviewer has not seen: the run
+pushed it with no review. They review it now, once, before the merge. The page
+shows everything since their last approval. Their approval is the Merge button.
+{{else}}The checks pass. The reviewer now reviews the work.
+{{end}}{{with .Extra}}
+{{.}}
+{{end}}
 Give them this link:
   {{.Link}}
 
@@ -36,7 +41,10 @@ The review shows a read-only copy of every repository, in {{.}}. A comment's
 path, such as client/x.go, names the file under {{$.Dir}}: edit that file,
 never the copy. handcar brings the copy in step within a second.
 {{end}}
-{{if .CommitMsg}}Their approval is the Commit and push button. handcar then commits the work
+{{if .Merge}}A card on the review shows them the pull request text and the commits. If your
+changes make the text untrue, tell them in a reply: handcar asks for a commit
+and a new text after their approval, before the merge.
+{{else if .CommitMsg}}Their approval is the Commit and push button. handcar then commits the work
 with the messages in {{.CommitMsg}} and pushes it, with no last review. A card
 on the review shows them those messages. When you change the work, keep each
 message true to it.

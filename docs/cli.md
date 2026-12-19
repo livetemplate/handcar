@@ -423,6 +423,12 @@ left alone: no branch switch and no file write. The run stops where your
 judgment is needed, starting with the goal. It ends with the change sent for
 review the way your team sends changes.
 
+**When the run stops for you.** A run stops three times: at the goal, at a
+decision marked high, and at one review before the merge. Between them it goes
+on by itself. It commits the work once the goal's commands pass, opens a draft
+pull request, and fixes what bots, checks and people say on it. See
+[When you review](#when-you-review).
+
 **A folder with no git repository.** A run needs one. From an agent session,
 `exec` hands the agent a task instead of stopping: ask you whether to make the
 folder a git repository, and make it only if you agree. `exec` never makes one
@@ -458,7 +464,7 @@ review: the agent records what each found and fixed, and `exec` takes the work
 to you only once that record names every one.
 
 ```
-handcar exec [--agent] [--repo <dir>] [--host <ip>] [--notify <webhook>] [--no-plan] [--no-open] [--no-watch] [--check-timeout <duration>] [--max-rounds <n>] <prompt or issue URL>
+handcar exec [--agent] [--repo <dir>] [--host <ip>] [--notify <webhook>] [--review before-merge|before-push] [--ask high|medium|all] [--no-plan] [--no-open] [--no-watch] [--check-timeout <duration>] [--max-rounds <n>] <prompt or issue URL>
 handcar exec next <run-id>
 handcar exec pause <run-id> --reason "<why>"
 handcar exec ask <run-id> --file <questions.json>
@@ -618,10 +624,61 @@ check on the host once the release is out.
 
 `--no-plan` works on the current repository alone.
 
+### When you review
+
+`--review` says when you review the work.
+
+| | `--review before-merge` (default) | `--review before-push` |
+|---|---|---|
+| Code review before the first commit | Only for a card you must answer | Always |
+| Last review before the first push | No | Yes |
+| The pull request opens as | A draft | Ready for review |
+| A person's comment | Fixed, pushed and answered | A code review first |
+| Review before the merge | The whole unseen change, with a quiz | The pull request text |
+
+**Before the merge.** The run pushes without you, so nothing reaches the base
+branch before you have seen it. The review before the merge is the code review
+page. It shows every change since your last approval. A card,
+**To be merged**, holds the pull request text and each commit pushed without
+your review. The decisions the agent made without asking are listed on the
+page, and each can be pulled out or reversed. The agent writes a quiz, and
+**Merge** waits for your answers. If you ask for a change, the agent makes it,
+the checks run, and the review opens again. On **Merge**, `exec` marks the
+draft ready and merges it.
+
+**What still stops a run that goes on.** The code review opens before the
+first commit when:
+
+- a card is marked high: a decision that changes the product, its data or its
+  design, a skipped test, or a change to a CI, hook or other protected file;
+- no command checks the work: the goal has none, or you chose to run none.
+
+`--ask medium` also stops for design choices inside the code, and
+`--ask all` for every decision. The default is `--ask high`.
+
+**A stop for work you already approved is skipped.** When the run comes back
+to the code review and the work is exactly what you approved there, the review
+does not open again. The run's page says so.
+
+**Runs that keep a review before each push.** A run across several
+repositories, a run started with `--no-watch`, and a run sent by your team's
+own commands all review before each push, whatever `--review` says. A draft
+pull request needs a host that has drafts: the gh CLI has them, and with
+another host the pull request opens ready for review.
+
 ### After the pull request
 
 The run stays on the pull request until it is merged or closed. `--no-watch`
 ends it at the open pull request instead.
+
+**One round answers everything.** When a comment or a failed check arrives,
+the run waits until the checks have finished and two reads in a row show the
+same comments. Then one round of fixes answers them all. A check that never
+finishes holds a round for 30 minutes at most.
+
+With `--review before-push`, each kind of comment goes as below. With the
+default, a person's comment is handled like a bot's: fixed, pushed and
+answered with no stop, and shown at the review before the merge.
 
 - **A bot or a failed check.** The agent fixes it and commits, and `exec`
   pushes with no review. This happens only when the goal's commands pass and no

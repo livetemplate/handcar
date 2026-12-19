@@ -41,6 +41,9 @@ type Deps struct {
 	// AgentPoll is how often a host the agent serves is read: each read is a
 	// model call. Zero means DefaultAgentPoll.
 	AgentPoll time.Duration
+	// Gather is the longest a round of fixes waits for the pull request to
+	// go quiet; 0 is DefaultGather.
+	Gather time.Duration
 	// Page is the run's one address, when it has a run page: reviews then bind
 	// to this machine only and are reached through it. Nil prints each
 	// review's own address.

@@ -23,7 +23,7 @@ import (
 )
 
 const execUsage = `Usage:
-  handcar exec [--agent] [--repo <dir>] [--host <ip>] [--notify <webhook>] [--no-plan] [--no-open] [--no-watch] [--check-timeout <d>] [--max-rounds <n>] <prompt or issue URL>
+  handcar exec [--agent] [--repo <dir>] [--host <ip>] [--notify <webhook>] [--no-plan] [--no-open] [--no-watch] [--check-timeout <d>] [--max-rounds <n>] [--ask high|medium|all] [--review before-merge|before-push] <prompt or issue URL>
   handcar exec [--agent] --adopt <dir> [--plan <file>] <prompt or issue URL>   (take over work in progress)
   handcar exec next <run-id>            (an agent: the task it was given is done)
   handcar exec pause <run-id> --reason "…"   (an agent: it cannot go on; the reviewer decides)
@@ -134,6 +134,8 @@ func runExec(args []string, stdout io.Writer) error {
 	checkLimit := fs.String("check-timeout", "", "how long one of the goal's check commands may run, e.g. 90m or 3h; 0 for no limit (default 1h)")
 	maxRounds := fs.String("max-rounds", "", "rounds of fixes on the pull request before the run asks you; 0 for no limit (default 5)")
 	noWatch := fs.Bool("no-watch", false, "end the run at the open pull request")
+	ask := fs.String("ask", "", "which decisions stop the run for you: high (default: only what changes the product, its data or its design), medium (design choices inside the code too), or all")
+	reviewAt := fs.String("review", "", "when you review the work: before-merge (default: the run pushes a draft pull request and works its rounds without you, and you review once before the merge) or before-push (also before each push)")
 	noOpen := fs.Bool("no-open", false, "do not open a review in this machine's browser")
 	host := fs.String("host", "", "address the run's reviews bind on, as for `handcar --host` (default: handcar chooses)")
 	adoptDir := fs.String("adopt", "", "take over the work in progress in this folder: a git worktree is used as the run's own, and a checkout's uncommitted changes are copied into the run's worktree")
@@ -146,6 +148,12 @@ func runExec(args []string, stdout io.Writer) error {
 	}
 	if err := validCheckLimit(*checkLimit); err != nil {
 		return err
+	}
+	if *ask != "" && !execrun.ValidAsk(*ask) {
+		return fmt.Errorf("--ask takes high, medium or all, not %q", *ask)
+	}
+	if *reviewAt != "" && !execrun.ValidReview(*reviewAt) {
+		return fmt.Errorf("--review takes before-merge or before-push, not %q", *reviewAt)
 	}
 	if err := validMaxRounds(*maxRounds); err != nil {
 		return err
@@ -216,7 +224,7 @@ func runExec(args []string, stdout io.Writer) error {
 		}
 		workspace = ""
 	}
-	r, err := store.Create(root, input, execrun.Options{Workspace: workspace, NoPlan: *noPlan, Notify: *notify, Host: *host, NoOpen: *noOpen, NoWatch: *noWatch, CheckLimit: *checkLimit, MaxRounds: *maxRounds, Adopt: adopted, Plan: *planFile})
+	r, err := store.Create(root, input, execrun.Options{Workspace: workspace, NoPlan: *noPlan, Notify: *notify, Host: *host, NoOpen: *noOpen, NoWatch: *noWatch, CheckLimit: *checkLimit, MaxRounds: *maxRounds, Adopt: adopted, Plan: *planFile, Ask: *ask, Review: *reviewAt})
 	if err != nil {
 		return err
 	}

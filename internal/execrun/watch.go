@@ -28,8 +28,11 @@ const (
 
 	replyHeading = "# Reply to post on the pull request"
 
-	DefaultPoll      = 2 * time.Minute
-	DefaultQuiet     = 72 * time.Hour
+	DefaultPoll  = 2 * time.Minute
+	DefaultQuiet = 72 * time.Hour
+	// DefaultGather is the longest a round waits for the checks to finish and
+	// the comments to stop coming, once something is waiting.
+	DefaultGather    = 30 * time.Minute
 	DefaultMaxRounds = 5
 	// settleReads is how many reads in a row must find nothing new before the
 	// merge is offered: bots take a moment to speak after a push.
@@ -89,7 +92,14 @@ func (d Deps) watch(ctx context.Context, r *Run) (Stage, error) {
 	if quiet == 0 {
 		quiet = DefaultQuiet
 	}
+	gather := d.Gather
+	if gather == 0 {
+		gather = DefaultGather
+	}
 	since, settled, failures := time.Now(), 0, 0
+	// What is waiting on the first open pull request, how many reads in a row
+	// showed exactly that, and since when something has been waiting.
+	waiting, sameReads, waitingSince := "", 0, time.Time{}
 	checked := map[string]bool{}    // conflict, by last push and base tip
 	lastRead := map[int]time.Time{} // of a host the agent serves, by repository
 	for {
@@ -196,6 +206,24 @@ func (d Deps) watch(ctx context.Context, r *Run) (Stage, error) {
 							}
 							next, done = r.Pause(fmt.Sprintf("A check on %s fails after %s was merged. It may need that change released and %s to require it, which the run does not do by itself.", r.PR, strings.Join(rel.Merged, " and "), r.Name)), true
 							r.PausedRelease = rel
+							return nil
+						}
+						// One round answers everything: it starts once the checks have
+						// finished and two reads in a row show the same comments. A
+						// check that never finishes holds it for gather at most.
+						keys := make([]string, len(items))
+						for k, it := range items {
+							keys[k] = it.Key
+						}
+						if now := strings.Join(keys, "\x00"); now != waiting {
+							waiting, sameReads = now, 0
+							if waitingSince.IsZero() {
+								waitingSince = time.Now()
+							}
+						}
+						sameReads++
+						if (info.Pending || sameReads < settleReads) && time.Since(waitingSince) < gather {
+							ready = false
 							return nil
 						}
 						start = func() (Stage, error) { return d.startFix(r, items) }
@@ -539,7 +567,7 @@ func unreviewed(ctx context.Context, r *Run) (string, error) {
 	if lines := strings.Split(diff, "\n"); len(lines) > maxPushDiffLines {
 		diff = strings.Join(lines[:maxPushDiffLines], "\n") + "\n… the rest is on the pull request"
 	}
-	return "## Pushed without your review\n\nThese answered a bot. You have not seen them until now.\n\n" + fenced("", log) + "\n" + fenced("diff", diff) + "\n", nil
+	return "## Pushed without your review\n\nYou have not seen these until now.\n\n" + fenced("", log) + "\n" + fenced("diff", diff) + "\n", nil
 }
 
 // merge is the reviewer's approval of the merge itself.
@@ -687,15 +715,33 @@ func (d Deps) mergeOne(ctx context.Context, r *Run) (Stage, error) {
 	if relQ != nil {
 		also = append(also, *relQ)
 	}
-	approvedText, outcome, err := d.reviewWith(ctx, r, file, "the merge", nil,
-		"Their comments can change the pull request text, between the banner and the line `"+pushMarker+"`. Edit only that. Change no file in "+r.Worktree+".", false, also)
-	if outcome == ReviewEndedUnapproved {
-		r.MergeDeclined = r.Pushed
-		fmt.Fprintln(d.Out, "MERGE  not yet; the pull request stays open")
-		return StageWatch, nil
-	}
-	if err != nil {
-		return "", err
+	var approvedText string
+	if r.unseenPushes() {
+		// The one review of a run that went on by itself: the change, its
+		// cards and the text. Approved as pushed, the merge follows with no
+		// second page, with the text as the card showed it.
+		next, merge, err := d.reviewBeforeMerge(ctx, r, also)
+		if err != nil || !merge {
+			return next, err
+		}
+		text, err := os.ReadFile(d.path(r, d.prName(r)))
+		if err != nil {
+			return "", err
+		}
+		approvedText = mergeBanner(r, string(text)+"\n"+pushMarker+"\n")
+	} else {
+		var outcome ReviewState
+		var err error
+		approvedText, outcome, err = d.reviewWith(ctx, r, file, "the merge", nil,
+			"Their comments can change the pull request text, between the banner and the line `"+pushMarker+"`. Edit only that. Change no file in "+r.Worktree+".", false, also)
+		if outcome == ReviewEndedUnapproved {
+			r.MergeDeclined = r.Pushed
+			fmt.Fprintln(d.Out, "MERGE  not yet; the pull request stays open")
+			return StageWatch, nil
+		}
+		if err != nil {
+			return "", err
+		}
 	}
 	top, _, found := strings.Cut(approvedText, pushMarker)
 	if !found || !keptBanner(top, mergeBanner(r, "")) {
@@ -725,6 +771,12 @@ func (d Deps) mergeOne(ctx context.Context, r *Run) (Stage, error) {
 		}
 		if err := host.EditPR(ctx, r.Worktree, r.PR, title, body); err != nil {
 			return "", &StopError{Reason: fmt.Sprintf("The pull request's text could not be updated: %v. Run `%s` to try again.", err, r.resume)}
+		}
+		if df, ok := host.(Drafts); ok && r.Draft {
+			if err := df.ReadyPR(ctx, r.Worktree, r.PR); err != nil {
+				return "", &StopError{Reason: fmt.Sprintf("The draft pull request could not be marked ready: %v. Run `%s` to try again.", err, r.resume)}
+			}
+			r.Draft = false
 		}
 		if err := host.Merge(ctx, r.Worktree, r.PR, r.Pushed, title); err != nil {
 			return "", &StopError{Reason: fmt.Sprintf("The pull request could not be merged: %v. Run `%s` to try again.", err, r.resume)}

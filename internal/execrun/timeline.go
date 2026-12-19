@@ -126,8 +126,8 @@ func HeaderFor(r *Run) RunHeader {
 		h.Title, h.Approve = "Review the plan", "Start building"
 	case StageCodeReview:
 		h.Title, h.Approve = "Review the code", "Commit"
-		if r.SendCard != "" {
-			h.Approve = "Commit and push"
+		if r.SendCard != "" || r.goesOn() {
+			h.Approve = "Commit and push" // a run that goes on pushes what was approved
 		}
 	case StagePushReview:
 		h.Title, h.Approve = "Last review", "Push"
@@ -136,6 +136,10 @@ func HeaderFor(r *Run) RunHeader {
 		h.Title, h.Approve = "A change to the goal", "Use the new goal"
 	case StageMerge:
 		h.Title, h.Approve = "Merge", "Merge"
+		if r.unseenPushes() {
+			// The one review of a run that went on: the change, then the merge.
+			h.Title, h.QuizGate = "Review before the merge", r.M3
+		}
 	case StagePaused:
 		h.Title = "The run is paused"
 	}

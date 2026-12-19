@@ -20,11 +20,18 @@ import (
 // agent did not write, before the push goes on without one.
 const quizTries = 2
 
+// workQuizPage stands for a review of the work itself, where each quiz
+// question names the changed file it is about.
+const workQuizPage = "*"
+
 // quizTask is what the agent is told to do first on the last review, when the
 // review at store has no quiz yet; "" when it has one.
 func (d Deps) quizTask(r *Run, store, page string) string {
 	if !r.M3 || liveQuestions(review.LoadQuizzes(filepath.Join(store, review.CommentsFileName))) > 0 {
 		return ""
+	}
+	if page == workQuizPage {
+		page = ""
 	}
 	return prompt("quiz", map[string]string{"Decisions": d.path(r, decisionsFile), "Page": page, "Cmd": Command, "Store": store})
 }

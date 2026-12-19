@@ -76,6 +76,7 @@ flowchart LR
   alternative: adapters built in for GitLab, Gerrit and patch files.  
   because: decided by the reviewer. Each company does it its own way, and research finds theirs.
 - After the last review is approved, `exec` runs the confirmed commands exactly as you saw them, from the run's worktree. With no way to see the review's state, the run ends at **sent**, showing what the commands printed.
+- Since [PLAN-exec-flow.md](PLAN-exec-flow.md) a run sent by a pull request no longer has a last review by default; a run sent by confirmed commands still does.
 - A GitHub pull request stays built in, with the watch and merge stages of milestone 2. With no way kept, because the question went unanswered, a run opens a pull request only when its host adapter serves the remote (`Forge.Hosts`: github.com for `gh`), and otherwise pushes the branch. Runs from before this milestone open a pull request, as they always did. Changed 2026-12-11 at the reviewer's word: exec depends on git, not on a host.  
   alternative: a pull request whatever the remote, as Phase 3 first kept.  
   because: a run may have no GitHub access, or a remote on another host.

@@ -8,6 +8,7 @@
 package execrun
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
@@ -145,6 +146,14 @@ type RepoState struct {
 	// Pushed is the last commit the run pushed, and PushURL where, as the
 	// reviewer approved it. Later pushes go only there, and never by force.
 	Pushed string `json:"pushed,omitempty"`
+	// SeenTree is the tree of the work the reviewer last approved in person.
+	// A push of exactly that is one they have seen.
+	SeenTree string `json:"seen_tree,omitempty"`
+	// SeenSend is the To be committed and pushed card of that approval.
+	SeenSend string `json:"seen_send,omitempty"`
+	// Draft says the pull request was opened as a draft, and is marked ready
+	// at the merge.
+	Draft bool `json:"draft,omitempty"`
 	// Reviewed is the last commit the reviewer approved; any after it were
 	// pushed for a bot, and the merge page shows them.
 	Reviewed string `json:"reviewed,omitempty"`
@@ -235,6 +244,12 @@ type Run struct {
 	Choices []PlanChoice `json:"choices,omitempty"`
 	// PlanPaths is the files and folders the approved plan names (scope.go).
 	PlanPaths []string `json:"plan_paths,omitempty"`
+	// Ask is the lowest level of card that stops the run (AskHigh when
+	// empty), and ReviewAt where it is reviewed; see goeson.go.
+	// CheckedTree is the tree of the work the checks last passed on.
+	Ask         string `json:"ask,omitempty"`
+	ReviewAt    string `json:"review_at,omitempty"`
+	CheckedTree string `json:"checked_tree,omitempty"`
 	// KeptTicket is the Send or Skip kept from an earlier run, which this
 	// run uses for its ticket without asking (kept.go). KeptAsked is the
 	// kept-answers card the open goal and plan page shows, "" when it asks
@@ -416,6 +431,9 @@ type Options struct {
 	// Adopt and Plan take over work in progress; see Run.Adopt, Run.SeedPlan.
 	Adopt string
 	Plan  string
+	// Ask and Review are the run's Ask and ReviewAt; empty takes the default.
+	Ask    string
+	Review string
 }
 
 // Create starts a run at the input stage and writes it.
@@ -444,7 +462,7 @@ func (s Store) Create(repo, input string, o Options) (*Run, error) {
 			return nil, err
 		}
 		now := time.Now().UTC()
-		r := &Run{ID: id, Stage: StageInput, RepoState: RepoState{Repo: repo}, Workspace: o.Workspace, Input: input, NoPlan: o.NoPlan, PlanFirst: !o.NoPlan, M3: true, M4: true, M5: true, Notify: o.Notify, Host: o.Host, NoOpen: o.NoOpen, NoWatch: o.NoWatch, CheckLimit: o.CheckLimit, MaxRounds: o.MaxRounds, Adopt: o.Adopt, SeedPlan: o.Plan, CreatedAt: now, UpdatedAt: now}
+		r := &Run{ID: id, Stage: StageInput, RepoState: RepoState{Repo: repo}, Workspace: o.Workspace, Input: input, NoPlan: o.NoPlan, PlanFirst: !o.NoPlan, Ask: o.Ask, ReviewAt: cmp.Or(o.Review, defaultReview), M3: true, M4: true, M5: true, Notify: o.Notify, Host: o.Host, NoOpen: o.NoOpen, NoWatch: o.NoWatch, CheckLimit: o.CheckLimit, MaxRounds: o.MaxRounds, Adopt: o.Adopt, SeedPlan: o.Plan, CreatedAt: now, UpdatedAt: now}
 		return r, s.Save(r)
 	}
 	return nil, errors.New("could not pick a free run id")

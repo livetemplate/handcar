@@ -42,20 +42,18 @@ func toWatchedRun(t *testing.T) watchedRun {
 	return w
 }
 
-// toSentRun is an exec run through its goal, code and push reviews, sent and
-// watched. setup runs once the remote exists, before the run starts: it
-// keeps what the reviewer would have answered about the repository.
-func toSentRun(t *testing.T, setup func(e *execRun, tools, bare string)) watchedRun {
+// fakeHost gives e's repository a bare remote and a fake gh that plays GitHub
+// for it: it records each call, and reports the pull request as merged once
+// it was asked to merge it.
+func fakeHost(t *testing.T, e *execRun) (tools, bare, calls string) {
 	t.Helper()
-	e := newExecRun(t)
-	e.goal = "## Done when\n- `test -f done.txt` exits 0.\n\n## Must stay true\n- The login works.\n"
-	tools := t.TempDir()
-	bare := filepath.Join(tools, "origin.git")
+	tools = t.TempDir()
+	bare = filepath.Join(tools, "origin.git")
 	runCmd(t, tools, "git", "init", "-q", "--bare", bare)
 	runCmd(t, e.repo, "git", "remote", "add", "origin", bare)
 	runCmd(t, e.repo, "git", "config", "user.name", "t")
 	runCmd(t, e.repo, "git", "config", "user.email", "t@example.com")
-	calls := filepath.Join(tools, "gh-calls")
+	calls = filepath.Join(tools, "gh-calls")
 	gh := `#!/bin/sh
 d='` + tools + `'
 echo "$*" >> "$d/gh-calls"
@@ -71,6 +69,7 @@ case "$1 $2" in
 	*) echo '[[]]' ;;
 	esac ;;
 "pr edit") cat >/dev/null ;;
+"pr ready") ;;
 "pr merge") touch "$d/merged" ;;
 *) exit 1 ;;
 esac
@@ -79,6 +78,17 @@ esac
 		t.Fatal(err)
 	}
 	e.env = append(e.env, "PATH="+tools+string(os.PathListSeparator)+os.Getenv("PATH"), "HANDCAR_EXEC_POLL=200ms")
+	return tools, bare, calls
+}
+
+// toSentRun is an exec run through its goal, code and push reviews, sent and
+// watched. setup runs once the remote exists, before the run starts: it
+// keeps what the reviewer would have answered about the repository.
+func toSentRun(t *testing.T, setup func(e *execRun, tools, bare string)) watchedRun {
+	t.Helper()
+	e := newExecRun(t)
+	e.goal = "## Done when\n- `test -f done.txt` exits 0.\n\n## Must stay true\n- The login works.\n"
+	tools, bare, calls := fakeHost(t, e)
 	setup(e, tools, bare)
 
 	out := e.start("--no-plan", "--repo", e.repo, "retry the login once")

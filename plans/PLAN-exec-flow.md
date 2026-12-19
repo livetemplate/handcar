@@ -1,6 +1,6 @@
 # handcar exec: fewer stops, and only the questions that matter
 
-State: `Done: this plan's review, and Phases 1 to 3 on feat/exec-flow (#356, #372, #340 fixed; a Stop hook for #348; levels and the "Decided for you" card; kept settings, plan choices, the scope question). Next: Phase 4.`
+State: `Done: this plan's review, and Phases 1 to 3 on feat/exec-flow (#356, #372, #340 fixed; a Stop hook for #348; levels and the "Decided for you" card; kept settings, plan choices, the scope question), and the first half of Phase 4 (the run goes on to one review before the merge: 1 to 4, 7, 17 to 20, 22). Next: the second half of Phase 4, the pace (32 to 39).`
 
 A run stops for the reviewer too often and asks too much, so the reviewer clicks through and misses the questions that matter. This plan gives every question a level, shows only the high ones, lets the run go on by itself until the pull request is ready to merge, and fixes the bugs that strand a run. It covers #354, #356, #358, #360, #361, #362, #364, #365, #372, #340 and #348.
 
@@ -296,15 +296,27 @@ Each phase is one pull request, and a run is better after each.
 - Implementation: one review page, the push without a review, rounds without a stop, the quiet wait, skipped stops, `--ask` and `--review`.
 - Acceptance:
   - [ ] `/simplify`
-  - [ ] `TestE2E_ExecStopsThreeTimes`: a run with one high question, two bot rounds and a merge from main stops at the plan, the question and the merge
-  - [ ] `TestWatch_GuardedPathStops`, `TestBrief_HighHoldsPush`
-  - [ ] `TestE2E_ExecReviewBeforePush`: `--review before-push` stops before the first push
-  - [ ] `TestE2E_ExecMergeDigest`: the merge page lists both unreviewed pushes and every digest entry
-  - [ ] `TestWatch_UnchangedStopIsSkipped`, with the timeline note
+  - [x] `TestE2E_ExecStopsThreeTimes`: a run with one high question, a bot's round and a person's round stops at the goal, the question and the review before the merge ✅ (`go test -tags browser ./e2e/ -run TestE2E_ExecStopsThreeTimes`)
+  - [x] `TestWatch_GuardedPathStops`, `TestBrief_HighHoldsPush` ✅ (`go test ./internal/execrun/`)
+  - [x] `TestE2E_ExecReviewBeforePush`: `--review before-push` stops before the first push ✅
+  - [x] `TestE2E_ExecMergeDigest`: the merge page lists both unreviewed pushes and the decisions made without the reviewer, within 390 px ✅
+  - [x] `TestWatch_UnchangedStopIsSkipped`, with the timeline note ✅
+  - [x] `TestWatch_WaitsUntilQuiet`, `TestWatch_QuietWaitEnds`: one round once the checks finished and two reads agree, 30 minutes at most ✅
   - [ ] `TestE2E_PaceOffer`: eight quick recommended answers show the offer once; Yes changes `ask` and is kept for the repository
   - [ ] `TestE2E_SlowRunAsksHighKinds`: a fourth stop shows the question once; an unticked kind's next question goes to the digest; a skipped test still stops the run
   - [ ] `TestExec_ReversalsRaiseAsk`: two reversals make the next medium decision a card, for this run only
-- Learn: surprises only.
+- Learn:
+  - The review before the merge needed no new page. It is the code review opened at the merge stage: the diff since the last approval, a "To be merged" card and the quiz. The merge page of a run that pushed nothing unseen is unchanged.
+  - A run that goes on rests on the checks, so work no command checks is never pushed unseen: the code review opens.
+  - An answered high card had to be recorded as settled. Without that, every later round stopped for the same card.
+  - The helper that waits for the run page after an approval polled in the page being left, and failed about once in five runs under load. It now starts the poll again in the new page.
+- Drift from the decisions:
+  - 17: built for the default only. With `--review before-push` the code review and the last review are still two pages.
+  - 1 to 3: a run across several repositories, a `--no-watch` run and a run sent by a team's own commands keep a review before each push.
+  - 3: a person's round is pushed and answered with no stop, like a bot's. It is listed at the review before the merge.
+  - 7: any protected file is a high card, not only CI and hook files.
+  - A draft pull request needs a host with drafts. Only the gh CLI has them; another host opens the pull request ready for review.
+  - 20: the release question is unchanged from before this plan. No test of a merge from main in the three-stop run: the base merge is covered by the unit tests of `basemerge.go`.
 
 ### Phase 5: answering (23 to 25)
 
