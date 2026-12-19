@@ -84,7 +84,13 @@ func (r *Run) suffix(sep string) string {
 
 // changed reports whether the embedded repository's work differs from where it
 // stands: the commit it was cut from, or the last one pushed.
+//
+// A merge of the base in progress is a change even when the resolved files
+// equal the last push (#374): the branch cannot merge without that commit.
 func (d Deps) changed(ctx context.Context, r *Run) (bool, error) {
+	if r.MergeTip != "" {
+		return true, nil
+	}
 	tree, err := workTree(ctx, d.path(r, "approval.index"), r)
 	if err != nil {
 		return false, err

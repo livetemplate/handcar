@@ -105,6 +105,26 @@ func TestAnswerView_HoldsUntilSend(t *testing.T) {
 	}
 }
 
+// An answer held in the view takes the time it was sent, not the time it was
+// picked: a done mark the agent made in between cannot settle it.
+func TestAnswerView_SendStampsTheAnswer(t *testing.T) {
+	c, state := answerFixture(t)
+	state = mustAct(t)(c.ToggleAnswers(state, checksCtx("toggleAnswers", nil)))
+	state = mustAct(t)(c.AnswerPick(state, checksCtx("answerPick", map[string]interface{}{"set": "high", "step": "judge", "choice": 1})))
+	held := state.QuestionAnswers[questionAnswerKey("high", "judge")].At
+	state = mustAct(t)(c.AnswerSummaryOpen(state, checksCtx("answerSummaryOpen", nil)))
+	state = mustAct(t)(c.AnswerSend(state, checksCtx("answerSend", nil)))
+	a := state.QuestionAnswers[questionAnswerKey("high", "judge")]
+	if !a.Sent || a.At <= held {
+		t.Fatalf("the sent answer's time %d is not after the pick's %d", a.At, held)
+	}
+	// Sending what is already sent moves nothing.
+	again := mustAct(t)(c.markQuestionSent(state, "high", true))
+	if got := again.QuestionAnswers[questionAnswerKey("high", "judge")].At; got != a.At {
+		t.Errorf("a second send moved the time: %d, was %d", got, a.At)
+	}
+}
+
 // A question left for later stays open: Send sends only what has an answer,
 // and an answer held when the view closes can be sent from its card.
 func TestAnswerView_LaterAndHeldCard(t *testing.T) {

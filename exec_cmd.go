@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -60,6 +61,24 @@ Nothing is committed unless you choose it at the code review. Nothing is
 pushed until you approve a last review of the commits and the pull request text.
 `
 
+// execSubcommands are the words that name a subcommand of exec.
+var execSubcommands = []string{"next", "pause", "ask", "goal", "stack", "resume", "list", "abandon", "detach", "serve"}
+
+// execAskUsage is the format of the file `exec ask --file` reads. An agent
+// in a run looks for it under `exec ask --help`.
+const execAskUsage = `
+The questions file for "exec ask" is JSON, one to four questions:
+  {"steps": [
+    {"id": "on-fail", "header": "Failed refresh",
+     "prompt": "When a token refresh fails, what should happen?",
+     "options": [{"label": "Retry twice", "detail": "Covers brief network drops."},
+                 {"label": "Sign out at once", "detail": "Any blip sends the user to sign-in."}],
+     "recommended": 0, "multi": false}
+  ]}
+"recommended" is the index of the option you would pick. "multi" lets the
+reviewer pick several. "--file -" reads the file from stdin.
+`
+
 // execRuns is where runs are kept: in the per-user library folder, beside the
 // running reviews' records (links.go). Package execrun says why.
 func execRuns() (execrun.Store, error) {
@@ -87,6 +106,16 @@ func runExec(args []string, stdout io.Writer) error {
 	// unknown dash-word such as -h would otherwise be read as part of it.
 	if len(args) == 1 && (args[0] == "-h" || args[0] == "--help" || args[0] == "help") {
 		fmt.Fprint(stdout, execUsage)
+		return nil
+	}
+	// The same after a subcommand's word (#375): "ask --help" is a question
+	// about ask, never a task called "ask --help".
+	if len(args) > 1 && slices.Contains(execSubcommands, args[0]) && onlyFlagsOrOneID(args[1:]) &&
+		(slices.Contains(args[1:], "-h") || slices.Contains(args[1:], "--help")) {
+		fmt.Fprint(stdout, execUsage)
+		if args[0] == "ask" {
+			fmt.Fprint(stdout, execAskUsage)
+		}
 		return nil
 	}
 	store, err := execRuns()
@@ -122,6 +151,12 @@ func runExec(args []string, stdout io.Writer) error {
 	}
 	if len(args) > 1 && args[0] == "stack" && execrun.IsRunID(args[1]) {
 		return execStack(store, args[1:], stdout)
+	}
+	// A subcommand's word alone, or followed only by dash-words, is a
+	// mistyped subcommand and never a task: it starts no run.
+	if len(args) > 0 && slices.Contains(execSubcommands, args[0]) && !slices.ContainsFunc(args[1:], func(a string) bool { return !strings.HasPrefix(a, "-") }) {
+		fmt.Fprint(stdout, execUsage)
+		return fmt.Errorf("exec %s needs a run id; no run was started", args[0])
 	}
 
 	fs := flag.NewFlagSet("exec", flag.ContinueOnError)

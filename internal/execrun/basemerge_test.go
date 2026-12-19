@@ -163,6 +163,31 @@ func TestBaseMerge_ReviewShowsOnlyTheResolution(t *testing.T) {
 	}
 }
 
+// A conflict resolved to the branch's own side leaves the files as they were
+// pushed. The merge is still reviewed, committed and pushed (#374): it is not
+// "nothing changed", even with a new line in the decisions file.
+// (The multi-repository form is TestMultiRepo_BaseMergeWithNoFileChange.)
+func TestBaseMerge_ResolvedToTheBranchsOwnFiles(t *testing.T) {
+	s, r, bare, tip := toBaseMerge(t)
+	execruntest.Git(t, r.Worktree, "checkout", "--ours", "--", "login.go")
+	execruntest.Git(t, r.Worktree, "add", "--", "login.go")
+	if diff := execruntest.Git(t, r.Worktree, "diff", "HEAD", "--", ".", ":(exclude).handcar"); diff != "" {
+		t.Fatalf("the resolution changed files:\n%s", diff)
+	}
+	s.write(decisionsFile, "- [low] Kept the branch's login.go over main's.\n")
+	// The files are the ones the reviewer approved, so no review opens.
+	out, r, err := s.call(true)
+	if !errors.Is(err, ErrHandedOff) || r.Stage != StageCommit || !strings.Contains(out, "Skipped the code review") || !strings.Contains(out, "merge commit") {
+		t.Fatalf("stage %q paused %q err %v\n%s", r.Stage, r.PausedReason, err, out)
+	}
+	commitMerge(t, s, r)
+	merge := execruntest.Git(t, r.Worktree, "rev-parse", "HEAD")
+	out, r, err = s.ship()
+	if !errors.Is(err, ErrHandedOff) || r.Stage != StageWatch || r.Pushed != merge || remoteHead(t, bare, r) != merge || r.Base != tip {
+		t.Fatalf("stage %q pushed %q paused %q err %v\n%s", r.Stage, r.Pushed, r.PausedReason, err, out)
+	}
+}
+
 // Anything but the one merge commit of the last push and the fetched base is
 // refused, with how to start again.
 func TestBaseMerge_OtherCommitsRefused(t *testing.T) {

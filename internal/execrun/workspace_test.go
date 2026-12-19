@@ -325,6 +325,54 @@ func TestMultiRepo_SaveKeepsTheOrder(t *testing.T) {
 	}
 }
 
+// A base merge in one repository, resolved to the branch's own files, is not
+// "no repository has changed" (#374): the run goes on to its commit.
+func TestMultiRepo_BaseMergeWithNoFileChange(t *testing.T) {
+	s, r, remotes := toTwoCodeReviews(t)
+	r.NoWatch = false
+	if err := s.store.Save(r); err != nil {
+		t.Fatal(err)
+	}
+	s.approve()
+	_, r, _ = s.call(true)
+	for _, st := range r.Repos() {
+		commit(t, &Run{RepoState: *st}, "x")
+		s.write("pr-"+st.Name+".md", "T "+st.Name+"\n")
+	}
+	s.call(true)
+	s.approve()
+	_, r, err := s.call(true)
+	if !errors.Is(err, ErrHandedOff) || r.Stage != StageWatch {
+		t.Fatalf("stage %q err %v", r.Stage, err)
+	}
+	infos := map[string]PRInfo{}
+	for _, st := range r.Repos() {
+		infos[st.Worktree] = PRInfo{State: "OPEN", Head: st.Pushed, Pending: true}
+	}
+	s.forge.byDir = infos
+	app := &Run{RepoState: *r.Repos()[1]}
+	tip := baseMovesOn(t, app, remotes[1], "done.txt")
+	out, r, err := s.call(true)
+	if !errors.Is(err, ErrHandedOff) || r.Stage != StageFix || r.Repos()[1].MergeTip != tip {
+		t.Fatalf("stage %q tip %q err %v\n%s", r.Stage, r.Repos()[1].MergeTip, err, out)
+	}
+	dir := r.Repos()[1].Worktree
+	execruntest.Git(t, dir, "checkout", "--ours", "--", "done.txt")
+	execruntest.Git(t, dir, "add", "--", "done.txt")
+	out, r, err = s.call(true)
+	if r.Stage == StagePaused || strings.Contains(out, "no repository has changed") {
+		t.Fatalf("the merge paused the run: %q\n%s", r.PausedReason, out)
+	}
+	// Whatever review the run asks for, it reaches the commit of the merge.
+	for i := 0; i < 3 && r.Stage != StageCommit; i++ {
+		s.approve()
+		out, r, err = s.call(true)
+	}
+	if !errors.Is(err, ErrHandedOff) || r.Stage != StageCommit || !strings.Contains(out, "merge commit") {
+		t.Fatalf("stage %q paused %q err %v\n%s", r.Stage, r.PausedReason, err, out)
+	}
+}
+
 // Both pull requests open and quiet: the merges come one at a time, in order,
 // and everything is cleaned up after the last. A bot's comment is answered in
 // its own repository.

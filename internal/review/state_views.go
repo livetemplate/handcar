@@ -939,10 +939,10 @@ func groupByBlock[T any](s HandcarState, items []T, line func(T) int) map[string
 		return nil
 	}
 	out := map[string][]T{}
-	add := func(start, end int) {
+	add := func(start, end int, also func(int) bool) {
 		var in []T
 		for _, it := range items {
-			if l := line(it); l >= start && l <= end {
+			if l := line(it); (l >= start && l <= end) || (also != nil && also(l)) {
 				in = append(in, it)
 			}
 		}
@@ -950,11 +950,32 @@ func groupByBlock[T any](s HandcarState, items []T, line func(T) int) map[string
 			out[markdownBlockKey(start, end)] = in
 		}
 	}
-	for _, b := range s.RenderedMarkdown() {
-		add(b.StartLine, b.EndLine)
+	// Rendered Markdown shows every item. A line in no block (a blank line, a
+	// fence's closing line) belongs to the last block that starts before it,
+	// or to the first block, or an item anchored there would show nowhere
+	// (#376).
+	md := s.RenderedMarkdown()
+	home := map[int]int{} // a line in no block → the index of its block
+	for _, it := range items {
+		l := line(it)
+		if slices.ContainsFunc(md, func(b gitdiff.MarkdownBlock) bool { return l >= b.StartLine && l <= b.EndLine }) {
+			continue
+		}
+		home[l] = 0
+		for i, b := range md {
+			if b.StartLine <= l {
+				home[l] = i
+			}
+		}
+	}
+	for i, b := range md {
+		add(b.StartLine, b.EndLine, func(l int) bool {
+			at, stray := home[l]
+			return stray && at == i
+		})
 	}
 	for _, b := range s.RenderedHTML() {
-		add(b.StartLine, b.EndLine)
+		add(b.StartLine, b.EndLine, nil)
 	}
 	return out
 }

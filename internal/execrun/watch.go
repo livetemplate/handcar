@@ -418,7 +418,9 @@ func (d Deps) fixOne(ctx context.Context, r *Run) (Stage, error) {
 			return StageCheck, nil
 		}
 	}
-	if tree == pushedTree && head == r.Pushed {
+	// A base merge resolved to the branch's own files changes no tree, and is
+	// still work to review, commit and push.
+	if tree == pushedTree && head == r.Pushed && r.MergeTip == "" {
 		st, serr := os.Stat(d.path(r, decisionsFile))
 		switch {
 		case serr == nil && st.Size() > r.Decisions:

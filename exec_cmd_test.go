@@ -186,6 +186,22 @@ func TestExecCmd_HelpStartsNoRun(t *testing.T) {
 			t.Errorf("exec %s printed %q", arg, got)
 		}
 	}
+	// After a subcommand's word too (#375), with or without a run id.
+	for _, args := range [][]string{{"ask", "--help"}, {"pause", "-h"}, {"goal", "--help"}, {"next", "r-0a1b", "--help"}} {
+		if got := execOut(t, args...); !strings.Contains(got, "handcar exec next <run-id>") {
+			t.Errorf("exec %v printed %q", args, got)
+		}
+	}
+	if got := execOut(t, "ask", "--help"); !strings.Contains(got, `{"steps": [`) || !strings.Contains(got, `"recommended"`) {
+		t.Errorf("exec ask --help does not show the questions file:\n%s", got)
+	}
+	// A subcommand's word with no run id is an error, not a task.
+	for _, args := range [][]string{{"ask"}, {"pause", "--reason"}, {"stack", "--for"}, {"goal", "--verbose"}} {
+		var out bytes.Buffer
+		if err := runExec(args, &out); err == nil || !strings.Contains(err.Error(), "needs a run id") {
+			t.Errorf("exec %v: err = %v", args, err)
+		}
+	}
 	if got := strings.TrimSpace(execOut(t, "list", "--json")); got != "[]" {
 		t.Errorf("help started a run: %s", got)
 	}

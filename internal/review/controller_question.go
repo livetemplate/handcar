@@ -340,6 +340,7 @@ func (c *HandcarController) markQuestionSent(state HandcarState, setID string, s
 // them change, or none does.
 func (c *HandcarController) markQuestionsSent(state HandcarState, sent bool, setIDs ...string) (HandcarState, error) {
 	answers := maps.Clone(state.QuestionAnswers)
+	now := time.Now().UnixNano()
 	for _, setID := range setIDs {
 		set, err := findQuestionSet(&state, setID)
 		if err != nil {
@@ -355,6 +356,12 @@ func (c *HandcarController) markQuestionsSent(state HandcarState, sent bool, set
 				return state, fmt.Errorf("answer every question before sending")
 			}
 			if ok {
+				if sent && !a.Sent {
+					// The answer's time is when the agent could first read
+					// it: a done mark from before then settles nothing
+					// (HandledSince).
+					a.At = now
+				}
 				a.Sent = sent
 				answers[k] = a
 			}
