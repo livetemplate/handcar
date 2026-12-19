@@ -163,3 +163,41 @@ func TestGuide_AnswerBoundToItsRepository(t *testing.T) {
 		t.Errorf("an answer for a repository not asked about was kept: %v", kept)
 	}
 }
+
+// The question names the repository the way its remote does: a folder can
+// keep an old name after the project is renamed (#339).
+func TestGuide_NamesTheRepositoryByItsRemote(t *testing.T) {
+	ctx := context.Background()
+	old := filepath.Join(t.TempDir(), "old")
+	if err := os.MkdirAll(old, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	execruntest.Git(t, old, "init", "-q")
+	d := Deps{Library: t.TempDir()}
+	r := &Run{M3: true, RepoState: RepoState{Repo: old}}
+	q, _ := d.prStyleQuestion(ctx, r, samplePlan)
+	if q == nil || !strings.Contains(q.Steps[0].Prompt, "written in old?") {
+		t.Fatalf("with no remote the folder names it: %+v", q)
+	}
+	execruntest.Git(t, old, "remote", "add", "origin", "git@example.com:team/new.git")
+	q, _ = d.prStyleQuestion(ctx, r, samplePlan)
+	if q == nil || q.Steps[0].Header != "new" || !strings.Contains(q.Steps[0].Prompt, "written in new?") {
+		t.Fatalf("the remote should name it: %+v", q)
+	}
+}
+
+func TestAddrName(t *testing.T) {
+	for addr, want := range map[string]string{
+		"https://example.com/team/new.git":    "new",
+		"https://u:tok@example.com/team/new/": "new",
+		"git@example.com:new.git":             "new",
+		"/srv/git/new":                        "new",
+		`C:\repos\new.git`:                    "new",
+		"":                                    "",
+		"..":                                  "",
+	} {
+		if got := addrName(addr); got != want {
+			t.Errorf("addrName(%q) = %q, want %q", addr, got, want)
+		}
+	}
+}

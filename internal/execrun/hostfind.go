@@ -238,8 +238,9 @@ func (d Deps) hostQuestion(ctx context.Context, r *Run, plan string) (*review.Qu
 		asks[step] = hostAsk{key: key, name: ref.Name, kind: p.Kind, pin: program}
 		ids = append(ids, step)
 		rec := 0
-		steps = append(steps, review.QuestionStep{ID: step, Header: "Host · " + ref.Name, Recommended: &rec,
-			Prompt: "Which adapter serves the git host of " + ref.Name + "? Asked once; the answer is kept.", Options: opts})
+		name := ref.shown(ctx)
+		steps = append(steps, review.QuestionStep{ID: step, Header: "Host · " + name, Recommended: &rec,
+			Prompt: "Which adapter serves the git host of " + name + "? Asked once; the answer is kept.", Options: opts})
 		if len(steps) == maxSendSteps {
 			break
 		}

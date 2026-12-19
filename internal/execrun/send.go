@@ -101,8 +101,9 @@ func (d Deps) sendWayQuestion(ctx context.Context, r *Run, plan string) (*review
 		}
 		keys[step] = key
 		ids = append(ids, ref.Name)
-		steps = append(steps, review.QuestionStep{ID: step, Header: "Send · " + ref.Name, Recommended: &rec,
-			Prompt: "How are changes sent for review from " + ref.Name + "? Asked once; the answer is kept. Or type the commands under Something else.", Options: opts})
+		name := ref.shown(ctx)
+		steps = append(steps, review.QuestionStep{ID: step, Header: "Send · " + name, Recommended: &rec,
+			Prompt: "How are changes sent for review from " + name + "? Asked once; the answer is kept. Or type the commands under Something else.", Options: opts})
 		if len(steps) == maxSendSteps {
 			break
 		}

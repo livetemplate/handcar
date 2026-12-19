@@ -60,8 +60,34 @@ type RepoSettings struct {
 	Rules []HouseRule `json:"rules,omitempty"`
 }
 
-// repoRef is a repository a run's plan names, by its checkout.
+// repoRef is a repository a run's plan names, by its checkout. Name is the
+// checkout's folder, which is how a plan and the agent's proposals name it.
 type repoRef struct{ Name, Dir string }
+
+// shown names the repository for the reviewer the way its remote does: the
+// last part of the origin's address, else the folder. A folder can keep an
+// old name after the project is renamed.
+func (ref repoRef) shown(ctx context.Context) string {
+	if url, err := git(ctx, ref.Dir, "remote", "get-url", "origin"); err == nil {
+		if n := addrName(url); n != "" {
+			return n
+		}
+	}
+	return ref.Name
+}
+
+// addrName is the repository's name in a remote address: its last part,
+// without ".git". Empty when the address has none.
+func addrName(addr string) string {
+	addr = strings.TrimSuffix(strings.TrimRight(strings.TrimSpace(addr), `/\`), ".git")
+	if i := strings.LastIndexAny(addr, `/\:`); i >= 0 {
+		addr = addr[i+1:]
+	}
+	if addr == "." || addr == ".." {
+		return ""
+	}
+	return addr
+}
 
 // planRepos is the repositories a plan's run will change: those the plan
 // lists in a workspace, else the run's own.
@@ -173,8 +199,9 @@ func (d Deps) prStyleQuestion(ctx context.Context, r *Run, plan string) (*review
 		opts = append(opts, review.QuestionOption{Label: styleCommand, Detail: "Pick Something else below and type it. handcar runs it after the commit and adds what it prints."})
 		rec := 0
 		keys[styleStep(key)] = key
-		steps = append(steps, review.QuestionStep{ID: styleStep(key), Header: ref.Name,
-			Prompt: "How are pull requests written in " + ref.Name + "? Asked once; the answer is kept for later runs.", Options: opts, Recommended: &rec})
+		name := ref.shown(ctx)
+		steps = append(steps, review.QuestionStep{ID: styleStep(key), Header: name,
+			Prompt: "How are pull requests written in " + name + "? Asked once; the answer is kept for later runs.", Options: opts, Recommended: &rec})
 		ids = append(ids, ref.Name)
 	}
 	if steps == nil {
