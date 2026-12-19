@@ -547,6 +547,16 @@ type HandcarState struct {
 	// diff viewer). Not persisted — closing/reopening the browser starts
 	// back in the diff view.
 	ShowAllComments bool `json:"show_all_comments"`
+	// ShowAnswers is the answer view (answerview.go): the open questions one
+	// at a time. AnswerAt is the question it shows ("" is the first with no
+	// answer), and AnswerSummary its list of answers before they are sent.
+	ShowAnswers   bool   `json:"show_answers"`
+	AnswerAt      string `json:"answer_at"`
+	AnswerSummary bool   `json:"answer_summary"`
+	// AutoAdvanceOff: an answer no longer scrolls to the next open question.
+	// AutoAdvanced: the last answer did scroll, so Esc pauses it.
+	AutoAdvanceOff bool `json:"auto_advance_off"`
+	AutoAdvanced   bool `json:"auto_advanced"`
 
 	// FocusedHTMLBlock is the HTML preview block (its markdownBlockKey) whose
 	// marker was tapped: its cards scroll into view and its comments' boxes

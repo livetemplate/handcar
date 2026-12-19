@@ -4917,3 +4917,46 @@ header.bar .tb-menu-trigger.is-on { color: var(--accent); border-color: var(--ac
 @container filehead (max-width: 1040px) {
   header.file-head:has(.fh-seg):has(.region-toggle) :is(.file-head-comment-label, .versions-trigger-label, .checks-trigger-label, .resume-label, .file-head-edit-label) { display: none; }
 }
+
+/* The answer view (templates/answerview.tmpl): the open questions one at a
+   time. It reuses the question card's option styles. */
+.answer-view { max-width: 46rem; margin: 0 auto; padding: 0 0 2rem; font-family: var(--sans); }
+.av-head { padding: 0.7rem 0.8rem 0.5rem; background: var(--surface-2, var(--surface)); border-bottom: 1px solid var(--border-strong); }
+.av-title { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; }
+.av-title strong { font-size: 1.05rem; color: var(--text-strong); }
+.av-title form { margin: 0; }
+.av-close { width: auto; min-height: 36px; margin: 0; padding: 0.1rem 0.7rem; }
+.av-sub { display: block; color: var(--pico-muted-color); }
+.av-progress { height: 6px; margin-top: 0.5rem; border-radius: 999px; background: var(--border-strong); overflow: hidden; }
+.av-progress-fill { height: 100%; background: var(--accent); }
+.av-file { padding: 0.35rem 0.8rem; font-family: var(--mono); font-size: 0.78rem; color: var(--pico-muted-color); border-bottom: 1px solid var(--border-strong); overflow-wrap: anywhere; }
+.av-lines { font-family: var(--mono); font-size: 0.8rem; line-height: 1.55; overflow-x: auto; }
+.av-line { display: flex; gap: 0.6rem; padding: 0 0.8rem; white-space: pre; }
+.av-line.is-on { background: color-mix(in srgb, var(--pr-add, var(--accent)) 16%, transparent); }
+.av-num { flex: none; min-width: 2.2rem; text-align: right; color: var(--pico-muted-color); user-select: none; }
+.av-card { margin: 0.8rem; }
+.av-card.is-high { border-color: var(--pr-del); border-left-color: var(--pr-del); }
+.av-level { display: inline-block; padding: 0 0.5rem; border-radius: 999px; font-size: 0.7rem; font-weight: 700; line-height: 1.5; color: var(--pico-muted-color); border: 1px solid var(--border-strong); }
+.av-level.is-high { color: var(--pico-primary-inverse); background: var(--pr-del); border-color: var(--pr-del); }
+.av-kind { font-weight: 600; }
+.av-actions { display: flex; flex-direction: column; gap: 0.4rem; margin: 0.6rem 0 0; }
+.av-rows + .av-actions { margin: 0.6rem 0.8rem 0; }
+.av-actions form { margin: 0; }
+.av-actions button.av-accept, .av-actions button.av-rest, .av-actions button.av-send { width: 100%; min-height: 44px; margin: 0; }
+.av-more { display: flex; justify-content: space-between; gap: 0.6rem; }
+.av-note { margin: 0.6rem 0.8rem 0; padding: 0.45rem 0.7rem; font-size: 0.8rem; color: var(--pico-muted-color); border-left: 3px solid var(--accent); background: color-mix(in srgb, var(--accent) 8%, var(--surface)); border-radius: var(--radius-md); }
+.av-rows { list-style: none; margin: 0; padding: 0; }
+.av-row { margin: 0; padding: 0.55rem 0.8rem; border-bottom: 1px solid var(--border-strong); font-size: 0.85rem; }
+.av-row-prompt { margin: 0.15rem 0; white-space: pre-line; color: var(--text-strong); display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.av-row-answer { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.5rem; }
+.av-row:not(.is-answered) .av-row-answer i { color: var(--pico-muted-color); }
+.av-where { color: var(--pico-muted-color); overflow-wrap: anywhere; }
+.ann-nav .ann-answer, .ann-nav .ann-auto { width: auto; margin: 0; white-space: nowrap; }
+.ann-nav .ann-auto[aria-pressed="false"] { color: var(--pico-muted-color); border-style: dashed; }
+.ann-nav .ann-auto[aria-pressed="false"] .ann-auto-glyph { text-decoration: line-through; }
+.ann-auto-glyph { margin-right: 0.25rem; }
+/* A phone's bar has no room for the words: the glyph alone, named by its label. */
+@media (max-width: 600px) {
+  .ann-auto-text { display: none; }
+  .ann-auto-glyph { margin-right: 0; }
+}

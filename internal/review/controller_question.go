@@ -184,9 +184,11 @@ func withoutEntry[V any](m map[string]V, k string) map[string]V {
 // saveAnswer records a for a set's question and saves the answers file. A
 // one-tap set is sent at once. Otherwise a pick-one answer or a typed one moves
 // the card to the next unanswered question, if any; a pick-any toggle stays.
-func (c *HandcarController) saveAnswer(state *HandcarState, set *QuestionSet, step int, a QuestionAnswer) error {
+// hold keeps a one-tap set's answer unsent, for the answer view's Send.
+func (c *HandcarController) saveAnswer(state *HandcarState, set *QuestionSet, step int, a QuestionAnswer, hold bool) error {
 	a.SetID, a.StepID, a.At = set.ID, set.Steps[step].ID, time.Now().UnixNano()
-	a.Sent = set.OneTap()
+	oneTap := set.OneTap() && !hold
+	a.Sent = oneTap
 	answers := withEntry(state.QuestionAnswers, questionAnswerKey(set.ID, a.StepID), a)
 	if err := saveQuestionAnswers(QuestionAnswersPath(c.CSVPath), answers); err != nil {
 		return err
@@ -197,9 +199,10 @@ func (c *HandcarController) saveAnswer(state *HandcarState, set *QuestionSet, st
 		c.learnerAnswered(*set, a)
 	}
 	switch {
-	case set.OneTap():
+	case oneTap:
 		state.QuestionView = withoutEntry(state.QuestionView, set.ID)
 		c.scheduleEmit()
+		c.advance(state, set.ID)
 	case !set.Steps[step].Multi || a.Other != "":
 		if next := nextUnanswered(*set, answers, step); next >= 0 {
 			state.QuestionView = withEntry(state.QuestionView, set.ID, next)
@@ -211,25 +214,32 @@ func (c *HandcarController) saveAnswer(state *HandcarState, set *QuestionSet, st
 // PickQuestionOption answers a tap on an option. On a pick-one step it is the
 // answer, and the card moves on; on a pick-any step it toggles the option.
 func (c *HandcarController) PickQuestionOption(state HandcarState, ctx *livetemplate.Context) (HandcarState, error) {
-	set, step, err := questionTarget(&state, ctx.GetString("set"), ctx.GetString("step"))
+	_, _, err := c.pickOption(&state, ctx, false)
+	return state, err
+}
+
+// pickOption records the tap ctx names: the option is the answer of a
+// pick-one question, and is toggled on a pick-any one. hold is saveAnswer's.
+func (c *HandcarController) pickOption(state *HandcarState, ctx *livetemplate.Context, hold bool) (*QuestionSet, int, error) {
+	set, step, err := questionTarget(state, ctx.GetString("set"), ctx.GetString("step"))
 	if err != nil {
-		return state, err
+		return nil, 0, err
 	}
 	choice := ctx.GetInt("choice")
 	if choice < 0 || choice >= len(set.Steps[step].Options) {
-		return state, fmt.Errorf("option %d is out of range", choice)
+		return nil, 0, fmt.Errorf("option %d is out of range", choice)
 	}
-	if !set.Steps[step].Multi {
-		return state, c.saveAnswer(&state, set, step, QuestionAnswer{Picked: []int{choice}})
+	picked := []int{choice}
+	if set.Steps[step].Multi {
+		picked = slices.Clone(state.QuestionAnswers[questionAnswerKey(set.ID, set.Steps[step].ID)].Picked)
+		if i := slices.Index(picked, choice); i >= 0 {
+			picked = slices.Delete(picked, i, i+1)
+		} else {
+			picked = append(picked, choice)
+			slices.Sort(picked)
+		}
 	}
-	picked := slices.Clone(state.QuestionAnswers[questionAnswerKey(set.ID, set.Steps[step].ID)].Picked)
-	if i := slices.Index(picked, choice); i >= 0 {
-		picked = slices.Delete(picked, i, i+1)
-	} else {
-		picked = append(picked, choice)
-		slices.Sort(picked)
-	}
-	return state, c.saveAnswer(&state, set, step, QuestionAnswer{Picked: picked})
+	return set, step, c.saveAnswer(state, set, step, QuestionAnswer{Picked: picked}, hold)
 }
 
 // OpenQuestionOther and CloseQuestionOther show and hide a step's "Something
@@ -250,15 +260,21 @@ func (c *HandcarController) CloseQuestionOther(state HandcarState, ctx *livetemp
 
 // AnswerQuestionOther records a typed answer to a step, in place of a pick.
 func (c *HandcarController) AnswerQuestionOther(state HandcarState, ctx *livetemplate.Context) (HandcarState, error) {
-	set, step, err := questionTarget(&state, ctx.GetString("set"), ctx.GetString("step"))
+	_, err := c.otherAnswer(&state, ctx, false)
+	return state, err
+}
+
+// otherAnswer records the typed answer ctx carries. hold is saveAnswer's.
+func (c *HandcarController) otherAnswer(state *HandcarState, ctx *livetemplate.Context, hold bool) (*QuestionSet, error) {
+	set, step, err := questionTarget(state, ctx.GetString("set"), ctx.GetString("step"))
 	if err != nil {
-		return state, err
+		return nil, err
 	}
 	body := strings.TrimSpace(ctx.GetString("body"))
 	if body == "" {
-		return state, fmt.Errorf("the answer is empty")
+		return nil, fmt.Errorf("the answer is empty")
 	}
-	return state, c.saveAnswer(&state, set, step, QuestionAnswer{Other: body})
+	return set, c.saveAnswer(state, set, step, QuestionAnswer{Other: body}, hold)
 }
 
 // QuestionStepTo shows a set's question by index: a tap on its tab.
@@ -278,7 +294,11 @@ func (c *HandcarController) QuestionStepTo(state HandcarState, ctx *livetemplate
 // SendQuestionAnswers is Submit: it sends a set's answers to the agent, once
 // every question is answered.
 func (c *HandcarController) SendQuestionAnswers(state HandcarState, ctx *livetemplate.Context) (HandcarState, error) {
-	return c.markQuestionSent(state, ctx.GetString("set"), true)
+	state, err := c.markQuestionSent(state, ctx.GetString("set"), true)
+	if err == nil {
+		c.advance(&state, ctx.GetString("set"))
+	}
+	return state, err
 }
 
 // ChangeQuestionAnswers takes a sent set back, while it is changeable: the card
@@ -313,30 +333,40 @@ func (s HandcarState) questionChangeable(set QuestionSet) bool {
 // re-emits so the agent's snapshot follows. Either way the card's tab resets:
 // a sent card folds, and one taken back opens on its first question.
 func (c *HandcarController) markQuestionSent(state HandcarState, setID string, sent bool) (HandcarState, error) {
-	set, err := findQuestionSet(&state, setID)
-	if err != nil {
-		return state, err
-	}
-	if sent && state.questionReplaced(*set) {
-		return state, errQuestionReplaced
-	}
+	return c.markQuestionsSent(state, sent, setID)
+}
+
+// markQuestionsSent is markQuestionSent for several sets, in one save: all of
+// them change, or none does.
+func (c *HandcarController) markQuestionsSent(state HandcarState, sent bool, setIDs ...string) (HandcarState, error) {
 	answers := maps.Clone(state.QuestionAnswers)
-	for _, st := range set.Steps {
-		k := questionAnswerKey(set.ID, st.ID)
-		a, ok := answers[k]
-		if sent && (!ok || !a.answered()) {
-			return state, fmt.Errorf("answer every question before sending")
+	for _, setID := range setIDs {
+		set, err := findQuestionSet(&state, setID)
+		if err != nil {
+			return state, err
 		}
-		if ok {
-			a.Sent = sent
-			answers[k] = a
+		if sent && state.questionReplaced(*set) {
+			return state, errQuestionReplaced
+		}
+		for _, st := range set.Steps {
+			k := questionAnswerKey(set.ID, st.ID)
+			a, ok := answers[k]
+			if sent && (!ok || !a.answered()) {
+				return state, fmt.Errorf("answer every question before sending")
+			}
+			if ok {
+				a.Sent = sent
+				answers[k] = a
+			}
 		}
 	}
 	if err := saveQuestionAnswers(QuestionAnswersPath(c.CSVPath), answers); err != nil {
 		return state, err
 	}
 	state.QuestionAnswers = answers
-	state.QuestionView = withoutEntry(state.QuestionView, setID)
+	for _, setID := range setIDs {
+		state.QuestionView = withoutEntry(state.QuestionView, setID)
+	}
 	c.scheduleEmit()
 	return state, nil
 }

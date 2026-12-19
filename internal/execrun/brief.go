@@ -575,6 +575,12 @@ func (c BriefCard) question() review.QuestionSet {
 		Steps: []review.QuestionStep{{ID: "judge", Header: map[bool]string{true: "Check this", false: "Worth a look"}[c.high()],
 			Prompt:  prompt + ask,
 			Options: []review.QuestionOption{{Label: briefFine}, other}}}}
+	if c.Agent {
+		// What the agent built is its recommendation: the answer view takes
+		// it with one tap. What handcar found has none, and is decided.
+		built := 0
+		q.Steps[0].Recommended = &built
+	}
 	if c.Line > 0 {
 		q.Kind, q.FromLine, q.ToLine, q.Side = review.QuestionKindLine, c.Line, c.Line, c.Side
 	}

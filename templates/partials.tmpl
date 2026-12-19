@@ -772,7 +772,9 @@
     <form method="POST" class="question-option-form"><input type="hidden" name="set" value="{{.ID}}"><input type="hidden" name="step" value="{{.Step.ID}}"><button type="submit" name="openQuestionOther" class="question-option is-other{{if .Other}} is-picked{{end}}"><span class="question-option-label">{{if .Other}}{{.Other}}{{else}}Something else…{{end}}</span></button></form>
     {{- end}}
   </div>
-  {{- if not .OneTap}}
+  {{- /* Submit for a card of several questions, and for one whose answer
+         the answer view holds unsent */ -}}
+  {{- if or (not .OneTap) .Complete}}
   <div class="question-actions"><form method="POST" class="question-inline"><input type="hidden" name="set" value="{{.ID}}"><button type="submit" name="sendQuestionAnswers"{{if not .Complete}} disabled title="Answer every question first"{{end}}>Submit</button></form></div>
   {{- end}}
   {{- end}}

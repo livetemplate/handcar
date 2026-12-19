@@ -1,6 +1,6 @@
 # handcar exec: fewer stops, and only the questions that matter
 
-State: `Done: this plan's review, and Phases 1 to 3 on feat/exec-flow (#356, #372, #340 fixed; a Stop hook for #348; levels and the "Decided for you" card; kept settings, plan choices, the scope question), and Phase 4 (the run goes on to one review before the merge: 1 to 4, 7, 17 to 20, 22; the pace: 32 to 39). Next: Phase 5, answering (23 to 25).`
+State: `Done: this plan's review, and Phases 1 to 3 on feat/exec-flow (#356, #372, #340 fixed; a Stop hook for #348; levels and the "Decided for you" card; kept settings, plan choices, the scope question), Phase 4 (the run goes on to one review before the merge: 1 to 4, 7, 17 to 20, 22; the pace: 32 to 39), and Phase 5 (the answer view, the summary, the scroll to the next question: 23 to 25). Next: Phase 6, the run page and the docs (26, 27).`
 
 A run stops for the reviewer too often and asks too much, so the reviewer clicks through and misses the questions that matter. This plan gives every question a level, shows only the high ones, lets the run go on by itself until the pull request is ready to merge, and fixes the bugs that strand a run. It covers #354, #356, #358, #360, #361, #362, #364, #365, #372, #340 and #348.
 
@@ -338,10 +338,20 @@ Each phase is one pull request, and a run is better after each.
 - Audit: confirm the scroll primitive (Assumptions).
 - Implementation: the answer view, accept the remaining, the summary, the scroll with its pause control.
 - Acceptance:
-  - [ ] `/simplify`
-  - [ ] `TestE2E_AnswerView` at 390 px: high first, one tap accepts and shows the next, the summary lists every answer, nothing reaches `handcar watch` before Send
-  - [ ] `TestE2E_AutoAdvancePause`: Esc stops the scroll, and the toolbar control turns it back on
-- Learn: surprises only.
+  - [x] `/simplify` ✅ (two reviewers. Applied: `questionAwaitingAnswer` as the one test of an open question, `pickOption` and `otherAnswer` shared by the card and the view, `LevelRank`, one save for Send in `markQuestionsSent`, Esc as its own action `EscapeKey`)
+  - [x] `TestE2E_AnswerView` at 390 px ✅ (high first, one tap accepts and shows the next, the summary lists every answer, `lastQuestions` holds no answer before Send and three after)
+  - [x] `TestE2E_AnswerViewAcceptRest` ✅ (added: "Accept the remaining 2 recommendations" leaves the question with no recommendation open)
+  - [x] `TestE2E_AutoAdvancePause` ✅ (Esc stops the scroll, and the control on the ‹ › bar turns it back on)
+  - [x] `TestAnswerView_HoldsUntilSend`, `TestAnswerView_LaterAndHeldCard`, `TestAnswer_AutoAdvance` ✅ (`internal/review/answerview_test.go`)
+- Learn:
+  - The ‹ › bar had no room at 390 px for "Answer 3" and a worded control: the bar reached 435 px. On a phone the scroll control is an arrow, named by its label.
+  - Cancel buttons, the toast and the modal backdrop post `clearSelection` too. A pause tied to it would have fired on each of them, so Esc has its own action.
+- Drift:
+  - The view walks question sets, not single questions. A set of several questions shows its tabs in the view.
+  - The scroll stays in the open file. The bar's › goes to the next file.
+  - An answer held when the view closes keeps its card open, with a Submit of its own.
+  - The agent's decision cards on an exec review now recommend "Fine as is", so "Accept the remaining" takes them. Handcar's own findings recommend nothing.
+  - Left from `/simplify`: the option markup is written in `answerview.tmpl` and in `questionCard`; "Accept the remaining" saves once per answer; `saveAnswer` takes a `hold` flag where a record step and a send step would be cleaner.
 
 ### Phase 6: the run page and the docs (26, 27)
 

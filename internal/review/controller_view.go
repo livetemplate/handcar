@@ -576,6 +576,7 @@ func clearScrollTargets(state *HandcarState) {
 	state.ScrollToCommentID = ""
 	state.ScrollToHeadingID = ""
 	state.ScrollToItemKey = ""
+	state.AutoAdvanced = false // it lasts as long as the scroll it describes
 }
 
 // closeFullViews returns to the file view from any full-page view: the
@@ -584,6 +585,7 @@ func closeFullViews(state *HandcarState) {
 	state.ShowAllComments = false
 	state.ShowUnderstand = false
 	state.ShowLibrary = false
+	state.ShowAnswers = false
 }
 
 // toggleFullView opens one full-page view (closing the others) or closes it.

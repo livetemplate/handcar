@@ -22,7 +22,7 @@
 <div class="theme-root" data-scheme="solarized">
 
 <span class="kbd-esc" hidden aria-hidden="true"
-  lvt-on:window:keydown="clearSelection"
+  lvt-on:window:keydown="escapeKey"
   lvt-key="Escape"
 ></span>
 
