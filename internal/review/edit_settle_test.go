@@ -165,7 +165,9 @@ func TestEditWhileWorkingWaitsForDone(t *testing.T) {
 // Content that matches the newest version opens no window (an mtime-only touch,
 // or the reviewer's own rollback); a burst that ends where it began bumps nothing.
 func TestEditNoOpNeverNudges(t *testing.T) {
-	h := newSettleHarness(t, 100*time.Millisecond)
+	// A window long enough that a stalled machine cannot close it between the
+	// two edits of the burst below: at 100ms a loaded CI runner did.
+	h := newSettleHarness(t, 750*time.Millisecond)
 	future := time.Now().Add(2 * time.Second)
 	if err := os.Chtimes(h.doc, future, future); err != nil {
 		t.Fatal(err)
@@ -178,7 +180,7 @@ func TestEditNoOpNeverNudges(t *testing.T) {
 	h.edit("v1 temporary")
 	h.waitFor("pending edits", time.Second, h.c.editsSettling.Load)
 	h.edit("v0") // reverted before settling
-	h.waitFor("the window to close", 2*time.Second, func() bool { return !h.c.editsSettling.Load() })
+	h.waitFor("the window to close", 6*time.Second, func() bool { return !h.c.editsSettling.Load() })
 	if g, n := h.c.reviewedGen.Load(), len(h.versions()); g != 0 || n != 1 {
 		t.Fatalf("a burst back to the original nudged: gen=%d versions=%d", g, n)
 	}
