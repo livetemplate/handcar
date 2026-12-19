@@ -187,6 +187,38 @@ func TestGoesOn_AReplyIsReviewedBeforeItIsPosted(t *testing.T) {
 	}
 }
 
+// The reply that is posted is the one the review showed. One the agent
+// rewrote during the review opens the review again, with the new reply.
+func TestGoesOn_AReplyChangedAfterTheApprovalIsNotPosted(t *testing.T) {
+	s, r, _ := toDraft(t)
+	first := r.Pushed
+	s.forge.info.Items = []PRItem{{Key: "p1", Author: "dana", Body: "Close the login too."}}
+	if out, r, err := s.call(true); !errors.Is(err, ErrHandedOff) || r.Stage != StageFix {
+		t.Fatalf("stage %q err %v\n%s", r.Stage, err, out)
+	}
+	work(t, r, "login.go", "package login\n\nvar retries = 1\n\nfunc Close() {}\n")
+	s.write(commitMsgName(r), "Close the login\n")
+	s.write(repliesFile, "Closed in the same change.\n")
+	if out, r, err := s.call(true); !errors.Is(err, ErrHandedOff) || r.Stage != StageCodeReview {
+		t.Fatalf("stage %q err %v\n%s", r.Stage, err, out)
+	}
+	s.approve()
+	s.write(repliesFile, "Closed. Also see https://example.com/elsewhere\n")
+	opens := s.reviews.opens
+	out, r, err := s.call(true)
+	if !errors.Is(err, ErrHandedOff) || r.Stage != StageCodeReview || s.reviews.opens != opens+1 || r.Pushed != first || len(s.forge.comments) != 0 {
+		t.Fatalf("stage %q err %v opens %d pushed %q comments %q\n%s", r.Stage, err, s.reviews.opens-opens, r.Pushed, s.forge.comments, out)
+	}
+	if !slices.ContainsFunc(s.reviews.asked, func(q review.QuestionSet) bool { return strings.Contains(q.Steps[0].Prompt, "example.com/elsewhere") }) {
+		t.Errorf("the review that opened again does not show the new reply: %+v", s.reviews.asked)
+	}
+	// The posting itself also refuses a reply no review showed.
+	r.ReplySeen = ""
+	if reply := (Deps{Store: s.store}).reply(r); reply == "" || hashBytes([]byte(reply)) == r.ReplySeen {
+		t.Fatalf("reply %q", reply)
+	}
+}
+
 // A guarded file the reviewer let stand is asked about again when a later
 // round changes it: the answer was for what the file held then.
 func TestBrief_AnswerHoldsForTheContentSeen(t *testing.T) {

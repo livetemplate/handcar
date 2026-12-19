@@ -107,10 +107,10 @@ func (d Deps) unchecked(r *Run) string {
 	return ""
 }
 
-// replies reports whether the round r is in has a reply to post.
-func (d Deps) replies(r *Run) bool {
-	reply, err := os.ReadFile(d.path(r, repliesFile))
-	return err == nil && strings.TrimSpace(string(reply)) != ""
+// reply is the reply the round r is in would post, or "".
+func (d Deps) reply(r *Run) string {
+	reply, _ := os.ReadFile(d.path(r, repliesFile))
+	return strings.TrimSpace(string(reply))
 }
 
 // unsettled counts the digest entries the reviewer has not let stand.

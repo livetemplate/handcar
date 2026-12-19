@@ -328,6 +328,9 @@ type Run struct {
 	// SendCard is what the code review's To be committed and pushed card
 	// shows, or "" for a review with no such card: its button is then Commit.
 	SendCard string `json:"send_card,omitempty"`
+	// ReplySeen is the hash of the reply a code review's card showed the
+	// reviewer, who approved it: the only reply sent with no last review.
+	ReplySeen string `json:"reply_seen,omitempty"`
 	// MergeText is the text and commits the review before the merge showed,
 	// without what was still open on the pull request.
 	MergeText string `json:"merge_text,omitempty"`

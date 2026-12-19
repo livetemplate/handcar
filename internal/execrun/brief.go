@@ -804,12 +804,13 @@ func (d Deps) briefChanged(ctx context.Context, r *Run, tree string) (bool, erro
 		return false, err
 	}
 	carried := map[string]bool{}
+	// A card handcar made is carried for the content it was found in.
 	for _, c := range flat(r.Brief) {
-		carried[c.ID] = true
+		carried[c.settled()] = true
 	}
 	// The digest's own id follows its entries; they are what counts.
 	for _, c := range flat(cards) {
-		if c.Rule != digestRule && !carried[c.ID] {
+		if c.Rule != digestRule && !carried[c.settled()] {
 			return true, nil
 		}
 	}
