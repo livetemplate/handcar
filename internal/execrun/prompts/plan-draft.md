@@ -15,6 +15,9 @@ steps you will take and the files you will change. Say what you decided along
 the way.{{end}}
 Keep it short enough to review in one sitting.
 
+Add a part headed "## Progress": one line per step, each written `- [ ] <the
+step>`. The run's page shows how many of them are ticked.
+
 Write about the work only. Leave out handcar, this run, its stages, its
 pauses and its reviews: the reviewer knows how those go. If the approved goal
 is in the way of the work, say which line of the goal and why, in one

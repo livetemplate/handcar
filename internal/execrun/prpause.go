@@ -126,40 +126,85 @@ func changeAsked(r *Run, answer func(step string) ([]string, string, error)) (bo
 	return false, nil
 }
 
-// ReleasePause is a pause where a check on Repo's pull request PR fails after
-// the pull requests of Merged were merged: the change may need a release, and
-// Repo may need to require it.
-type ReleasePause struct {
+// ReleaseWait is a wait for a release: a check on Repo's pull request PR
+// fails after the pull requests of Merged were merged. The change is most
+// likely not released yet, and Repo builds against the last release. Keys are
+// the failing checks, as the watch marked them seen.
+type ReleaseWait struct {
 	Repo   string   `json:"repo"`
 	PR     string   `json:"pr"`
 	Checks []string `json:"checks,omitempty"`
 	Merged []string `json:"merged,omitempty"`
+	Keys   []string `json:"keys,omitempty"`
 }
 
-const (
-	updateDependency = "Update the dependency"
-	waitForRelease   = "Wait for a release"
-)
-
-// releaseQuestion turns the paused question into one about the failing check:
-// what fails and why, and what can be done about it.
-func releaseQuestion(rel *ReleasePause, q *review.QuestionSet) {
+// dependencyNote is the agent's task once the releases tags are out.
+func dependencyNote(rel *ReleaseWait, tags []string) string {
 	merged := strings.Join(rel.Merged, " and ")
-	step := &q.Steps[len(q.Steps)-1]
-	step.Header = "Failing check"
-	step.Prompt = fmt.Sprintf("Paused on %s %s · %s fails after %s merged. %s may build against the released %s, which does not have the change yet.",
-		rel.Repo, prName(rel.PR), strings.Join(rel.Checks, ", "), merged, rel.Repo, merged)
-	step.Options = []review.QuestionOption{
-		{Label: updateDependency, Detail: fmt.Sprintf("The agent makes %s require the newest release of %s, then the checks and a code review. Release %s first.", rel.Repo, merged, merged)},
-		{Label: waitForRelease, Detail: "The run goes on watching. Nothing re-runs the check by itself: after the release, re-run it on the host."},
-		{Label: changeGoal, Detail: "Comment on the goal. Nothing approved is redone."},
-		{Label: abandonRun, Detail: "Nothing more is merged. The branches are kept."},
+	return fmt.Sprintf("A check on %s (%s) fails after %s was merged: %s builds against an older release of %s. It is now released as %s. Make %s require that release, in its module or package file and lock file, and change nothing else. If the check fails for another reason, fix that instead and say so in the decisions file.",
+		rel.PR, strings.Join(rel.Checks, ", "), merged, rel.Repo, merged, strings.Join(tags, " and "), rel.Repo)
+}
+
+// releases is the newest release tag of each repository in names that holds
+// its merged change, as "name tag", or nil while one of them has none.
+func (d Deps) releases(ctx context.Context, r *Run, names []string, checked map[string]bool) ([]string, error) {
+	var tags []string
+	err := r.onNamed(names, func() error {
+		tag, err := released(ctx, r, checked)
+		if tag != "" {
+			tags = append(tags, r.Name+" "+tag)
+		}
+		return err
+	})
+	if err != nil || len(tags) < len(names) {
+		return nil, err
 	}
+	return tags, nil
 }
 
-// dependencyNote is the agent's task for Update the dependency.
-func dependencyNote(rel *ReleasePause) string {
-	merged := strings.Join(rel.Merged, " and ")
-	return fmt.Sprintf("A check on %s (%s) fails after %s was merged: %s builds against the released %s. Make %s require the newest released version of %s, in its module or package file and lock file, and change nothing else. If no release has the merged change yet, stop with exec pause and say so.",
-		rel.PR, strings.Join(rel.Checks, ", "), merged, rel.Repo, merged, rel.Repo, merged)
+// released is the newest tag on the embedded repository's remote that holds
+// the run's change, or "". It reads the remote with git alone, in a
+// repository of exec's own: the reviewer's checkout gets no tag from it.
+func released(ctx context.Context, r *Run, checked map[string]bool) (string, error) {
+	repo, err := newMergeRepo(ctx, r)
+	if err != nil {
+		return "", err
+	}
+	defer repo.close()
+	// A remote that cannot be read now is read again at the next look. A list
+	// of tags that was searched once is not fetched and searched again.
+	listed, err := gitEnv(ctx, repo.dir, repo.env, "ls-remote", "--tags", "--end-of-options", r.PushURL)
+	if err != nil {
+		return "", nil
+	}
+	searched := "tags " + r.PushURL + " " + r.Pushed + " " + hashBytes([]byte(listed))
+	if listed == "" || checked[searched] {
+		return "", nil
+	}
+	base := r.BaseBranch
+	if base == "" {
+		if base, _, err = repo.base(ctx, r); err != nil || base == "" {
+			return "", err
+		}
+	}
+	if _, err := gitEnv(ctx, repo.dir, repo.env, "fetch", "--quiet", "--no-tags", "--end-of-options", r.PushURL, "refs/tags/*:refs/tags/*"); err != nil {
+		return "", nil
+	}
+	out, err := gitEnv(ctx, repo.dir, repo.env, "for-each-ref", "--sort=-creatordate", "--count=30", "--format=%(refname:short)", "refs/tags")
+	if err != nil {
+		return "", err
+	}
+	for _, tag := range strings.Fields(out) {
+		tip, err := gitEnv(ctx, repo.dir, repo.env, "rev-parse", "--verify", "--quiet", "--end-of-options", "refs/tags/"+tag+"^{commit}")
+		if err != nil {
+			continue // a tag of something other than a commit
+		}
+		if ok, err := repo.landed(ctx, r, base, tip, checked); err != nil {
+			return "", err
+		} else if ok {
+			return tag, nil
+		}
+	}
+	checked[searched] = true
+	return "", nil
 }

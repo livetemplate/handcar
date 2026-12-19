@@ -621,11 +621,12 @@ the remote's default branch, only if that branch's last commit is the approved
 change. Your checkout is never used. Then it waits until a check you give says
 the release is out, and reruns the later pull requests' failed checks.
 
-If a later check fails after an earlier pull request merged, the run pauses and
-names both. **Update the dependency** has the agent make the later repository
-require the newest release, then the checks and a code review. Release the
-earlier repository first. **Wait for a release** goes on watching; re-run the
-check on the host once the release is out.
+If a later check fails after an earlier pull request merged, the run does not
+ask. It waits for a release of the merged repository: a tag on its remote that
+holds the merged change. The run's page says which release it waits for. When
+the tag is there, the agent makes the later repository require that release,
+and the change is checked and pushed like any other round. After three days
+with no release, the run pauses and asks.
 
 `--no-plan` works on the current repository alone.
 
@@ -693,9 +694,17 @@ release.
 to the code review and the work is exactly what you approved there, the review
 does not open again. The run's page says so.
 
-**Runs that keep a review before each push.** A run across several
-repositories, a run started with `--no-watch`, and a run sent by your team's
-own commands all review before each push, whatever `--review` says. A draft
+**A run across several repositories has one review, before the first merge.**
+Each repository is pushed as a draft pull request with no stop, and the rounds
+on them are too. Before the first merge, one page shows every repository: the
+change, the decisions and each pull request's text. **Merge** approves each
+merge, and they follow in the plan's order with no page of their own. A push
+after that review brings the page back with only what is new. A merge that
+has a question of its own, such as **Release it**, still opens its page.
+
+**Runs that keep a review before each push.** A run started with `--no-watch`
+and a run sent by your team's own commands review before each push, whatever
+`--review` says. A draft
 pull request needs a host that has drafts: the gh CLI has them, and with
 another host the pull request opens ready for review.
 
@@ -744,6 +753,19 @@ options are **Merge when checks pass**, **Merge now**, **Change the goal** and
 **Leave it as it is** among its options. Picking one of its designs, or typing
 an instruction, is work for the agent, which then goes through the checks and a
 code review.
+
+Above its timeline, the run's page says who the run waits on, the round, and
+for how long:
+
+```text
+Waiting on CI and reviewers · pull request 605
+round 2 · 6 min so far · nothing for you to do
+```
+
+The other lines are `Waiting on you`, `The agent is working`,
+`The agent is fixing what a bot said` and `Waiting on a release of <name>`.
+When the plan has a "Progress" checklist, the page also shows how many of its
+steps are ticked. The agent ticks a step when it is done.
 
 A bot is an account GitHub marks as one. `exec` reads the pull request every two
 minutes. It asks you after five rounds of fixes, or after three days with

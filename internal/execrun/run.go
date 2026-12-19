@@ -153,6 +153,10 @@ type RepoState struct {
 	// with in progress, or "". A merge of the base is seen only when the
 	// reviewer approved that merge itself, not a tree that happens to match.
 	SeenMerge string `json:"seen_merge,omitempty"`
+	// MergeTree is the tree whose merge the reviewer approved at the one
+	// review of a run of several repositories. A pull request that holds
+	// exactly it is merged with no page of its own.
+	MergeTree string `json:"merge_tree,omitempty"`
 	// SeenSend is the To be committed and pushed card of that approval.
 	SeenSend string `json:"seen_send,omitempty"`
 	// Draft says the pull request was opened as a draft, and is marked ready
@@ -345,9 +349,11 @@ type Run struct {
 	// MergeText is the text and commits the review before the merge showed,
 	// without what was still open on the pull request.
 	MergeText string `json:"merge_text,omitempty"`
-	// PausedRelease: a check on one pull request fails after an earlier one
-	// merged, which may need that one released first.
-	PausedRelease *ReleasePause `json:"paused_release,omitempty"`
+	// WaitRelease: the watch waits for a release of merged repositories before
+	// the agent updates the dependency on them. ReleasedFor names the merged
+	// repositories whose release was taken up that way.
+	WaitRelease *ReleaseWait `json:"wait_release,omitempty"`
+	ReleasedFor []string     `json:"released_for,omitempty"`
 	// PausedFiles is the files the goal protects that had changed when the
 	// pause was put to the reviewer, who can allow those changes.
 	PausedFiles []string `json:"paused_files,omitempty"`
@@ -699,7 +705,7 @@ func (s Store) lockAndLoad(id string) (*Run, func(), error) {
 
 // clearPause forgets the run's pause: why, where, and what it asked.
 func (r *Run) clearPause() {
-	r.PausedAt, r.PausedReason, r.PausedNote, r.PausedFiles, r.AgentAsk, r.PausedOnPR, r.PausedRelease = "", "", "", nil, nil, false, nil
+	r.PausedAt, r.PausedReason, r.PausedNote, r.PausedFiles, r.AgentAsk, r.PausedOnPR = "", "", "", nil, nil, false
 }
 
 // pauseAsking pauses the run, which puts the agent's questions to the reviewer.

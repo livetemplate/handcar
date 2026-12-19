@@ -365,12 +365,16 @@ func (d Deps) lastReviews(ctx context.Context, r *Run) (Stage, error) {
 		}
 		return StageWatch, nil
 	}
+	// Sent with no last review: approved with Commit and push, or by a run
+	// that goes on. A reply is never sent that way by a run that goes on: the
+	// reviewer reads it on the last review first.
+	auto := quickSend(r) || (r.goesOn() && d.reply(r) == "")
 	var approvedText string
 	if r.PushApproved != "" && hashBytes(data) == r.PushApproved {
 		approvedText = string(data) // approved; a push then failed
 	} else {
 		r.PushApproved = ""
-		if !(r.Handed && d.Next) || quickSend(r) {
+		if !(r.Handed && d.Next) || auto {
 			var page strings.Builder
 			for k, i := range at {
 				if err := r.on(i, func() error {
@@ -385,7 +389,7 @@ func (d Deps) lastReviews(ctx context.Context, r *Run) (Stage, error) {
 					body := strings.TrimSpace(string(text))
 					// What an earlier round of this review left stands, but not on
 					// Commit and push: what is sent is what the card showed.
-					if _, section, found := strings.Cut(string(data), repoHeading(r.Name)); found && !quickSend(r) {
+					if _, section, found := strings.Cut(string(data), repoHeading(r.Name)); found && !auto {
 						if top, _, found := strings.Cut(section, pushMarker); found && strings.TrimSpace(top) != "" {
 							body, _, _ = strings.Cut(strings.TrimSpace(top), replyHeading)
 							body = strings.TrimSpace(body)
@@ -406,9 +410,9 @@ func (d Deps) lastReviews(ctx context.Context, r *Run) (Stage, error) {
 			if err := library.WriteFileAtomic(file, []byte(doc), 0o600); err != nil {
 				return "", err
 			}
-			if quickSend(r) {
+			if auto {
 				// Sent as built, not read back from the file.
-				if !d.sendStill(r) {
+				if quickSend(r) && !d.sendStill(r) {
 					return StageCodeReview, nil
 				}
 				approvedText = doc
@@ -494,7 +498,7 @@ func (d Deps) lastReviews(ctx context.Context, r *Run) (Stage, error) {
 		}
 	}
 	// The quiz is the first send's: a round on the pull request has none.
-	if !quickSend(r) && d.quizHold(ctx, r) {
+	if !auto && d.quizHold(ctx, r) {
 		return StagePushReview, nil
 	}
 	var links []string
@@ -521,13 +525,13 @@ func (d Deps) lastReviews(ctx context.Context, r *Run) (Stage, error) {
 				return &StopError{Reason: fmt.Sprintf("%s could not be pushed: %v. The others that were pushed stay. Run `%s` once it can.", r.Name, err, r.resume)}
 			}
 			if r.PR == "" {
-				url, err := d.openWithHost(ctx, r, target, texts[i].title, texts[i].body, false)
+				url, err := d.openWithHost(ctx, r, target, texts[i].title, texts[i].body, r.goesOn())
 				if err != nil {
 					return &StopError{Reason: fmt.Sprintf("%s is pushed, but its pull request could not be opened: %v. Run `%s` once it can.", r.Name, err, r.resume)}
 				}
 				r.PR = url
 			}
-			r.sent(r.Committed, target, true)
+			r.sent(r.Committed, target, r.seen(ctx, r.Committed))
 			links = append(links, r.PR)
 			fmt.Fprintf(d.Out, "PR     %s %s\n", r.Name, r.PR)
 			return nil

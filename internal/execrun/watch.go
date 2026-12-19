@@ -100,6 +100,7 @@ func (d Deps) watch(ctx context.Context, r *Run) (Stage, error) {
 	// What is waiting on the first open pull request, how many reads in a row
 	// showed exactly that, and since when something has been waiting.
 	waiting, sameReads, waitingSince := "", 0, time.Time{}
+	var lastRelease time.Time       // when the remotes were last asked for a release
 	checked := map[string]bool{}    // conflict, by last push and base tip
 	lastRead := map[int]time.Time{} // of a host the agent serves, by repository
 	for {
@@ -110,7 +111,24 @@ func (d Deps) watch(ctx context.Context, r *Run) (Stage, error) {
 		}
 		// Each open pull request in merge order. The first with something to do
 		// is dealt with before the rest are looked at.
-		open, ready, merged := 0, true, 0
+		if r.WaitRelease != nil && time.Since(lastRelease) >= releasePoll {
+			lastRelease = time.Now()
+			tags, err := d.releases(ctx, r, r.WaitRelease.Merged, checked)
+			if err != nil {
+				return "", err
+			}
+			if tags != nil {
+				rel := r.WaitRelease
+				note := fmt.Sprintf("%s is released. The agent updates the dependency in %s.", strings.Join(tags, " and "), rel.Repo)
+				fmt.Fprintf(d.Out, "WATCH  %s\n", note)
+				d.Store.record(r.ID, Entry{Note: note})
+				r.ReleasedFor = append(r.ReleasedFor, rel.Merged...)
+				r.WaitRelease, r.SendBacks = nil, 0
+				r.Notes = []string{dependencyNote(rel, tags)}
+				return StageBuild, nil
+			}
+		}
+		open, ready, merged, save := 0, true, 0, false
 		var next Stage
 		var done bool
 		for i, st := range r.Repos() {
@@ -173,6 +191,10 @@ func (d Deps) watch(ctx context.Context, r *Run) (Stage, error) {
 					return &StopError{Reason: fmt.Sprintf("%s holds %.10s, which this run did not push (it pushed %.10s). Someone else is working on the branch, so the run will not push over them.", r.PR, info.Head, r.Pushed)}
 				default:
 					failures = 0
+					// The wait for a release ends when the check it waits on passes.
+					if rel := r.WaitRelease; rel != nil && first && (rel.PR != r.PR || (len(info.Failing) == 0 && !info.Pending)) {
+						r.WaitRelease, save = nil, true
+					}
 					// A later repository's checks often fail until an earlier one is
 					// released and its version raised, which the run does not do.
 					if !first {
@@ -191,21 +213,29 @@ func (d Deps) watch(ctx context.Context, r *Run) (Stage, error) {
 						start = func() (Stage, error) { return d.startBaseMerge(ctx, r) }
 						left = fmt.Sprintf("%s still conflicts with its base branch", r.Branch)
 					} else if items := newItems(r, info); len(items) > 0 {
-						if merged > 0 && first && items[0].Bot && strings.Contains(items[0].Key, "check:") {
-							rel := &ReleasePause{Repo: r.Name, PR: r.PR}
+						var unreleased []string
+						for _, st := range r.Repos() {
+							if st.Merged && !slices.Contains(r.ReleasedFor, st.Name) {
+								unreleased = append(unreleased, st.Name)
+							}
+						}
+						if merged > 0 && first && unreleased != nil && items[0].Bot && strings.Contains(items[0].Key, "check:") {
+							// The check most likely builds against the last release of
+							// what was merged. Nobody is asked: the run waits for the
+							// release, then the agent requires it here.
+							rel := &ReleaseWait{Repo: r.Name, PR: r.PR, Merged: unreleased}
 							for _, it := range items {
 								r.Seen = append(r.Seen, it.Key)
+								rel.Keys = append(rel.Keys, it.Key)
 								if strings.Contains(it.Key, "check:") {
 									rel.Checks = append(rel.Checks, it.Author)
 								}
 							}
-							for _, st := range r.Repos() {
-								if st.Merged {
-									rel.Merged = append(rel.Merged, st.Name)
-								}
-							}
-							next, done = r.Pause(fmt.Sprintf("A check on %s fails after %s was merged. It may need that change released and %s to require it, which the run does not do by itself.", r.PR, strings.Join(rel.Merged, " and "), r.Name)), true
-							r.PausedRelease = rel
+							r.WaitRelease, ready, save = rel, false, true
+							note := fmt.Sprintf("%s fails on %s after %s was merged. The run waits for a release of %s that holds the change, then updates the dependency in %s.",
+								strings.Join(rel.Checks, ", "), r.PR, strings.Join(rel.Merged, " and "), strings.Join(rel.Merged, " and "), r.Name)
+							fmt.Fprintf(d.Out, "WATCH  %s\n", note)
+							d.Store.record(r.ID, Entry{Note: note})
 							return nil
 						}
 						// One round answers everything: it starts once the checks have
@@ -255,12 +285,25 @@ func (d Deps) watch(ctx context.Context, r *Run) (Stage, error) {
 			d.cleanUpAll(ctx, r)
 			return StageDone, nil
 		}
+		if save {
+			// The run's page says what the run waits on.
+			if err := d.Store.Save(r); err != nil {
+				return "", err
+			}
+		}
 		if !ready {
 			settled = 0
 		} else if settled++; settled >= settleReads {
 			return StageMerge, nil
 		}
 		if time.Since(since) > quiet {
+			if rel := r.WaitRelease; rel != nil {
+				// Asked now. If the reviewer has the run carry on, the failing
+				// check starts the wait again.
+				r.WaitRelease = nil
+				r.Seen = slices.DeleteFunc(r.Seen, func(k string) bool { return slices.Contains(rel.Keys, k) })
+				return r.Pause(fmt.Sprintf("No release of %s that holds the change appeared in %s, and %s still fails on %s.", strings.Join(rel.Merged, " and "), quiet, strings.Join(rel.Checks, ", "), rel.PR)), nil
+			}
 			return r.Pause(fmt.Sprintf("Nothing has happened on the change for %s.", quiet)), nil
 		}
 		select {
@@ -574,6 +617,13 @@ func unreviewed(ctx context.Context, r *Run) (string, error) {
 
 // merge is the reviewer's approval of the merge itself.
 func (d Deps) merge(ctx context.Context, r *Run) (Stage, error) {
+	// Several repositories pushed with no review have one review, of all of
+	// them, before the first merge.
+	if r.multi() && r.anyUnseen() {
+		if next, ok, err := d.reviewAllBeforeMerge(ctx, r); err != nil || !ok {
+			return next, err
+		}
+	}
 	// The first still open, in the plan's order: a later one waits for it.
 	at := 0
 	for i, st := range r.Repos() {
@@ -694,20 +744,6 @@ func unshown(r *Run, info PRInfo) []string {
 // mergeOne is the merge of the embedded repository's pull request.
 func (d Deps) mergeOne(ctx context.Context, r *Run) (Stage, error) {
 	file := d.path(r, r.mergeName())
-	if !(r.Handed && d.Next) {
-		text, err := os.ReadFile(d.path(r, d.prName(r)))
-		if err != nil {
-			return "", err
-		}
-		unseen, err := unreviewed(ctx, r)
-		if err != nil {
-			return "", err
-		}
-		page := mergeBanner(r, string(text)+"\n"+pushMarker+"\n\n"+unseen+d.outstanding(ctx, r)+"The pull request: "+r.PR+"\n\nIt holds the commit `"+r.Pushed+"`.\n")
-		if err := library.WriteFileAtomic(file, []byte(page), 0o600); err != nil {
-			return "", err
-		}
-	}
 	// The last merge of the run is the one that finishes the ticket.
 	var also []review.QuestionSet
 	if d.asksTicket(r) && openPRs(r) == 1 {
@@ -717,8 +753,36 @@ func (d Deps) mergeOne(ctx context.Context, r *Run) (Stage, error) {
 	if relQ != nil {
 		also = append(also, *relQ)
 	}
+	text, err := os.ReadFile(d.path(r, d.prName(r)))
+	if err != nil {
+		return "", err
+	}
+	// Approved at the one review of all repositories: the pull request holds
+	// the tree that review showed, with the text as it was sent. The merge
+	// then has no page of its own, unless it has a question to ask.
+	allowed := false
+	if r.MergeTree != "" && also == nil && hashBytes(text) == r.SentText {
+		if tree, err := git(ctx, r.Worktree, "rev-parse", r.Pushed+"^{tree}"); err == nil && tree == r.MergeTree {
+			allowed = true
+		}
+	}
+	if !(r.Handed && d.Next) && !allowed {
+		unseen, err := unreviewed(ctx, r)
+		if err != nil {
+			return "", err
+		}
+		page := mergeBanner(r, string(text)+"\n"+pushMarker+"\n\n"+unseen+d.outstanding(ctx, r)+"The pull request: "+r.PR+"\n\nIt holds the commit `"+r.Pushed+"`.\n")
+		if err := library.WriteFileAtomic(file, []byte(page), 0o600); err != nil {
+			return "", err
+		}
+	}
 	var approvedText string
-	if r.unseenPushes() {
+	if allowed {
+		approvedText = mergeBanner(r, string(text)+"\n"+pushMarker+"\n")
+		note := "Merging " + r.Name + " as you approved it at the review before the merge."
+		fmt.Fprintf(d.Out, "MERGE  %s\n", note)
+		d.Store.record(r.ID, Entry{Note: note})
+	} else if r.unseenPushes() {
 		// The one review of a run that went on by itself: the change, its
 		// cards and the text. Approved as pushed, the merge follows with no
 		// second page, with the text as the card showed it.
@@ -726,6 +790,7 @@ func (d Deps) mergeOne(ctx context.Context, r *Run) (Stage, error) {
 		if err != nil || !merge {
 			return next, err
 		}
+		// Read again: the reviewer's comments can change the text.
 		text, err := os.ReadFile(d.path(r, d.prName(r)))
 		if err != nil {
 			return "", err

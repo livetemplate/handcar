@@ -136,9 +136,12 @@ func HeaderFor(r *Run) RunHeader {
 		h.Title, h.Approve = "A change to the goal", "Use the new goal"
 	case StageMerge:
 		h.Title, h.Approve = "Merge", "Merge"
-		if r.unseenPushes() {
+		if all := r.anyUnseen(); all || r.unseenPushes() {
 			// The one review of a run that went on: the change, then the merge.
 			h.Title, h.QuizGate = "Review before the merge", r.M3
+			if all && r.multi() {
+				return h // one review of every repository, under no one's name
+			}
 		}
 	case StagePaused:
 		h.Title = "The run is paused"

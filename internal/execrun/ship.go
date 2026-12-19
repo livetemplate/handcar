@@ -142,7 +142,7 @@ func (d Deps) openWorkReview(ctx context.Context, r *Run, dir string, also ...re
 	// The review before the merge is this page too, with the quiz.
 	merge, quizPage := "", ""
 	if r.Stage == StageMerge {
-		merge, quizPage = r.PR, workQuizPage
+		merge, quizPage = strings.Join(allPRs(r.inOrder()), " and "), workQuizPage
 	}
 	return d.review(ctx, r, o, nil, "code-review",
 		map[string]string{"Dir": dir, "Copy": copied, "GoalPath": d.path(r, goalFile), "DecisionsPath": d.path(r, decisionsFile), "Cmd": Command, "Run": r.ID,

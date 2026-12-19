@@ -10,7 +10,8 @@ need the reviewer's approval, and a later task asks for the commit.
 The goal the reviewer approved is in {{.GoalPath}}. Work until every "Done when"
 line holds, and no "Must stay true" or "Constraints" line is broken. Do not
 edit the goal.{{if .PlanPath}}{{if .PlanFirst}} Follow the plan in {{.PlanPath}}. You may change it as you
-learn: note each change in the decisions file below.{{else}} Follow the plan they approved, in
+learn: note each change in the decisions file below. As you finish a step
+listed under its "## Progress", tick it there: `- [x]`.{{else}} Follow the plan they approved, in
 {{.PlanPath}}. Do not edit it.{{end}}{{end}}
 
 If the goal itself is wrong, propose a new one and stop:

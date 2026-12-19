@@ -44,11 +44,33 @@ func ValidReview(v string) bool {
 // goesOn reports whether r pushes without a review. A run started before
 // this setting existed has none, and keeps its reviews.
 //
-// It needs the review before the merge to exist: one repository, a pull
-// request handcar opens, and a watch that reaches the merge. Any other run
-// keeps its reviews before each push.
+// It needs the review before the merge to exist: pull requests handcar opens,
+// and a watch that reaches the merge. Any other run keeps its reviews before
+// each push. A run of several repositories also needs their one code review.
 func (r *Run) goesOn() bool {
-	return r.ReviewAt == ReviewBeforeMerge && !r.multi() && !r.NoWatch && r.opensPR()
+	if r.ReviewAt != ReviewBeforeMerge || r.NoWatch || (r.multi() && !r.M4) {
+		return false
+	}
+	for _, st := range r.inOrder().Repos() {
+		if !st.opensPR() {
+			return false
+		}
+	}
+	return true
+}
+
+// anyUnseen reports whether an open pull request of r holds commits the
+// reviewer has not approved.
+func (r *Run) anyUnseen() bool {
+	if !r.goesOn() {
+		return false
+	}
+	for _, st := range r.inOrder().Repos() {
+		if st.PR != "" && !st.Merged && st.Pushed != "" && st.Reviewed != st.Pushed {
+			return true
+		}
+	}
+	return false
 }
 
 // seen reports whether the reviewer approved the tree of commit in person.
@@ -68,7 +90,7 @@ func (r *Run) seen(ctx context.Context, commit string) bool {
 
 // opensPR reports whether handcar itself opens r's pull request, which it can
 // then watch and merge; else the team's own commands send the work.
-func (r *Run) opensPR() bool { return r.SendWay == "" || r.SendWay == sendGitHub }
+func (st *RepoState) opensPR() bool { return st.SendWay == "" || st.SendWay == sendGitHub }
 
 // briefHolds reports whether a card of r.Brief stops the run: one of its own,
 // at a level the run asks about, that the reviewer has not answered.
@@ -114,6 +136,16 @@ func (r *Run) unsettled() int {
 	return n
 }
 
+// unsettledNote says how many decisions wait for the review before the merge,
+// or "".
+func (r *Run) unsettledNote() string {
+	n := r.unsettled()
+	if n == 0 {
+		return ""
+	}
+	return fmt.Sprintf(" %d decision%s made without you %s listed at the review before the merge.", n, library.Plural(n), map[bool]string{true: "is", false: "are"}[n == 1])
+}
+
 // goOn takes the work as it is, with no review: the same approval the
 // reviewer's tap gives, for the tree the checks passed on. It is said on the
 // timeline, and the review before the merge shows what was decided.
@@ -140,11 +172,9 @@ func (d Deps) goOn(ctx context.Context, r *Run) (Stage, error) {
 		return StageCodeReview, err
 	}
 	r.Ship, r.CodeApproved = ship, tree
-	note := "No question for you at the code review: the run goes on."
+	note := "No question for you at the code review: the run goes on." + r.unsettledNote()
 	if tree == r.SeenTree {
 		note = "" // said by the caller: the reviewer approved exactly this
-	} else if n := r.unsettled(); n > 0 {
-		note += fmt.Sprintf(" %d decision%s made without you %s listed at the review before the merge.", n, library.Plural(n), map[bool]string{true: "is", false: "are"}[n == 1])
 	}
 	if note != "" {
 		fmt.Fprintf(d.Out, "CODE   %s%s\n", note, r.suffix(" In "))
@@ -246,5 +276,188 @@ func (d Deps) reviewBeforeMerge(ctx context.Context, r *Run, also []review.Quest
 		return StageCheck, false, nil
 	}
 	r.Reviewed, r.SendCard, r.MergeText = r.Pushed, "", ""
+	return "", true, nil
+}
+
+// goOnAll is goOn for the one code review of several repositories: every
+// changed repository's work is taken as it is. went is false when the review
+// must open: a card holds, no command checked the work, or a reply would be
+// posted.
+func (d Deps) goOnAll(ctx context.Context, r *Run, view RepoState, names []string) (next Stage, went bool, err error) {
+	if err := r.viewing(view, func() error {
+		_, err := d.briefQuestions(ctx, r)
+		return err
+	}); err != nil {
+		return "", false, err
+	}
+	switch why := d.unchecked(r); {
+	case why != "":
+		fmt.Fprintf(d.Out, "CODE   %s You review the work before it is pushed.\n", why)
+		return "", false, nil
+	case d.reply(r) != "":
+		fmt.Fprintln(d.Out, "CODE   This round posts a reply on a pull request. You review it before it is posted.")
+		return "", false, nil
+	case r.briefHolds():
+		return "", false, nil
+	}
+	// As in goOn: work that changed since the cards were made, in a way that
+	// needs another card, is looked at and not taken as it is.
+	changed := false
+	if err := r.viewing(view, func() error {
+		tree, err := workTree(ctx, d.path(r, "approval.index"), r)
+		if err == nil {
+			changed, err = d.briefChanged(ctx, r, tree)
+		}
+		return err
+	}); err != nil || changed {
+		return "", false, err
+	}
+	trees := map[string]string{}
+	var notes []string
+	if err := r.onNamed(names, func() error {
+		tree, err := workTree(ctx, d.path(r, "approval.index"), r)
+		if err != nil {
+			return err
+		}
+		trees[r.Name] = tree
+		unasked, err := unaskedCommit(ctx, r)
+		if unasked != "" {
+			notes = append(notes, unasked)
+		}
+		return err
+	}); err != nil {
+		return "", false, err
+	}
+	if notes != nil {
+		r.Notes = notes
+		return StageBuild, true, nil
+	}
+	ship, err := d.shipAllowed(r, names)
+	if ship == "" {
+		return StageCodeReview, true, err
+	}
+	for _, st := range r.Repos() {
+		if slices.Contains(names, st.Name) {
+			st.Ship, st.CodeApproved = ship, trees[st.Name]
+		}
+	}
+	note := "No question for you at the code review: the run goes on in " + strings.Join(names, ", ") + "." + r.unsettledNote()
+	fmt.Fprintf(d.Out, "CODE   %s\n", note)
+	d.Store.record(r.ID, Entry{Note: note})
+	return StageCheck, true, nil
+}
+
+// mergeTexts is mergeText for each repository in names, under its name. card
+// is the same with what is not dealt with yet on each pull request, read
+// only when outstanding is set.
+func (d Deps) mergeTexts(ctx context.Context, r *Run, names []string, outstanding bool) (text, card string, err error) {
+	var texts, cards []string
+	err = r.onNamed(names, func() error {
+		one, err := d.mergeText(ctx, r)
+		if err != nil {
+			return err
+		}
+		one = "Repository " + r.Name + " (" + r.PR + ")\n\n" + one
+		texts = append(texts, one)
+		if outstanding {
+			if left := d.outstanding(ctx, r); left != "" {
+				one += "\n\n" + strings.TrimSpace(left)
+			}
+		}
+		cards = append(cards, one)
+		return nil
+	})
+	return strings.Join(texts, "\n\n"), strings.Join(cards, "\n\n"), err
+}
+
+// reviewAllBeforeMerge is the review before the merge of a run of several
+// repositories: one page for every repository whose pull request is open,
+// before the first of them is merged. Approving it as pushed approves each
+// one's merge; merge is then true. A push after it brings the page back, with
+// only what is new.
+func (d Deps) reviewAllBeforeMerge(ctx context.Context, r *Run) (next Stage, merge bool, err error) {
+	var names []string
+	for _, st := range r.Repos() {
+		if st.PR != "" && !st.Merged {
+			names = append(names, st.Name)
+		}
+	}
+	view, err := d.reviewRepo(ctx, r)
+	if err != nil {
+		return "", false, err
+	}
+	if !(r.Handed && d.Next) {
+		// What is not dealt with on each pull request is on the card too.
+		if r.MergeText, r.SendCard, err = d.mergeTexts(ctx, r, names, true); err != nil {
+			return "", false, err
+		}
+	}
+	var out ReviewOutcome
+	if err := r.viewing(view, func() error {
+		out, err = d.openWorkReview(ctx, r, r.Root)
+		return err
+	}); err != nil {
+		return "", false, err
+	}
+	if out.State == ReviewEndedUnapproved {
+		for _, st := range r.Repos() {
+			if slices.Contains(names, st.Name) {
+				st.MergeDeclined = st.Pushed
+			}
+		}
+		fmt.Fprintln(d.Out, "MERGE  not yet; the pull requests stay open")
+		return StageWatch, false, nil
+	}
+	trees, _, err := d.approvedTrees(ctx, r, names, out, "the change before the merge")
+	if err != nil {
+		return "", false, err
+	}
+	pushed := map[string]string{}
+	if err := r.onNamed(names, func() (err error) {
+		pushed[r.Name], err = git(ctx, r.Worktree, "rev-parse", r.Pushed+"^{tree}")
+		return err
+	}); err != nil {
+		return "", false, err
+	}
+	verdict, err := d.verdictIn(ctx, r, view)
+	if err != nil {
+		return "", false, err
+	}
+	switch {
+	case verdict == StageCodeReview:
+		return StageMerge, false, nil // this review opens again
+	case verdict != "":
+		return verdict, false, nil
+	}
+	if now, _, err := d.mergeTexts(ctx, r, names, false); err != nil {
+		return "", false, err
+	} else if now != r.MergeText {
+		fmt.Fprintln(d.Out, "MERGE  A pull request's text changed during the review. It opens again.")
+		return StageMerge, false, nil
+	}
+	if d.quizHold(ctx, r) {
+		return StageMerge, false, nil
+	}
+	changed := false
+	for _, st := range r.Repos() {
+		if !slices.Contains(names, st.Name) {
+			continue
+		}
+		tree := trees[st.Name]
+		// The approval is for this tree: its code, and its merge.
+		st.SeenTree, st.SeenMerge, st.MergeTree = tree, st.MergeTip, tree
+		if tree != pushed[st.Name] {
+			// Their comments changed the work: it is sent as a round they
+			// have seen, and merged with no second page.
+			st.CodeApproved, st.Ship, changed = tree, ShipCommit, true
+			continue
+		}
+		st.Reviewed = st.Pushed
+	}
+	r.SendCard, r.MergeText = "", ""
+	if changed {
+		fmt.Fprintln(d.Out, "MERGE  the work changed during the review; it is pushed first")
+		return StageCheck, false, nil
+	}
 	return "", true, nil
 }

@@ -257,7 +257,7 @@ func (s *session) approve() {
 	if err != nil {
 		s.t.Fatal(err)
 	}
-	if r.Stage == StageCodeReview || (r.Stage == StageMerge && r.unseenPushes()) {
+	if r.Stage == StageCodeReview || (r.Stage == StageMerge && (r.unseenPushes() || r.anyUnseen())) {
 		// One review of several repositories shows each under its name.
 		at, prefix := []int{r.At}, func(*Run) string { return "" }
 		if r.oneReview() {

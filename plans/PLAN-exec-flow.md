@@ -1,6 +1,6 @@
 # handcar exec: fewer stops, and only the questions that matter
 
-State: `Done: this plan's review, and Phases 1 to 3 on feat/exec-flow (#356, #372, #340 fixed; a Stop hook for #348; levels and the "Decided for you" card; kept settings, plan choices, the scope question), Phase 4 (the run goes on to one review before the merge: 1 to 4, 7, 17 to 20, 22; the pace: 32 to 39), and Phase 5 (the answer view, the summary, the scroll to the next question: 23 to 25). Next: Phase 6, the run page and the docs (26, 27).`
+State: `Done: this plan's review, and Phases 1 to 3 on feat/exec-flow (#356, #372, #340 fixed; a Stop hook for #348; levels and the "Decided for you" card; kept settings, plan choices, the scope question), Phase 4 (the run goes on to one review before the merge: 1 to 4, 7, 17 to 20, 22; the pace: 32 to 39), and Phase 5 (the answer view, the summary, the scroll to the next question: 23 to 25). Phase 6 is built (the status line and the plan's progress: 26, 27), with the fixes for #374, #375 and #376 and the run across several repositories (40 to 43). Next: the full browser suite on the final code, then the pull request.`
 
 A run stops for the reviewer too often and asks too much, so the reviewer clicks through and misses the questions that matter. This plan gives every question a level, shows only the high ones, lets the run go on by itself until the pull request is ready to merge, and fixes the bugs that strand a run. It covers #354, #356, #358, #360, #361, #362, #364, #365, #372, #340 and #348.
 
@@ -50,6 +50,11 @@ These four change what a run does without asking. Each is asked as a question on
 3. A fix round for a person's comment on the pull request is pushed without a stop, like a bot's today, when the checks pass and no high card comes up.
 4. handcar sets the lowest level a card can have, from the diff. The agent can raise a level and cannot lower it.
 
+Two more were asked during the build, after an audit of a run across three repositories (about 15 approvals, and the same dependency question twice):
+
+5. A run across several repositories has one review of all of them, before the first merge (40 to 42).
+6. A check that fails because an earlier repository is not released yet is not asked about: the run waits for the release (43).
+
 ## Decisions
 
 ### Levels
@@ -90,6 +95,13 @@ These four change what a run does without asking. Each is asked as a question on
 38. It then asks once per run what should count as high: the kinds of question, each with how often it stopped this run and how the reviewer answered. An unticked kind becomes medium.
 39. The answer is kept per repository as the reviewer's high list, shown in the settings card. handcar's own findings stay high whatever is ticked.
 
+### Several repositories
+
+40. A run across several repositories pushes each one as a draft pull request with no review, and its rounds too. A high card, unchecked work or a reply still opens the code review first.
+41. One review of every open repository comes before the first merge. Approving it approves each repository's merge, for the tree it showed.
+42. A later merge has no page of its own while its pull request holds that tree. A push after the review brings the review back with what is new. A merge with a question of its own (a release, the ticket) keeps its page.
+43. A check that fails on a later repository after an earlier one merged is not asked about. The run waits for a tag on the merged repository's remote that holds the change, then the agent requires that release.
+
 ### Answering
 
 23. A review page has an answer view: one question on screen with its lines, the recommended option picked, high questions first.
@@ -107,6 +119,9 @@ These four change what a run does without asking. Each is asked as a question on
 29. While quiz questions are open, the approve button says how many are left and does not approve (#372).
 30. The still-open dialog lists each open item with its file and line, and a tap opens it. A question on an HTML file shows at the head of the preview (#340).
 31. A reviewer's reply on a thread marked done reaches `handcar watch` without a nudge (#348).
+44. A base merge resolved to the branch's own files is still reviewed, committed and pushed (#374). The review shows it against the merge git makes.
+45. `handcar exec <subcommand> --help` prints help and starts no run. A subcommand with no run id is an error (#375).
+46. A quiz question on a line outside every rendered Markdown block shows with the block before it, so the approve button can be reached (#376).
 
 ## What the reviewer sees
 
@@ -318,7 +333,7 @@ Each phase is one pull request, and a run is better after each.
   - `/simplify` found that the code review's cards were made up to three times in one step, and a second making lost "new" and "changed at your word". They are made once per step for the same work.
 - Drift from the decisions:
   - 17: built for the default only. With `--review before-push` the code review and the last review are still two pages.
-  - 1 to 3: a run across several repositories, a `--no-watch` run and a run sent by a team's own commands keep a review before each push.
+  - 1 to 3: a `--no-watch` run and a run sent by a team's own commands keep a review before each push. A run across several repositories did too until decisions 40 to 42.
   - 3: a person's round is pushed with no stop, like a bot's, and listed at the review before the merge. A round that posts a reply opens the code review first (`TestGoesOn_AReplyIsReviewedBeforeItIsPosted`): the security review of the first commit asked for it.
   - An answer to a card handcar made holds for the content it was found in (`TestBrief_AnswerHoldsForTheContentSeen`).
   - 7: any protected file is a high card, not only CI and hook files.
@@ -358,11 +373,27 @@ Each phase is one pull request, and a run is better after each.
 - Audit: list what the run page shows per stage today.
 - Implementation: the status line, the plan's progress, `docs/cli.md`, `docs/usage.md`, the skill.
 - Acceptance:
-  - [ ] `/simplify`
-  - [ ] `TestE2E_RunPageStatus`: the three states of the mockup, at 390 px with no scroll
-  - [ ] `handcar check docs/cli.md docs/usage.md skill/SKILL.md`
+  - [x] `/simplify` ✅ It fixed these:
+    - A merge with a question could reopen a page it had not rewritten.
+    - The release wait never ended when its check passed (`TestMultiRepo_ReleaseWaitEndsWhenTheCheckPasses`).
+    - The several-repositories path skipped the "work changed since the cards" check.
+    - Tags were fetched and searched every 30 s.
+    - The pause for a release was dead code. `approvedTrees`, `verdictIn` and `unsettledNote` are now shared.
+  - [x] `TestE2E_RunPageStatus`: four states (the agent, CI and reviewers, a release, you) at 390 px, on the first screen with no sideways scroll ✅
+  - [x] `TestStatus_WhoTheRunWaitsOn`, `TestPlanProgress` ✅
+  - [x] 40 to 42: `TestMultiRepo_GoesOnToOneReviewBeforeTheFirstMerge`, `TestMultiRepo_APushAfterTheReviewIsReviewedBeforeItsMerge` ✅
+  - [x] 43: `TestMultiRepo_CheckFailsAfterAMerge` waits with no question, pauses after the quiet limit, and goes on at a tag ✅
+  - [x] 44: `TestBaseMerge_ResolvedToTheBranchsOwnFiles`, `TestBaseMerge_UnseenMergeEndsTheOldApproval`, `TestMultiRepo_BaseMergeWithNoFileChange` ✅
+  - [x] 45: `TestExecCmd_HelpStartsNoRun` ✅  46: `TestQuiz_EveryLineOfRenderedMarkdownHasABlock` ✅
+  - [x] `handcar check docs/cli.md` ✅ (usage.md and the skill needed no change)
   - [ ] The full browser suite passes on the final code
-- Learn: surprises only.
+- Learn:
+  - The first fix for #374 let a base merge skip the code review when its files equalled the approved ones. Such a merge drops the base's changes to those files, so the review always opens for a base merge, and an approval records which merge it saw (`SeenMerge`).
+  - A paused run with no question yet said "Nothing needs you" under "Waiting on you". The line under the timeline now follows the status.
+  - Guard for 41 and 42: the merge's approval is a tree (`MergeTree`), compared with the tree the pull request holds at the merge. `sent` clears it on any push the reviewer did not see and on any base merge.
+  - Guard for 42, added by `/simplify`: the merge also needs the pull request text to be the one sent (`SentText`), so a text edited after the review opens the merge page.
+  - Left from `/simplify`: `goOnAll` and `reviewAllBeforeMerge` stand beside `goOn` and `reviewBeforeMerge` where one function taking the repositories' names would do; "print the note and record it" is written out at each site.
+  - Guard for 43: the tags are fetched into a repository of exec's own, and `landed` decides whether a tag holds the change, the same test the watch uses for the base branch.
 
 ## Constraints
 
@@ -377,6 +408,8 @@ Each phase is one pull request, and a run is better after each.
 - Whether a change is one a user sees is the agent's judgement. A wrong `medium` is caught only by the digest before the merge and by "You should have asked".
 - No limit on how much work may rest on decisions the reviewer has not seen. The scope question (21) is the only brake.
 - Not in this plan: #346 (what the agent is doing, on the page), #349 (web push), #342, #339.
+- 43 assumes the failing check needs the release. A check that fails for another reason waits too, until the release or the quiet limit (three days). The run's page says what it waits for, and the agent is told to fix another cause if it finds one.
+- 42: a merge that asks about a release or the ticket still opens its own page.
 - An agent other than Claude Code has no Stop hook. A reply that arrives after its turn ended still waits for a nudge, and the page's stall banner says so.
 
 ## Contract
@@ -419,3 +452,6 @@ Defaults: a run is slowing down at its fourth stop, or when it has waited on the
 **15.** Rejected: ask every run, with the last answer picked. Because it is still a card to answer.
 **17.** Rejected: keep two pages and skip the second when nothing changed. Because the two pages show the same change.
 **21.** Rejected: stop on any file the plan did not name. Because a check often forces a small fix elsewhere; the rule is a new repository, or more than a fifth of the changed lines.
+**40.** Rejected: keep a review before each push for several repositories. Because the audited run asked for about 15 approvals, and each said yes.
+**41.** Rejected: one review per repository, before its merge. Because the repositories are one change, and the reviewer chose one page.
+**43.** Rejected: keep asking "Update the dependency or wait". Because the reviewer picked the same answer each time. Rejected: release the repository without asking. Because a release is public and stays the reviewer's (20).

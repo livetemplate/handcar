@@ -274,6 +274,9 @@ func (st *RepoState) sent(commit, target string, seen bool) {
 	case st.Reviewed == "":
 		st.Reviewed = st.Base
 	}
+	if !seen || st.MergeTip != "" {
+		st.MergeTree = "" // the merge was approved for other work, or another base
+	}
 	if st.MergeTip != "" {
 		if !seen {
 			// The approval was for a tree on the old base. The same tree on

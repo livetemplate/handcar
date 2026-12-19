@@ -298,6 +298,11 @@ type view struct {
 	// once the run has ended. Raised is why handcar asks more for this run.
 	Pace   []paceView
 	Raised string
+	// Status says who the run waits on; nil once it has ended.
+	Status *execrun.Status
+	// PlanDone of PlanTotal steps of the plan's progress tracker are ticked;
+	// PlanTotal is 0 for a plan with no tracker.
+	PlanDone, PlanTotal, PlanPercent int
 }
 
 // paceView is one level of the Ask me card.
@@ -385,6 +390,20 @@ func (s Server) page(w http.ResponseWriter, run *execrun.Run, name string, now r
 			sv.Note = clock(t, time.Now())
 		}
 		v.Steps = append(v.Steps, sv)
+	}
+	since := run.UpdatedAt
+	if len(timeline) > 0 {
+		since = timeline[len(timeline)-1].At
+	}
+	if v.FileName == "" { // the timeline shows them, a file's page does not
+		if st, ok := run.Status(live || v.Question != nil, execrun.Steps[at].Name, since, time.Now()); ok {
+			v.Status = &st
+		}
+		if plan, err := os.ReadFile(filepath.Join(s.Store.Dir(run.ID), runFiles["plan"])); err == nil {
+			if v.PlanDone, v.PlanTotal = execrun.PlanProgress(string(plan)); v.PlanTotal > 0 {
+				v.PlanPercent = v.PlanDone * 100 / v.PlanTotal
+			}
+		}
 	}
 	if !run.Stage.Closed() {
 		now := s.Store.AskNow(run)

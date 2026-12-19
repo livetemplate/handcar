@@ -1,4 +1,4 @@
-{{if .Merge}}The pull request {{.Merge}} holds work the reviewer has not seen: the run
+{{if .Merge}}{{.Merge}} holds work the reviewer has not seen: the run
 pushed it with no review. They review it now, once, before the merge. The page
 shows everything since their last approval. Their approval is the Merge button.
 {{else}}The checks pass. The reviewer now reviews the work.
