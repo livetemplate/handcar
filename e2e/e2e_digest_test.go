@@ -80,7 +80,7 @@ func TestE2E_ExecDigest(t *testing.T) {
 	}
 	// The list, by heading, with what was not built under the entry.
 	captureShot(t, p.ctx, "exec-digest")
-	tapIn(t, p, digestCard+` button[name='toggleDigest']`, "open the list", diag)
+	openDigest(t, p, digestCard, diag)
 	waitJSDiag(t, p, `document.querySelectorAll('`+digestCard+` .digest-entry').length === 20`, "20 entries listed", diag)
 	first := digestCard + ` .digest-entry:first-child`
 	if got := evalStr(t, p, `document.querySelector('`+first+`').innerText`); !strings.Contains(got, "Retry twice; not three times") || !strings.Contains(got, "Not built: three times (10 minutes to redo)") || !strings.Contains(got, "login.go:3") {
@@ -142,7 +142,7 @@ func TestE2E_ExecReverseDecision(t *testing.T) {
 	})
 	p.clickFile("login.go")
 	waitJSDiag(t, p, `!!document.querySelector('`+digestCard+`')`, "the digest", diag)
-	tapIn(t, p, digestCard+` button[name='toggleDigest']`, "open the list", diag)
+	openDigest(t, p, digestCard, diag)
 	tapIn(t, p, digestCard+` .digest-entry:first-child button[name='pullOutDigestEntry']`, "Pull out", diag)
 	pulled := highCard + `:not(.is-sent)`
 	waitJSDiag(t, p, `!!document.querySelector(`+jsQuote(pulled+` .question-option-form:nth-of-type(2) button[name='pickQuestionOption']`)+`)`, "the pulled-out card", diag)
@@ -168,7 +168,7 @@ func TestE2E_ExecReverseDecision(t *testing.T) {
 	p.clickFile("login.go")
 	waitJSDiag(t, p, `!!document.querySelector('`+digestCard+`:not(.is-closed)')`, "the new digest", diag)
 	open := digestCard + `:not(.is-closed)`
-	tapIn(t, p, open+` button[name='toggleDigest']`, "open the list", diag)
+	openDigest(t, p, open, diag)
 	waitJSDiag(t, p, `document.querySelectorAll('`+open+` .digest-entry').length === 2`, "the entries", diag)
 	got := evalStr(t, p, `[...document.querySelectorAll('`+open+` .digest-entry')].map(li => li.innerText.replace(/\n/g, ' ')).join(' | ')`)
 	entries := strings.Split(got, " | ")
@@ -178,4 +178,13 @@ func TestE2E_ExecReverseDecision(t *testing.T) {
 	if strings.HasPrefix(entries[1], "new") || evalInt(t, p, `document.querySelectorAll('`+open+` .digest-entry.is-settled').length`) != 1 {
 		t.Errorf("the other entry did not stay settled: %q%s", entries[1], diag())
 	}
+}
+
+// openDigest opens the list of decisions on card and waits for it to show
+// open. Many of these tests have just changed the viewport, and the page's
+// answer to that can move the button under one tap (see tapUntil).
+func openDigest(t *testing.T, p *runningPrereview, card string, diag func() string) {
+	t.Helper()
+	tapUntil(t, p, card+` button[name='toggleDigest']`,
+		`document.querySelector(`+jsQuote(card+` button[name='toggleDigest']`)+`)?.getAttribute('aria-expanded') === 'true'`, "open the list", diag)
 }

@@ -109,7 +109,7 @@ func TestE2E_ExecExpectedChoices(t *testing.T) {
 	if got := evalStr(t, p, `document.querySelector('`+digestCard+`').innerText`); !strings.Contains(got, "The agent made 1 decision without asking.") || !strings.Contains(got, "the 1 you chose with the plan") {
 		t.Errorf("the digest reads %q%s", got, diag())
 	}
-	tapIn(t, p, digestCard+` button[name='toggleDigest']`, "open the list", diag)
+	openDigest(t, p, digestCard, diag)
 	waitJSDiag(t, p, `document.querySelectorAll('`+digestCard+` .digest-entry').length === 2`, "two entries", diag)
 	captureShot(t, p.ctx, "exec-digest-chosen")
 	chosen := evalStr(t, p, `(() => { const e = [...document.querySelectorAll('`+digestCard+` .digest-entry')].find(e => e.innerText.includes('retries three times')); return e ? e.className + ' | ' + e.innerText : ''; })()`)

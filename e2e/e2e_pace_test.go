@@ -298,7 +298,7 @@ func TestE2E_SlowRunAsksHighKinds(t *testing.T) {
 	if n := evalInt(t, p, `document.querySelectorAll(`+jsQuote(paceSlowCard)+`).length`); n != 0 {
 		t.Errorf("asked about kinds a second time%s", diag())
 	}
-	tapIn(t, p, digestCard+` button[name='toggleDigest']`, "open the list", diag)
+	openDigest(t, p, digestCard, diag)
 	waitJSDiag(t, p, `[...document.querySelectorAll(`+jsQuote(digestCard+" .digest-entry")+`)].some(e => e.innerText.includes('Renew returns'))`, "the API decision in the list", diag)
 }
 
