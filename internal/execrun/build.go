@@ -35,6 +35,7 @@ const (
 	shipQuestion     = "exec-ship-"
 	allowChange      = "Allow the change"
 	giveInstructions = "Carry on"
+	tryAgain         = "Try again"
 	noRoundLimit     = "Carry on, no round limit"
 	changeGoal       = "Change the goal"
 	abandonRun       = "Abandon the run"
@@ -59,7 +60,7 @@ func (d Deps) build(ctx context.Context, r *Run) (Stage, error) {
 			repos = append(repos, st.Name)
 		}
 	}
-	data := map[string]any{"Run": r.ID, "Cmd": Command, "Repos": strings.Join(repos, ", "), "Dir": r.Dir(), "GoalPath": d.path(r, goalFile), "PlanPath": "", "Checks": []string(nil), "DecisionsPath": d.path(r, decisionsFile), "PlanFirst": r.PlanFirst, "Choices": r.choicesTask(),
+	data := map[string]any{"Run": r.ID, "Cmd": Command, "Repos": strings.Join(repos, ", "), "Dir": r.Dir(), "GoalPath": d.path(r, goalFile), "PlanPath": "", "Checks": []string(nil), "DecisionsPath": d.path(r, decisionsFile), "PlanFirst": r.PlanFirst, "M4": r.M4, "Choices": r.choicesTask(),
 		"Stack": r.Stack, "Evidence": d.path(r, evidenceDir),
 		"BuildRules": r.rulesFor(whenBuild), "ReviewRules": r.rulesFor(whenReview), "HouseChecks": d.houseChecks(r)}
 	if !r.NoPlan {
@@ -93,7 +94,7 @@ func (d Deps) build(ctx context.Context, r *Run) (Stage, error) {
 	if failed != nil {
 		// An agent that failed or ran into a limit pauses the run: the reviewer
 		// rules on the work so far.
-		return r.Pause("The agent did not finish the work: " + failed.Reason), nil
+		return r.pauseFor(causeWork, "The agent did not finish the work: "+failed.Reason), nil
 	}
 	return StageCheck, nil
 }
@@ -109,12 +110,14 @@ func (d Deps) check(ctx context.Context, r *Run) (Stage, error) {
 	if g.Hash() != r.GoalHash {
 		return r.Pause("The goal was changed after you approved it. Nothing was checked against the changed goal."), nil
 	}
-	if changed := changedLocked(r); len(changed) > 0 {
-		return r.Pause("The goal says these must stay as they are, and they changed: " + strings.Join(changed, ", ") + "."), nil
+	if _, unseen, err := d.lockedChanges(ctx, r); err != nil {
+		return "", err
+	} else if len(unseen) > 0 {
+		return r.Pause("The goal says these must stay as they are, and they changed: " + strings.Join(unseen, ", ") + "."), nil
 	}
 	// Every command runs, so the agent is told of all the failures at once and
 	// its one send-back is not spent on the first of them.
-	var failures []string
+	var failures, failed []string // what is wrong, and the goal's commands among it
 	if !r.SkipChecks {
 		var round []CheckRecord
 		defer func() { r.CheckRound = round }()
@@ -146,6 +149,7 @@ func (d Deps) check(ctx context.Context, r *Run) (Stage, error) {
 				continue
 			}
 			fmt.Fprintf(d.Out, "CHECK  %s   FAILED\n", cmd)
+			failed = append(failed, cmd)
 			failures = append(failures, fmt.Sprintf("`%s` failed (%v). The end of its output:\n%s", cmd, err, out))
 		}
 	}
@@ -155,12 +159,12 @@ func (d Deps) check(ctx context.Context, r *Run) (Stage, error) {
 			return "", err
 		}
 		if changed == nil {
-			return r.Pause("The agent said the work was done, and no repository has changed."), nil
+			return r.pauseFor(causeWork, "The agent said the work was done, and no repository has changed."), nil
 		}
 		for _, st := range r.Repos() {
 			if st.Merged && slices.Contains(changed, st.Name) {
 				// Pushed to a merged branch, the commits would be lost at cleanup.
-				return r.Pause("The work now changes " + st.Name + ", whose pull request is already merged. This run cannot send that: undo it, or take it as a new task."), nil
+				return r.pauseFor(causeWork, "The work now changes "+st.Name+", whose pull request is already merged. This run cannot send that: undo it, or take it as a new task."), nil
 			}
 		}
 	}
@@ -170,8 +174,8 @@ func (d Deps) check(ctx context.Context, r *Run) (Stage, error) {
 	if problem := d.houseChecksProblem(r); problem != "" {
 		failures = append(failures, problem)
 	}
-	if missing := missingPlanned(ctx, r); missing != nil {
-		failures = append(failures, "The plan's Guards table says the work adds these, and they are not in the code: `"+strings.Join(missing, "`, `")+"`.")
+	if missing := missingPlanned(ctx, r, d.plan(r)); missing != nil {
+		failures = append(failures, "The plan's Guards table names these, and they are not in the code: `"+strings.Join(missing, "`, `")+"`. Add them. If the table has a name wrong, correct that name in "+d.path(r, planFile)+".")
 	}
 	links, err := d.localLinks(ctx, r)
 	if err != nil {
@@ -197,7 +201,7 @@ func (d Deps) check(ctx context.Context, r *Run) (Stage, error) {
 		}
 		if unasked != "" {
 			if r.Unasked >= maxSendBacks {
-				return r.Pause("The agent committed without your approval, and did so again after it was told to undo it."), nil
+				return r.pauseFor(causeWork, "The agent committed without your approval, and did so again after it was told to undo it."), nil
 			}
 			r.Unasked++
 			r.Notes = []string{unasked}
@@ -217,6 +221,21 @@ func (d Deps) check(ctx context.Context, r *Run) (Stage, error) {
 				return "", err
 			}
 		}
+		if approved && r.M4 {
+			// A protected file that changed after the cards were made was on
+			// none of them: the approval does not cover it.
+			shown, _, err := d.lockedChanges(ctx, r)
+			if err != nil {
+				return "", err
+			}
+			if len(shown) > 0 {
+				fmt.Fprintf(d.Out, "CODE   %s changed after the review was made; you are asked about it\n", strings.Join(shown, ", "))
+				for _, st := range r.Repos() {
+					st.CodeApproved, st.Ship = "", ""
+				}
+				approved = false
+			}
+		}
 		if approved {
 			// The reviewer approved this code and it still passes: on to the pull request.
 			return StageCommit, nil
@@ -228,7 +247,23 @@ func (d Deps) check(ctx context.Context, r *Run) (Stage, error) {
 		r.Notes = append([]string{"The last attempt was not accepted:"}, failures...)
 		return StageBuild, nil
 	}
-	return r.Pause("The agent said the work was done, and the checks still fail after another attempt. " + strings.Join(failures, "\n")), nil
+	if failed != nil {
+		pass := "this pass"
+		if len(failed) > 1 {
+			pass = "these pass"
+		}
+		return r.pauseFor(causeChecks, "The agent could not make "+pass+": `"+strings.Join(failed, "`, `")+"`. It tried twice.\n"+strings.Join(failures, "\n")), nil
+	}
+	return r.pauseFor(causeWork, "The agent tried twice, and the work is still not ready for your review. "+strings.Join(failures, "\n")), nil
+}
+
+// plan reads the run's plan as it is on disk; "" when the run has none.
+func (d Deps) plan(r *Run) string {
+	if r.NoPlan {
+		return ""
+	}
+	data, _ := os.ReadFile(d.path(r, planFile))
+	return string(data)
 }
 
 var errCheckTimedOut = errors.New("the check ran past its limit")
@@ -346,12 +381,13 @@ func lockedFiles(g Goal, worktree string) map[string]string {
 	return locked
 }
 
-// changedLocked lists the locked files that no longer have the content they
-// had at approval, deleted ones included.
+// changedLocked lists the locked files whose content is not one the reviewer
+// approved, deleted ones included.
 func changedLocked(r *Run) []string {
 	var changed []string
 	for rel, want := range r.Locked {
-		if got, _ := fileHash(filepath.Join(r.Dir(), filepath.FromSlash(rel))); got != want {
+		got, _ := fileHash(filepath.Join(r.Dir(), filepath.FromSlash(rel)))
+		if first, ok := r.LockedFirst[rel]; got != want && (!ok || got != first) {
 			changed = append(changed, rel)
 		}
 	}
@@ -411,12 +447,18 @@ func (d Deps) paused(ctx context.Context, r *Run) (next Stage, err error) {
 }
 
 func (d Deps) pausedOn(ctx context.Context, r *Run, onPage bool) (Stage, error) {
-	// Whatever paused the run, protected files that changed stand in its way:
-	// the agent may have stopped to say so itself. Offer to allow them.
-	r.PausedFiles = changedLocked(r)
-	if r.multi() {
-		// Only what this page shows can be allowed from it.
-		r.PausedFiles = slices.DeleteFunc(r.PausedFiles, func(f string) bool { return !strings.HasPrefix(f, r.Name+"/") })
+	// Protected files that changed can be what stopped the agent, and it may
+	// not say so. They are kept as this page shows them, and only what it shows
+	// can be allowed from it.
+	var unseen []string
+	if !(r.Handed && d.Next) {
+		var shown []string
+		var err error
+		if shown, unseen, err = d.lockedChanges(ctx, r); err != nil {
+			return "", err
+		}
+		r.PausedFiles = slices.DeleteFunc(append(shown, unseen...), func(f string) bool { return !strings.HasPrefix(f, r.lockPrefix()) })
+		slices.Sort(r.PausedFiles)
 	}
 	// pr: the question is about the pull request, on the page or in the review
 	// the reviewer opens from it.
@@ -428,7 +470,8 @@ func (d Deps) pausedOn(ctx context.Context, r *Run, onPage bool) (Stage, error) 
 		if err != nil {
 			return review.QuestionSet{}, err
 		}
-		q := pausedQuestionFor(pausedQuestion+id, anchor, r.PausedReason, r.PausedFiles, r.AgentAsk, d.atRoundLimit(r), onPage)
+		q := pausedQuestionFor(pausedQuestion+id, anchor, pauseCard{Reason: r.PausedReason, Cause: r.PausedCause, Protected: r.PausedFiles,
+			AskedLater: len(unseen) == 0, Asked: r.AgentAsk, AtRoundLimit: d.atRoundLimit(r), OnPage: onPage})
 		if pr {
 			d.prQuestion(ctx, r, &q, onPage)
 		}
@@ -516,11 +559,19 @@ func (d Deps) pausedOn(ctx context.Context, r *Run, onPage bool) (Stage, error) 
 	case slices.Contains(picked, allowChange) && len(r.PausedFiles) > 0:
 		// The reviewer saw the changes in this review and let them stand: the
 		// files are no longer protected, and the check runs again.
-		ack("The change to " + strings.Join(r.PausedFiles, ", ") + " is allowed. The checks run next, and you get a new link when the work is ready for review.")
+		files := strings.Join(r.PausedFiles, ", ")
+		next := "The checks run next"
+		if r.PausedAt != StageCheck {
+			next = "The run goes on from where it stopped"
+		}
+		ack("The change to " + files + " is allowed. " + next + ", and you get a new link when the work is ready for review.")
+		if r.PausedAt == StageBuild || r.PausedAt == StageFix {
+			r.Notes = append(d.saidAtPause(r, "The run was paused.", typed, onPage), "The reviewer allowed the change to "+files+". The goal no longer protects it.")
+		}
 		for _, f := range r.PausedFiles {
 			delete(r.Locked, f)
 		}
-		fmt.Fprintf(d.Out, "GOAL   the reviewer allowed the change to: %s\n", strings.Join(r.PausedFiles, ", "))
+		fmt.Fprintf(d.Out, "GOAL   the reviewer allowed the change to: %s\n", files)
 		return r.PausedAt, nil
 	case slices.Contains(picked, abandonRun):
 		ack("The run is closed. The branch and the worktree are kept.")
@@ -528,8 +579,11 @@ func (d Deps) pausedOn(ctx context.Context, r *Run, onPage bool) (Stage, error) 
 		fmt.Fprintf(d.Out, "RUN    %s   abandoned by the reviewer. Kept: worktree %s, branch %s\n", r.ID, r.Worktree, r.Branch)
 		return StageAbandoned, nil
 	case slices.Contains(picked, changeGoal):
-		ack("You get the link to the goal: comment on what to change. This page closes when it opens.")
-		// No passed stage is repeated: only the goal is put to the reviewer.
+		ack("The agent writes the new goal, and you get a link to accept or refuse it. This page closes when it opens.")
+		r.ChangeAsk = append(d.saidAtPause(r, "The reviewer wants the goal changed.", typed, onPage), answers...)
+		// No passed stage is repeated: only the goal is put to the reviewer. It
+		// is the agent's turn until its proposal opens a review.
+		r.ReviewLink = ""
 		return d.changeGoalFrom(r, StagePaused), nil
 	case pr && typed == "" && !asked && slices.Contains(picked, mergeNow):
 		ack("The merge review opens next.")
@@ -553,20 +607,26 @@ func (d Deps) pausedOn(ctx context.Context, r *Run, onPage bool) (Stage, error) 
 		r.Rounds = 0
 		r.Notes = answers
 		return StageWatch, nil
-	case slices.Contains(picked, giveInstructions), typed != "", asked:
+	case slices.Contains(picked, giveInstructions), slices.Contains(picked, tryAgain), typed != "", asked:
 		ack("The agent is carrying on from where it stopped. You get a new link when the work is ready for review.")
 		r.SendBacks = 0
-		r.Notes = []string{"The run was paused. " + r.PausedReason}
-		if !onPage {
-			r.Notes = append(r.Notes, "The reviewer's instructions are their comments in the review at "+r.ReviewStore+" (`"+Command+" comments --out` lists them).")
-		}
-		if typed != "" {
-			r.Notes = append(r.Notes, "The reviewer wrote: "+typed)
-		}
-		r.Notes = append(r.Notes, answers...)
+		r.Notes = append(d.saidAtPause(r, "The run was paused.", typed, onPage), answers...)
 		return StageBuild, nil
 	}
 	return "", &StopError{Reason: "The reviewer ended the review without saying what should happen to the paused run. Ask them. `" + r.resume + "` opens the review again."}
+}
+
+// saidAtPause is the agent's notes after the reviewer answered a pause: what
+// happened, why the run was paused, and what they said about it.
+func (d Deps) saidAtPause(r *Run, what, typed string, onPage bool) []string {
+	notes := []string{what + " " + r.PausedReason}
+	if !onPage {
+		notes = append(notes, "The reviewer's instructions are their comments in the review at "+r.ReviewStore+" (`"+Command+" comments --out` lists them).")
+	}
+	if typed != "" {
+		notes = append(notes, "The reviewer wrote: "+typed)
+	}
+	return notes
 }
 
 // randomID is a short random id for a question that must not share one with
@@ -579,45 +639,81 @@ func randomID() (string, error) {
 	return hex.EncodeToString(id[:]), nil
 }
 
-// pausedQuestionFor is the question a paused run asks. protected is the files
-// the goal protects that the work has changed: the
-// reviewer can then allow the change, and carrying on means undoing it.
-//
-// No option is recommended. A run pauses where only the reviewer can judge,
-// and carrying on is wrong whenever the goal is: an agent that stopped on a
-// line of its goal stops there again.
-//
-// asked is the agent's own questions (exec ask). They come first, and the
-// answers go to the agent with the next task.
-//
-// onPage: the question is on the run's page, with no work to comment on, so
-// what the agent should do is typed with the answer.
-func pausedQuestionFor(id, file, reason string, protected []string, asked []review.QuestionStep, atRoundLimit, onPage bool) review.QuestionSet {
+// Why a run paused, where that settles what the reviewer is offered. Any
+// other pause can be about the goal, and only the reviewer can judge it.
+const (
+	// causeChecks: a command of the goal still fails.
+	causeChecks = "checks"
+	// causeWork: something about the work that no change to the goal answers.
+	causeWork = "work"
+)
+
+// pauseCard is what a paused run's question is made from.
+type pauseCard struct {
+	Reason, Cause string
+	// Protected is the files the goal protects that the work has changed. The
+	// reviewer can allow the change here, unless another cause explains the
+	// stop and the code review asks about them. AskedLater: the code review asks
+	// about them too. If it cannot show them, carrying on means undoing them.
+	Protected  []string
+	AskedLater bool
+	// Asked is the agent's own questions (exec ask). They come first, and the
+	// answers go to the agent with the next task.
+	Asked        []review.QuestionStep
+	AtRoundLimit bool
+	// OnPage: the question is on the run's page, with no work to comment on, so
+	// what the agent should do is typed with the answer.
+	OnPage bool
+}
+
+// pausedQuestionFor is the question a paused run asks. It offers what fits the
+// cause: a new goal only when the goal can be what is in the way, and a
+// recommended answer only when carrying on can settle it. An agent that
+// stopped on a line of its goal stops there again, so that has none.
+func pausedQuestionFor(id, file string, p pauseCard) review.QuestionSet {
 	tell := "To tell it what to do, comment on the work first, or type it here instead."
-	if onPage {
+	if p.OnPage {
 		tell = "To tell it what to do, type it below."
 	}
-	carryOn := "The agent carries on from where it stopped, as soon as you pick this. " + tell
+	goal := review.QuestionOption{Label: changeGoal, Detail: "The agent proposes a new goal, and you accept or refuse it. Nothing you have approved is repeated."}
+	abandon := review.QuestionOption{Label: abandonRun, Detail: "Nothing is merged. The branch and the worktree are kept."}
+	carryOn := review.QuestionOption{Label: giveInstructions, Detail: "The agent carries on from where it stopped, as soon as you pick this. " + tell}
+	reason := p.Reason
+	var recommended *int
 	var options []review.QuestionOption
-	if len(protected) > 0 {
-		options = append(options, review.QuestionOption{Label: allowChange, Detail: "The change stays, and the goal no longer protects " + strings.Join(protected, ", ") + ". The rest of the goal is as you approved it."})
-		carryOn = "The agent puts " + strings.Join(protected, ", ") + " back as it was and carries on. To tell it more, comment on the work first, or type it here instead."
+	explained := p.Cause != "" || (len(p.Asked) > 0 && p.AskedLater)
+	switch files := strings.Join(p.Protected, ", "); {
+	case p.AtRoundLimit:
+		carryOn.Detail = "The run goes on watching, with as many rounds of fixes again before it asks. " + tell
+		options = []review.QuestionOption{carryOn, {Label: noRoundLimit, Detail: "The run goes on watching and fixing what is said on the pull request, with no round limit for the rest of the run."}, goal}
+	case len(p.Protected) > 0 && !explained:
+		if p.AskedLater {
+			carryOn.Detail += " You are asked about " + files + " again at the code review."
+		} else {
+			carryOn.Detail = "The agent puts " + files + " back as it was and carries on. " + tell
+		}
+		options = []review.QuestionOption{{Label: allowChange, Detail: "The change stays, and the goal no longer protects " + files + ". The rest of the goal is as you approved it."}, carryOn, goal}
+	case p.Cause == causeChecks:
+		// The commands are the question; their output is for the agent.
+		reason, _, _ = strings.Cut(reason, "\n")
+		goal.Detail = "The agent proposes a goal without what fails, and you accept or refuse it."
+		options = []review.QuestionOption{{Label: tryAgain, Detail: "The agent gets two more attempts. " + tell}, goal}
+		recommended = new(int)
+	case p.Cause == causeWork, len(p.Asked) > 0:
+		options = []review.QuestionOption{carryOn}
+		recommended = new(int)
+	default:
+		options = []review.QuestionOption{carryOn, goal}
 	}
-	options = append(options, review.QuestionOption{Label: giveInstructions, Detail: carryOn})
-	if atRoundLimit {
-		options[len(options)-1].Detail = "The run goes on watching, with as many rounds of fixes again before it asks. " + tell
-		options = append(options, review.QuestionOption{Label: noRoundLimit, Detail: "The run goes on watching and fixing what is said on the pull request, with no round limit for the rest of the run."})
+	step := review.QuestionStep{
+		ID: pausedStep, Header: "Paused",
+		Prompt:      "The run is paused. " + reason + " What should happen?",
+		Options:     append(options, abandon),
+		Recommended: recommended,
 	}
-	options = append(options,
-		review.QuestionOption{Label: changeGoal, Detail: "The goal opens for your comments. Nothing you have approved is repeated."},
-		review.QuestionOption{Label: abandonRun, Detail: "Nothing is merged. The branch and the worktree are kept."})
 	return review.QuestionSet{
 		ID: id, File: file, Kind: review.QuestionKindFile, Side: "new", NoWork: true, Once: true,
-		Steps: append(slices.Clone(asked), review.QuestionStep{
-			ID: pausedStep, Header: "Paused",
-			Prompt:  "The run is paused. " + reason + " What should happen?",
-			Options: options,
-		}),
+		Steps: append(slices.Clone(p.Asked), step),
 	}
 }
 

@@ -36,6 +36,10 @@ const (
 	// goalMarker divides what handcar says about a change from the goal
 	// that approving it accepts.
 	goalMarker = "<!-- handcar: the new goal starts below this line -->"
+
+	// phoneWidth is how many characters a code block shows on a phone 390
+	// pixels wide, where it does not wrap them itself.
+	phoneWidth = 41
 )
 
 // RequestGoalChange records the agent's proposed goal for run id. Like a pause
@@ -45,7 +49,12 @@ func (s Store) RequestGoalChange(id, goal, reason string) error {
 	if err != nil {
 		return err
 	}
-	if r.Stage != StageBuild && r.Stage != StageCodeReview && r.Stage != StageFix {
+	switch _, err := os.Stat(filepath.Join(s.Dir(id), changeFile)); {
+	case r.Stage == StageBuild, r.Stage == StageCodeReview, r.Stage == StageFix:
+	case r.Stage == StageGoalChange && errors.Is(err, os.ErrNotExist): // the reviewer asked for it at a pause
+	case r.Stage == StageGoalChange:
+		return fmt.Errorf("the reviewer has a goal change of run %s open; change the goal on that page as their comments ask", id)
+	default:
 		return fmt.Errorf("run %s is at %s; a goal change can be proposed during the build or the code review", id, r.Stage)
 	}
 	if r.GoalHash == "" {
@@ -60,6 +69,12 @@ func (s Store) RequestGoalChange(id, goal, reason string) error {
 	}
 	if strings.TrimSpace(reason) == "" {
 		return errors.New("say why the goal must change")
+	}
+	// Only what it adds: a folder the approved goal already names is not this
+	// change's to fix.
+	plan, _ := os.ReadFile(filepath.Join(s.Dir(id), planFile))
+	if problems := folderProblems(r, addedCommands(ParseGoal(r.GoalText), ParseGoal(goal)), string(plan)); problems != nil {
+		return fmt.Errorf("the proposed goal cannot be used: %s Make the folder first, or leave out the cd", strings.Join(problems, " "))
 	}
 	if err := library.WriteFileAtomic(filepath.Join(s.Dir(id), reasonFile), []byte(strings.TrimSpace(reason)), 0o600); err != nil {
 		return err
@@ -118,47 +133,74 @@ func goalLines(text string) []string {
 	return out
 }
 
-// goalDiff is the lines one goal drops ("- ") and the other adds ("+ "),
-// nil when they say the same. The page's summary and the run's ruling on an
-// unchanged goal both use it, so they cannot disagree.
-func goalDiff(now, proposed string) []string {
+// goalDiff is the lines one goal drops and the other adds, both nil when they
+// say the same. The page's summary and the run's ruling on an unchanged goal
+// both use it, so they cannot disagree.
+func goalDiff(now, proposed string) (out, in []string) {
 	was, is := goalLines(now), goalLines(proposed)
-	var diff []string
 	for _, l := range was {
 		if !slices.Contains(is, l) {
-			diff = append(diff, "- "+l)
+			out = append(out, l)
 		}
 	}
 	for _, l := range is {
 		if !slices.Contains(was, l) {
-			diff = append(diff, "+ "+l)
+			in = append(in, l)
 		}
 	}
-	return diff
+	return out, in
 }
 
-// changeSummary is what handcar says above a new goal: why, what differs,
-// and which files stop being protected.
-func changeSummary(r *Run, now, proposed, reason string) string {
+// diffText is lines of a goalDiff as a diff shows them, under sign, wrapped for
+// a phone.
+func diffText(sign string, lines []string) string {
+	var out []string
+	for _, l := range lines {
+		out = append(out, sign+" "+strings.ReplaceAll(wrap(l, phoneWidth-4), "\n", "\n"+sign+"   "))
+	}
+	return strings.Join(out, "\n")
+}
+
+// changeTitle says how many of the goal's lines a change takes out.
+func changeTitle(out int) string {
+	switch out {
+	case 0:
+		return "Goal change"
+	case 1:
+		return "Goal change: one line is in the way"
+	default:
+		return fmt.Sprintf("Goal change: %d lines are in the way", out)
+	}
+}
+
+// changeSummary is what handcar says above a new goal: the lines that go and
+// the ones that take their place, why, and which files stop being protected.
+func changeSummary(r *Run, out, in []string, proposed, reason string) string {
 	var b strings.Builder
+	b.WriteString("## What changes\n\n")
+	if out == nil && in == nil {
+		b.WriteString("Nothing yet. Comment on the goal below to change it. Approved as it is, the goal stays and the run goes back to where it was.\n\n")
+	}
+	if out != nil {
+		b.WriteString("In the way:\n\n" + fenced("diff", diffText("-", out)) + "\n")
+	}
+	if in != nil {
+		b.WriteString("The agent proposes:\n\n" + fenced("diff", diffText("+", in)) + "\n")
+	} else if out != nil {
+		b.WriteString("The agent proposes a goal without that.\n\n")
+	}
 	if reason != "" {
 		// In a block, so the agent's words are text and nothing else; wrapped,
 		// because a block does not wrap them on a phone.
-		b.WriteString("## Why\n\n" + fenced("", wrap(reason, 48)) + "\n")
-	}
-	b.WriteString("## What changes\n\n")
-	diff := goalDiff(now, proposed)
-	if diff == nil {
-		b.WriteString("Nothing yet. Comment on the goal below to change it. Approved as it is, the goal stays and the run goes back to where it was.\n\n")
-	} else {
-		b.WriteString(fenced("diff", strings.Join(diff, "\n")) + "\n")
+		b.WriteString("## Why\n\n" + fenced("", wrap(reason, phoneWidth)) + "\n")
 	}
 	// A lock the new goal drops accepts what has already changed under it.
 	next := lockedFiles(ParseGoal(proposed), r.Dir())
 	var dropped []string
+	changed := changedLocked(r)
 	for _, f := range slices.Sorted(maps.Keys(r.Locked)) {
 		if _, ok := next[f]; !ok {
-			if sum, _ := fileHash(filepath.Join(r.Dir(), filepath.FromSlash(f))); sum != r.Locked[f] {
+			if slices.Contains(changed, f) {
 				f += " (already changed)"
 			}
 			dropped = append(dropped, f)
@@ -171,14 +213,15 @@ func changeSummary(r *Run, now, proposed, reason string) string {
 }
 
 // changeBanner opens the page of a goal change.
-func changeBanner(r *Run, text string) string {
-	return withBanner("Goal change: do you accept the new goal?",
-		"Run "+r.ID+" asks to change the goal you approved. **"+nextStepAt(r, StageGoalChange)+"** accepts the goal at the bottom of this page. **End session** keeps the old one.", text)
+func changeBanner(r *Run, title, text string) string {
+	return withBanner(title,
+		"Run "+r.ID+" asks to change the goal you approved: do you accept the new goal? **"+nextStepAt(r, StageGoalChange)+"** accepts the goal at the bottom of this page. **End session** keeps the old one.", text)
 }
 
 // changePage is the whole page a change from now to proposed is approved on.
 func changePage(r *Run, now, proposed, reason string) string {
-	return changeBanner(r, changeSummary(r, now, proposed, reason)+goalMarker+"\n\n"+strings.TrimSpace(proposed))
+	out, in := goalDiff(now, proposed)
+	return changeBanner(r, changeTitle(len(out)), changeSummary(r, out, in, proposed, reason)+goalMarker+"\n\n"+strings.TrimSpace(proposed))
 }
 
 // goalChange is the reviewer's ruling on a new goal. Approved, the run goes on
@@ -186,21 +229,33 @@ func changePage(r *Run, now, proposed, reason string) string {
 // approval of the code under the old goal no longer counts.
 func (d Deps) goalChange(ctx context.Context, r *Run) (Stage, error) {
 	path := d.path(r, changeFile)
-	now, err := os.ReadFile(d.path(r, goalFile))
+	now, err := d.approvedGoal(r)
 	if err != nil {
 		return "", err
 	}
-	why, _ := os.ReadFile(d.path(r, reasonFile))
-	// From a pause the reviewer writes the change themselves, in comments on
-	// the goal as it is; from the agent there is a proposal.
-	fromPause := !d.pendingChange(r) && r.ChangeFrom == StagePaused
+	fromPause := r.ChangeFrom == StagePaused
 	data, err := os.ReadFile(path)
-	if errors.Is(err, os.ErrNotExist) {
-		proposed := withoutBanner(string(now))
+	opens := errors.Is(err, os.ErrNotExist)
+	if opens {
+		if fromPause && !d.pendingChange(r) {
+			if next, err := d.askForGoal(ctx, r); next != "" || err != nil {
+				return next, err
+			}
+		}
+		// What was handed out was the writing, not this page. Saved before the
+		// page is there, so a crash cannot make the pause's review its answer.
+		r.Handed = false
+		if err := d.Store.Save(r); err != nil {
+			return "", err
+		}
+	}
+	why, _ := os.ReadFile(d.path(r, reasonFile))
+	if opens {
+		proposed := now
 		if p, perr := os.ReadFile(d.path(r, proposalFile)); perr == nil {
 			proposed = string(p)
 		}
-		data = []byte(changePage(r, string(now), proposed, string(why)))
+		data = []byte(changePage(r, now, proposed, string(why)))
 		err = library.WriteFileAtomic(path, data, 0o600)
 	}
 	if err != nil {
@@ -214,7 +269,7 @@ func (d Deps) goalChange(ctx context.Context, r *Run) (Stage, error) {
 	// it is asked about, on its line. A change that adds none asks nothing.
 	proposed := ParseGoal(current)
 	var asked *review.QuestionSet
-	if addsCommands(ParseGoal(withoutBanner(string(now))), proposed) {
+	if addedCommands(ParseGoal(now), proposed) != nil {
 		asked = checksQuestionFor(proposed)
 	}
 	if asked != nil {
@@ -232,13 +287,14 @@ func (d Deps) goalChange(ctx context.Context, r *Run) (Stage, error) {
 		_ = os.Remove(d.path(r, proposalFile))
 		_ = os.Remove(d.path(r, reasonFile))
 		_ = os.Remove(path)
-		r.ChangeFrom = ""
+		r.ChangeFrom, r.ChangeAsk = "", nil
 	}
 	if outcome == ReviewEndedUnapproved {
-		if fromPause {
-			return "", &StopError{Reason: "The goal change was not approved, so the goal stands. `" + r.resume + "` opens it again."}
-		}
 		finish()
+		if fromPause {
+			fmt.Fprintln(d.Out, "GOAL   the change was not accepted; the goal stands, and the pause asks its question again")
+			return StagePaused, nil
+		}
 		r.Notes = []string{"The reviewer did not accept the goal change. The goal stands as it was: work to it, or stop with exec pause and say why you cannot."}
 		fmt.Fprintln(d.Out, "GOAL   the change was not accepted; the goal stands")
 		return StageBuild, nil
@@ -250,17 +306,18 @@ func (d Deps) goalChange(ctx context.Context, r *Run) (Stage, error) {
 	}
 	// What the page said above the goal must be what is true of that goal: the
 	// file is one the agent edits. If it is not, the page is written again.
-	if page := changePage(r, string(now), next, string(why)); strings.TrimSpace(page) != strings.TrimSpace(approvedText) {
+	if page := changePage(r, now, next, string(why)); strings.TrimSpace(page) != strings.TrimSpace(approvedText) {
 		if err := library.WriteFileAtomic(path, []byte(page), 0o600); err != nil {
 			return "", err
 		}
-		fmt.Fprintln(d.Out, "GOAL   the page no longer matched its new goal; it is shown again")
+		fmt.Fprintln(d.Out, "GOAL   the page did not say what its new goal changes; it is written again and shown again")
 		return StageGoalChange, nil
 	}
 	// Approved with no change, nothing is ruled on: the run goes back to where
 	// it was, and a pause asks its question again. An answer about the commands
 	// or the stack that differs from the run's is a ruling, and is applied below.
-	same := goalDiff(withoutBanner(string(now)), next) == nil
+	out, in := goalDiff(now, next)
+	same := out == nil && in == nil
 	if same && asked != nil {
 		var err error
 		if same, err = d.answersStand(r, asked); err != nil {
@@ -299,6 +356,7 @@ func (d Deps) goalChange(ctx context.Context, r *Run) (Stage, error) {
 	if err := library.WriteFileAtomic(d.path(r, goalFile), []byte(next), 0o600); err != nil {
 		return "", err
 	}
+	asks := r.ChangeAsk // and the agent's own questions, answered at the pause
 	finish()
 	// No approval given under the old goal counts, in any repository.
 	for _, st := range r.Repos() {
@@ -306,12 +364,51 @@ func (d Deps) goalChange(ctx context.Context, r *Run) (Stage, error) {
 	}
 	r.PushApproved, r.SendBacks, r.At = "", 0, 0
 	r.clearPause() // the new goal answers the pause
-	r.Notes = []string{"The goal changed, with the reviewer's approval. Read " + d.path(r, goalFile) + " again."}
+	r.Notes = append([]string{"The goal changed, with the reviewer's approval. Read " + d.path(r, goalFile) + " again."}, asks...)
 	if back == StageCodeReview {
 		return StageCheck, nil
 	}
 	// The work may not be finished: the agent carries on, then the checks run.
 	return StageBuild, nil
+}
+
+// approvedGoal is the goal as the reviewer approved it, without its banner:
+// what a change is shown against. The agent can write goal.md, so if that is
+// not the approved text, it is put back. A run from before the text was kept
+// cannot do that: then nothing counts as approved, and the page shows every
+// line of the new goal as new.
+func (d Deps) approvedGoal(r *Run) (string, error) {
+	g, err := d.goal(r)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return "", err
+	}
+	if g.Hash() != r.GoalHash {
+		fmt.Fprintln(d.Out, "GOAL   goal.md is not the goal the reviewer approved")
+		if r.GoalText == "" {
+			return "", nil
+		}
+		g = ParseGoal(r.GoalText)
+		if err := library.WriteFileAtomic(d.path(r, goalFile), []byte(r.GoalText), 0o600); err != nil {
+			return "", err
+		}
+	}
+	return withoutBanner(g.Text), nil
+}
+
+// askForGoal has the agent write the new goal that the reviewer asked for at a
+// pause. next is empty once it is proposed.
+func (d Deps) askForGoal(ctx context.Context, r *Run) (next Stage, err error) {
+	// Every agent that takes this up is told what the reviewer said.
+	r.Notes = append(slices.Clone(r.ChangeAsk), r.Notes...)
+	err = d.do(ctx, r, Task{Kind: TaskWork, Text: prompt("goal-proposal", map[string]any{"Run": r.ID, "Cmd": Command, "GoalPath": d.path(r, goalFile), "Reason": r.PausedReason})})
+	if err != nil {
+		return "", err
+	}
+	r.Notes = nil
+	if !d.pendingChange(r) {
+		return again(r, "No new goal was proposed. The reviewer asked for one: send it with `"+Command+" exec goal`.")
+	}
+	return "", nil
 }
 
 // answersStand reports whether the reviewer's answer to the question asked
@@ -324,10 +421,16 @@ func (d Deps) answersStand(r *Run, asked *review.QuestionSet) (bool, error) {
 	return skip == r.SkipChecks && stack == r.Stack, err
 }
 
-// addsCommands reports whether goal b holds a check command that a does not.
-func addsCommands(a, b Goal) bool {
+// addedCommands is the check commands of goal b that a does not hold.
+func addedCommands(a, b Goal) []string {
 	have := a.Checks()
-	return slices.ContainsFunc(b.Checks(), func(c string) bool { return !slices.Contains(have, c) })
+	var out []string
+	for _, c := range b.Checks() {
+		if !slices.Contains(have, c) {
+			out = append(out, c)
+		}
+	}
+	return out
 }
 
 // wrap breaks text into lines of at most width characters where it has spaces.

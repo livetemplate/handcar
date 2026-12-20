@@ -171,6 +171,9 @@ func (d Deps) goOn(ctx context.Context, r *Run) (Stage, error) {
 	if ship == "" {
 		return StageCodeReview, err
 	}
+	if err := acceptLocked(ctx, r, tree); err != nil {
+		return "", err
+	}
 	r.Ship, r.CodeApproved = ship, tree
 	note := "No question for you at the code review: the run goes on." + r.unsettledNote()
 	if tree == r.SeenTree {
@@ -307,6 +310,9 @@ func (d Deps) goOnAll(ctx context.Context, r *Run, view RepoState, names []strin
 		tree, err := workTree(ctx, d.path(r, "approval.index"), r)
 		if err == nil {
 			changed, err = d.briefChanged(ctx, r, tree)
+		}
+		if err == nil && !changed {
+			err = acceptLocked(ctx, r, tree)
 		}
 		return err
 	}); err != nil || changed {

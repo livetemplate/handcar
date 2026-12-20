@@ -193,11 +193,13 @@ checks what you did and prints the next task. Repeat until it prints `STOP` or
   the ones the work needs under "## Repositories". Later tasks work in a
   folder holding a worktree of each. Leave no path to this machine in a
   committed file.
-- **A wrong goal is changed, not worked around.** Propose a new one during the
-  build or the code review. Do it when the goal is wrong, and when the reviewer
-  asks for a different one:
+- **A wrong goal is changed, not worked around.** Propose a new one as soon as a
+  line of it is in your way, and when the reviewer asks for a different one:
   `handcar exec goal <run-id> --file <whole new goal> --reason "<why>"`.
-  It takes effect only when they approve it.
+  Change only the lines in the way. It takes effect only when they approve it.
+- **A changed protected file does not stop the run.** The code review asks the
+  user about it. Change one only when the work needs it. If git ignores the
+  file, the run does pause: propose a new goal first.
 - **Your decisions belong to the reviewer.** While you build, note each
   decision you make that they have not made, in the file the build task
   names. When the goal or the plan is in your way, stop and say so; do not

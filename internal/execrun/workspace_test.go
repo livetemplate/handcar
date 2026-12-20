@@ -186,6 +186,27 @@ func toTwoCodeReviews(t *testing.T) (*session, *Run, []string) {
 	return s, r, remotes
 }
 
+// In the one review of several repositories, a changed protected file is asked
+// about by its repository's name, and an approval holds it as it was seen.
+func TestMultiRepo_ProtectedFileAskedAtCodeReview(t *testing.T) {
+	goal := "## Done when\n- `test -f client/done.txt` exits 0.\n\n## Must stay true\n- `client/a.txt` stays as it is.\n"
+	s, _ := toMultiApproval(t, twoRepoPlan, goal)
+	s.approvePage(approvalFile)
+	_, r, _ := s.call(true)
+	client := &Run{RepoState: *r.Repos()[0]}
+	work(t, client, "done.txt", "ok\n")
+	work(t, client, "a.txt", "changed\n")
+	out, r, _ := s.call(true)
+	if r.Stage != StageCodeReview || len(protectedIn(r)) != 1 || protectedIn(r)[0].File != "client/a.txt" {
+		t.Fatalf("stage %q reason %q cards %+v\n%s", r.Stage, r.PausedReason, r.Brief, out)
+	}
+	s.answer(protectedIn(r)[0], briefFine)
+	s.approve()
+	if out, r, _ = s.call(true); r.Stage != StageCommit || changedLocked(r) != nil {
+		t.Fatalf("answered: stage %q still changed %v\n%s", r.Stage, changedLocked(r), out)
+	}
+}
+
 func (s *session) nothingPushed(r *Run, remotes []string, when string) {
 	s.t.Helper()
 	for _, bare := range remotes {

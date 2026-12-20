@@ -39,9 +39,13 @@ type fakeReviews struct {
 	cards     map[string][]string
 	cardTyped map[string]string
 	at        map[string]time.Time // when a card was answered
+	openErr   error                // what opening a review fails with
 }
 
 func (f *fakeReviews) Open(_ context.Context, o OpenRequest) (Review, error) {
+	if f.openErr != nil {
+		return Review{}, f.openErr
+	}
 	f.opens++
 	f.bases = append(f.bases, o.Base)
 	f.outs = append(f.outs, o.Out)
@@ -718,8 +722,8 @@ func workState(ctx context.Context, r *Run) (map[string]string, error) {
 func TestReviewsBin_AskClosesTheRunsEarlierQuestions(t *testing.T) {
 	store := t.TempDir()
 	b := BinReviews{}
-	agents := pausedQuestionFor("an-agents-question", "a.txt", "why", nil, nil, false, false)
-	for _, q := range []review.QuestionSet{pausedQuestionFor(pausedQuestion+"one", "a.txt", "first", nil, nil, false, false), agents, pausedQuestionFor(pausedQuestion+"two", "a.txt", "second", nil, nil, false, false)} {
+	agents := pausedQuestionFor("an-agents-question", "a.txt", pauseCard{Reason: "why"})
+	for _, q := range []review.QuestionSet{pausedQuestionFor(pausedQuestion+"one", "a.txt", pauseCard{Reason: "first"}), agents, pausedQuestionFor(pausedQuestion+"two", "a.txt", pauseCard{Reason: "second"})} {
 		if err := b.Ask(store, q); err != nil {
 			t.Fatal(err)
 		}
@@ -765,7 +769,7 @@ func TestPromptsRender_ReleaseIsNotAStop(t *testing.T) {
 // The build task tells the agent to ask with exec ask: headless it has no
 // options UI, and a question left in its reply reads as finished work.
 func TestPromptsRender_BuildAsksWithExecAsk(t *testing.T) {
-	data := map[string]any{"Run": "r-1", "Cmd": "handcar", "Repos": "", "Dir": "d", "GoalPath": "g", "PlanPath": "", "Checks": []string(nil), "DecisionsPath": "x", "PlanFirst": false, "Choices": "", "Stack": "", "Evidence": "e", "BuildRules": "", "ReviewRules": "", "HouseChecks": "h"}
+	data := map[string]any{"Run": "r-1", "Cmd": "handcar", "Repos": "", "Dir": "d", "GoalPath": "g", "PlanPath": "", "Checks": []string(nil), "DecisionsPath": "x", "PlanFirst": false, "M4": true, "Choices": "", "Stack": "", "Evidence": "e", "BuildRules": "", "ReviewRules": "", "HouseChecks": "h"}
 	if p := prompt("build", data); !strings.Contains(p, "come after the plan: where they conflict with it, follow them") {
 		t.Errorf("the build task does not put the reviewer's instructions over the plan:\n%s", p)
 	}

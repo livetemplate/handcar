@@ -548,6 +548,13 @@ func (d Deps) botRule(ctx context.Context, r *Run, head, tree string, hasReply b
 	} else if links != nil {
 		return "it links to a folder on this machine: " + links[0] + ".", nil
 	}
+	if r.M4 {
+		for _, c := range droppedPromises(ctx, r, d.plan(r)) {
+			if c.Rule == droppedRule && !r.BriefSettled[r.cardID(c)] {
+				return "a promise of the plan lost its check. " + c.Text, nil
+			}
+		}
+	}
 	if ref, err := git(ctx, r.Worktree, "symbolic-ref", "--quiet", "HEAD"); err != nil || ref != "refs/heads/"+r.Branch {
 		return "the worktree is not on the run's branch.", nil
 	}

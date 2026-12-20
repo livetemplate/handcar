@@ -30,12 +30,12 @@ func TestGuards_Read(t *testing.T) {
 	if len(rows) != 4 || rows[0].Promise != "Old rows are kept" || rows[3].By != "the agent" {
 		t.Fatalf("rows = %+v", rows)
 	}
-	problems, agent, planned := guardsCheck(rows, func(string) bool { return false })
-	if len(problems) != 0 || !slices.Equal(agent, []string{"The agent tries it in the dev stack"}) || !slices.Equal(planned, []string{"TestMigrate_KeepsRows"}) {
-		t.Fatalf("problems %q agent %q planned %q", problems, agent, planned)
+	problems, agent := guardsCheck(rows, nil)
+	if len(problems) != 0 || !slices.Equal(agent, []string{"The agent tries it in the dev stack"}) {
+		t.Fatalf("problems %q agent %q", problems, agent)
 	}
 	// A name that is not in the code, and a row that names nothing.
-	problems, _, _ = guardsCheck([]Guard{{"Rows kept", "`TestGone`"}, {"Safe", "careful code"}}, func(string) bool { return false })
+	problems, _ = guardsCheck([]Guard{{"Rows kept", "`TestGone`"}, {"Safe", "careful code"}}, nil)
 	if len(problems) != 2 || !strings.Contains(problems[0], "`TestGone` in the Guards table is not in the code") || !strings.Contains(problems[1], `Say what enforces "Safe"`) {
 		t.Fatalf("problems = %q", problems)
 	}
@@ -64,17 +64,14 @@ func TestPlan_GuardsNameAMechanism(t *testing.T) {
 	if page := s.read(planFile); !strings.Contains(page, "**Up to the agent**, with nothing to enforce it: `The agent tries it in the dev stack`.") {
 		t.Errorf("the page does not show what is left to the agent:\n%s", page)
 	}
-	if !slices.Equal(r.PlannedGuards, []string{"TestMigrate_KeepsRows"}) {
-		t.Fatalf("planned = %q", r.PlannedGuards)
-	}
-	if missing := missingPlanned(t.Context(), r); !slices.Equal(missing, []string{"TestMigrate_KeepsRows"}) {
+	if missing := missingPlanned(t.Context(), r, guardsPlan); !slices.Equal(missing, []string{"TestMigrate_KeepsRows"}) {
 		t.Errorf("before the build: missing %q", missing)
 	}
 	// The agent adds the test, not yet committed: it counts.
 	if err := os.WriteFile(filepath.Join(r.Worktree, "migrate_test.go"), []byte("package x\n\nfunc TestMigrate_KeepsRows() {}\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if missing := missingPlanned(t.Context(), r); missing != nil {
+	if missing := missingPlanned(t.Context(), r, guardsPlan); missing != nil {
 		t.Errorf("after the build: missing %q", missing)
 	}
 }

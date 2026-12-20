@@ -314,12 +314,18 @@ type Run struct {
 	SentBack []string            `json:"sent_back,omitempty"`
 	Findings map[string][]string `json:"findings,omitempty"`
 	// AgentGuards are the plan's promises that rest on the agent alone, shown
-	// on its review; PlannedGuards the tests and files the plan says the work
-	// adds, looked for once it is built.
+	// on its review. Guards is the table as the reviewer approved it: the code
+	// review asks about a promise the plan has dropped since. PlannedGuards is
+	// only read: what a run from before Guards kept, the tests and files its
+	// plan said the work adds.
 	AgentGuards   []string `json:"agent_guards,omitempty"`
 	PlannedGuards []string `json:"planned_guards,omitempty"`
+	Guards        []Guard  `json:"guards,omitempty"`
 	// ToLearn is each approved review still to be learned from, oldest first.
 	ToLearn []ToLearn `json:"to_learn,omitempty"`
+	// ChangeAsk is what the reviewer said when they asked for a goal change at a
+	// pause. Each agent that works on it is told, until the change is settled.
+	ChangeAsk []string `json:"change_ask,omitempty"`
 	// ChangeFrom is the stage a goal change was asked for at.
 	ChangeFrom Stage  `json:"change_from,omitempty"`
 	Notify     string `json:"notify,omitempty"`
@@ -336,6 +342,10 @@ type Run struct {
 	// are set by Pause and empty unless Stage is paused.
 	PausedAt     Stage  `json:"paused_at,omitempty"`
 	PausedReason string `json:"paused_reason,omitempty"`
+	// PausedCause is what kind of pause it is (causeChecks, causeWork): it
+	// decides which answers the reviewer is offered. Empty when it can be
+	// about the goal.
+	PausedCause string `json:"paused_cause,omitempty"`
 	// PausedNote is what the reviewer reads to answer the pause, in Markdown:
 	// the note the agent left for them. The run's page shows it.
 	PausedNote string `json:"paused_note,omitempty"`
@@ -384,11 +394,17 @@ type Run struct {
 	AskedQuestion string `json:"asked_question,omitempty"`
 	// GoalHash is the approved goal's hash; a different one later means the goal
 	// changed after approval. SkipChecks: the reviewer chose to run no command.
+	// GoalText is that goal, kept apart from the file, which the agent can
+	// write: a goal change is shown against what the reviewer approved.
 	GoalHash   string `json:"goal_sha256,omitempty"`
+	GoalText   string `json:"goal_text,omitempty"`
 	SkipChecks bool   `json:"skip_checks,omitempty"`
 	// Locked is the files the approved goal's "Must stay true" part names, with
-	// the hash each had at approval. A change to one pauses the run.
-	Locked map[string]string `json:"locked_files,omitempty"`
+	// the hash each had when the reviewer last approved it. A change to one is
+	// asked about. LockedFirst has the hash from before the first change they
+	// accepted: a file put back as it was is no change.
+	Locked      map[string]string `json:"locked_files,omitempty"`
+	LockedFirst map[string]string `json:"locked_first,omitempty"`
 	// PushApproved is the hash of the last review's file as the reviewer
 	// approved it: the pull request text and the commits it showed.
 	PushApproved string `json:"push_approved,omitempty"`
@@ -709,6 +725,7 @@ func (s Store) lockAndLoad(id string) (*Run, func(), error) {
 
 // clearPause forgets the run's pause: why, where, and what it asked.
 func (r *Run) clearPause() {
+	r.PausedCause = ""
 	r.PausedAt, r.PausedReason, r.PausedNote, r.PausedFiles, r.AgentAsk, r.PausedOnPR = "", "", "", nil, nil, false
 }
 
@@ -727,6 +744,13 @@ func (r *Run) Pause(reason string) Stage {
 	r.clearPause()
 	r.PausedAt, r.PausedReason = from, reason
 	return StagePaused
+}
+
+// pauseFor is Pause with the cause that settles what the reviewer is offered.
+func (r *Run) pauseFor(cause, reason string) Stage {
+	next := r.Pause(reason)
+	r.PausedCause = cause
+	return next
 }
 
 // Action does one stage's work and names the stage that follows. It may run
