@@ -171,9 +171,14 @@ func (g Guard) missing(have map[string]bool) []string {
 
 // missingPlanned is each name in the table of plan, as it is now, that is not
 // in the code. The agent can correct a wrong name there: droppedPromises
-// compares the table with the approved one, and shows what changed.
+// compares the table with the approved one, and shows what changed. A run from
+// before the cards has nothing to show that, so it is held to the names the
+// reviewer approved.
 func missingPlanned(ctx context.Context, r *Run, plan string) []string {
 	rows := planGuards(plan)
+	if !r.M4 {
+		rows = r.promised()
+	}
 	have := namedInCode(ctx, worktrees(r), rows)
 	var out []string
 	for _, g := range rows {
@@ -186,7 +191,17 @@ func missingPlanned(ctx context.Context, r *Run, plan string) []string {
 const (
 	droppedRule   = "Promise dropped"
 	correctedRule = "Promise checked another way"
+
+	promiseOf = "promise:" // opens the Of of a card about a promise
 )
+
+// promise names the promise c is about, whatever it has lost, or "".
+func (c BriefCard) promise() string {
+	if !strings.HasPrefix(c.Of, promiseOf) {
+		return ""
+	}
+	return c.Of[:strings.LastIndex(c.Of, ":")]
+}
 
 // droppedPromises is a card for each promise of the approved plan whose test
 // or file is not in the code. If plan gives another for it that is in the
@@ -206,9 +221,15 @@ func droppedPromises(ctx context.Context, r *Run, plan string) []BriefCard {
 		if len(gone) == 0 {
 			continue
 		}
-		// Of: its id is the promise's, whatever file the card is shown on.
-		c := BriefCard{Rule: droppedRule, Level: review.LevelHigh, Of: "promise:" + hashBytes([]byte(p.Promise+p.By))}
 		i := slices.IndexFunc(rows, func(g Guard) bool { return p.Promise != "" && g.Promise == p.Promise })
+		now := ""
+		if i >= 0 {
+			now = rows[i].By
+		}
+		// Of: its id is the promise's, whatever file the card is shown on, and
+		// what it has lost: an answer covers that loss, not a later one.
+		c := BriefCard{Rule: droppedRule, Level: review.LevelHigh,
+			Of: promiseOf + hashBytes([]byte(p.Promise+"\x00"+p.By)) + ":" + hashBytes([]byte(strings.Join(gone, "\x00")+"\x00\x00"+now))}
 		switch {
 		case p.Promise == "":
 			c.Text = "The plan you approved names " + quoted(gone) + ". It is not in the code."

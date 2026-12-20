@@ -2,6 +2,9 @@ package execrun
 
 import (
 	"context"
+	"errors"
+	"io/fs"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -44,7 +47,20 @@ func lockedIn(ctx context.Context, r *Run, tree string, changed []string) (shown
 		if err != nil {
 			return nil, nil, err
 		}
-		if now, _ := fileHash(filepath.Join(r.Worktree, filepath.FromSlash(in))); now == held {
+		at := filepath.Join(r.Worktree, filepath.FromSlash(in))
+		if held == "" {
+			// Not in the work, and not changed by it. The merge deleted the file
+			// only if the run's base had it: one that git ignores never was there.
+			was, err := treeHash(ctx, r, r.Base, in)
+			if err != nil {
+				return nil, nil, err
+			}
+			if _, err := os.Lstat(at); was != "" && errors.Is(err, fs.ErrNotExist) {
+				fromBase = append(fromBase, f)
+			}
+			continue
+		}
+		if now, _ := fileHash(at); now == held {
 			fromBase = append(fromBase, f)
 		}
 	}
@@ -142,7 +158,11 @@ func relock(ctx context.Context, r *Run, tree string, files []string) error {
 		if err != nil {
 			return err
 		}
-		if _, ok := r.LockedFirst[f]; !ok {
+		if _, ok := r.LockedFirst[f]; r.ReviewBase != "" {
+			// With a base merge, the content from before it is the base's old
+			// one: to go back to it undoes the base's change, and is asked about.
+			delete(r.LockedFirst, f)
+		} else if !ok {
 			if r.LockedFirst == nil {
 				r.LockedFirst = map[string]string{}
 			}

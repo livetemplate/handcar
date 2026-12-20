@@ -230,6 +230,22 @@ func TestProtectedFile_ChangedByTheBase(t *testing.T) {
 	if got := changedLocked(r); got != nil {
 		t.Errorf("not protected as merged: %v", got)
 	}
+	// Back to what it was before the merge undoes the base's change.
+	work(t, r, "a.txt", execruntest.Git(t, r.Worktree, "show", r.Base+":a.txt")+"\n")
+	if got := changedLocked(r); !slices.Equal(got, []string{"a.txt"}) {
+		t.Errorf("the base's change undone, and not asked about: %v", got)
+	}
+
+	// A file git ignores is in no tree. Deleted during a merge, it was not the
+	// merge that deleted it.
+	r.Locked = map[string]string{"local.env": hashBytes([]byte("a\n"))}
+	tree, err := workTree(t.Context(), filepath.Join(t.TempDir(), "index"), r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if shown, fromBase, err := lockedIn(t.Context(), r, tree, changedLocked(r)); err != nil || shown != nil || fromBase != nil {
+		t.Errorf("an ignored file deleted: shown %v from the base %v err %v", shown, fromBase, err)
+	}
 }
 
 const promisePlan = "# Plan\n\n## Guards\n\n| Guard | Enforced by |\n|---|---|\n| Old rows are kept | new `TestRows_Kept` |\n"
@@ -338,6 +354,83 @@ func TestWatch_BotRuleDroppedPromise(t *testing.T) {
 	out, now, _ := s.call(true)
 	if now.Pushed != r.Pushed || remoteHead(t, bare, r) != r.Pushed || !strings.Contains(out, "a promise of the plan lost its check") {
 		t.Fatalf("stage %q pushed %q\n%s", now.Stage, now.Pushed, out)
+	}
+}
+
+// Nor is one that has another test check the promise, until the reviewer has
+// had the card that says so.
+func TestWatch_BotRuleCorrectedPromise(t *testing.T) {
+	plan := strings.Replace(promisePlan, "new `TestRows_Kept`", "`TestRows_Other`", 1)
+	for name, had := range map[string]bool{"not shown yet": false, "shown": true} {
+		t.Run(name, func(t *testing.T) {
+			s, r, bare := toWatch(t)
+			work(t, r, "rows_test.go", "package login\n\nfunc TestRows_Kept() {}\n\nfunc TestRows_Other() {}\n")
+			commit(t, r, "Keep the rows")
+			execruntest.Git(t, r.Worktree, "push", "-q", bare, "HEAD:"+r.Branch)
+			r.Pushed = execruntest.Git(t, r.Worktree, "rev-parse", "HEAD")
+			r.Guards, r.NoPlan = planGuards(promisePlan), false
+			if err := s.store.Save(r); err != nil {
+				t.Fatal(err)
+			}
+			s.write(planFile, promisePlan)
+			s.forge.info.Head = r.Pushed
+			s.forge.info.Items = []PRItem{bot("c1")}
+			_, r, _ = s.call(true)
+			work(t, r, "rows_test.go", "package login\n\nfunc TestRows_Other() {}\n")
+			commit(t, r, "Check it another way")
+			s.write(planFile, plan)
+			cards := droppedPromises(t.Context(), r, plan)
+			if len(cards) != 1 || cards[0].Rule != correctedRule {
+				t.Fatalf("cards %+v", cards)
+			}
+			if had {
+				r.BriefAsked = map[string]bool{r.cardID(cards[0]): true}
+				if err := s.store.Save(r); err != nil {
+					t.Fatal(err)
+				}
+			}
+			out, now, _ := s.call(true)
+			if sent := now.Pushed != r.Pushed; sent != had || strings.Contains(out, "a promise of the plan is checked another way") == had {
+				t.Fatalf("stage %q sent %v\n%s", now.Stage, sent, out)
+			}
+		})
+	}
+}
+
+// "Fine as is" covers what a promise had lost when it was asked about, and not
+// what it loses later. A change asked for stands until the promise is kept.
+func TestGuards_DroppedPromiseLosesMore(t *testing.T) {
+	_, r := toPromise(t)
+	plan := strings.Replace(promisePlan, "new `TestRows_Kept`", "new `TestRows_Kept` and `TestRows_Order`", 1)
+	r.Guards = planGuards(plan)
+	work(t, r, "rows_test.go", "package x\n\nfunc TestRows_Order() {}\n")
+	one := droppedPromises(t.Context(), r, plan)
+	work(t, r, "rows_test.go", "package x\n")
+	both := droppedPromises(t.Context(), r, plan)
+	if len(one) != 1 || len(both) != 1 || one[0].Rule != droppedRule || both[0].Rule != droppedRule {
+		t.Fatalf("one gone %+v, both gone %+v", one, both)
+	}
+	if one[0].id() == both[0].id() {
+		t.Error("the answer for one lost test covers the second")
+	}
+	if p := one[0].promise(); p == "" || p != both[0].promise() {
+		t.Errorf("the promise is %q, then %q", p, both[0].promise())
+	}
+}
+
+// A run from before the cards is held to the names the reviewer approved: a
+// plan the agent edits does not release it.
+func TestGuards_OldRunKeepsTheApprovedNames(t *testing.T) {
+	_, r := toPromise(t)
+	r.M4 = false
+	for name, set := range map[string]func(){
+		"approved table": func() {},
+		"names only":     func() { r.Guards, r.PlannedGuards = nil, []string{"TestRows_Kept"} },
+	} {
+		set()
+		if missing := missingPlanned(t.Context(), r, "# Plan\n"); !slices.Equal(missing, []string{"TestRows_Kept"}) {
+			t.Errorf("%s: missing %q", name, missing)
+		}
 	}
 }
 

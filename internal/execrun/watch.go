@@ -550,7 +550,14 @@ func (d Deps) botRule(ctx context.Context, r *Run, head, tree string, hasReply b
 	}
 	if r.M4 {
 		for _, c := range droppedPromises(ctx, r, d.plan(r)) {
-			if c.Rule == droppedRule && !r.BriefSettled[r.cardID(c)] {
+			// What checks a promise changed: the reviewer sees that first. A
+			// loss needs their answer; a correction was on a card they had.
+			switch id := r.cardID(c); {
+			case r.BriefSettled[id]:
+			case c.Rule == correctedRule && r.BriefAsked[id]:
+			case c.Rule == correctedRule:
+				return "a promise of the plan is checked another way. " + c.Text, nil
+			default:
 				return "a promise of the plan lost its check. " + c.Text, nil
 			}
 		}

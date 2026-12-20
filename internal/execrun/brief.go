@@ -787,7 +787,7 @@ func (d Deps) cardsFor(ctx context.Context, r *Run, tree, decisions string) ([]B
 	// on one line of a file holds that file's content; any other, the work's.
 	for i := range cards {
 		c := &cards[i]
-		if c.Agent || c.Rule == digestRule || c.Rule == droppedRule {
+		if c.Agent || c.Rule == digestRule || c.promise() != "" {
 			continue // a promise is ruled on once, whatever else the work changes
 		}
 		c.Seen = tree
@@ -904,9 +904,13 @@ func (d Deps) briefAfterApproval(ctx context.Context, r *Run) (back []string, ho
 	}
 	for _, p := range droppedPromises(ctx, r, d.plan(r)) {
 		still = append(still, p.id())
+		if p.Rule == droppedRule {
+			// Dropped in another way than the card said is dropped still.
+			still = append(still, p.promise())
+		}
 	}
 	stands := func(c BriefCard) bool {
-		return slices.ContainsFunc(append(strings.Fields(c.Of), c.id()), func(id string) bool { return slices.Contains(still, id) })
+		return slices.ContainsFunc(append(strings.Fields(c.Of), c.id(), c.promise()), func(id string) bool { return slices.Contains(still, id) })
 	}
 	settle := func(id string) {
 		if r.BriefSettled == nil {

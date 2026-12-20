@@ -422,7 +422,7 @@ func (d Deps) acceptGoal(ctx context.Context, r *Run, g Goal, asked *review.Ques
 	if r.Stack != "" {
 		fmt.Fprintf(d.Out, "STACK  the change is tried in `%s` before the code review\n", r.Stack)
 	}
-	r.GoalHash, r.GoalText, r.Locked = g.Hash(), g.Text, lockedFiles(g, r.Dir())
+	r.GoalHash, r.GoalText, r.Locked, r.LockedFirst = g.Hash(), g.Text, lockedFiles(g, r.Dir()), nil
 	if len(r.Locked) > 0 {
 		// Said out loud: the lock is read from the goal's wording, and the
 		// reviewer should see what it caught.

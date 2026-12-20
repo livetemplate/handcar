@@ -402,7 +402,7 @@ type Run struct {
 	// Locked is the files the approved goal's "Must stay true" part names, with
 	// the hash each had when the reviewer last approved it. A change to one is
 	// asked about. LockedFirst has the hash from before the first change they
-	// accepted: a file put back as it was is no change.
+	// accepted: a file put back as it was is no change. A base merge ends that.
 	Locked      map[string]string `json:"locked_files,omitempty"`
 	LockedFirst map[string]string `json:"locked_first,omitempty"`
 	// PushApproved is the hash of the last review's file as the reviewer

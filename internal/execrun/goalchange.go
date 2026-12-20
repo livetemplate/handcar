@@ -335,7 +335,7 @@ func (d Deps) goalChange(ctx context.Context, r *Run) (Stage, error) {
 	}
 	// A file the old goal protected and the new one still names keeps the
 	// content it had at approval: a change made since is not accepted unseen.
-	was := r.Locked
+	was, first := r.Locked, r.LockedFirst
 	// The change asked about its commands only when it added one: the stack
 	// answer stands.
 	var askedNext *review.QuestionSet
@@ -351,6 +351,12 @@ func (d Deps) goalChange(ctx context.Context, r *Run) (Stage, error) {
 				r.Locked = map[string]string{}
 			}
 			r.Locked[file] = sum
+			if hash, ok := first[file]; ok {
+				if r.LockedFirst == nil {
+					r.LockedFirst = map[string]string{}
+				}
+				r.LockedFirst[file] = hash
+			}
 		}
 	}
 	if err := library.WriteFileAtomic(d.path(r, goalFile), []byte(next), 0o600); err != nil {

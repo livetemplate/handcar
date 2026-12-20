@@ -175,7 +175,11 @@ func (d Deps) check(ctx context.Context, r *Run) (Stage, error) {
 		failures = append(failures, problem)
 	}
 	if missing := missingPlanned(ctx, r, d.plan(r)); missing != nil {
-		failures = append(failures, "The plan's Guards table names these, and they are not in the code: `"+strings.Join(missing, "`, `")+"`. Add them. If the table has a name wrong, correct that name in "+d.path(r, planFile)+".")
+		failure := "The plan's Guards table names these, and they are not in the code: `" + strings.Join(missing, "`, `") + "`. Add them."
+		if r.M4 {
+			failure += " If the table has a name wrong, correct that name in " + d.path(r, planFile) + "."
+		}
+		failures = append(failures, failure)
 	}
 	links, err := d.localLinks(ctx, r)
 	if err != nil {
@@ -570,6 +574,7 @@ func (d Deps) pausedOn(ctx context.Context, r *Run, onPage bool) (Stage, error) 
 		}
 		for _, f := range r.PausedFiles {
 			delete(r.Locked, f)
+			delete(r.LockedFirst, f)
 		}
 		fmt.Fprintf(d.Out, "GOAL   the reviewer allowed the change to: %s\n", files)
 		return r.PausedAt, nil
