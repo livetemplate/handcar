@@ -32,7 +32,7 @@ func (r *repeated) Set(v string) error {
 // the judging, handcar stores and checks.
 func runLearn(args []string, stdout io.Writer) error {
 	if len(args) == 0 {
-		return errors.New("usage: handcar learn propose|ask|list|wait|finish [flags] (see `handcar learn <verb> -h`)")
+		return errors.New("usage: handcar learn propose|ask|list|rules|wait|finish|compared [flags] (see `handcar learn <verb> -h`)")
 	}
 	dir := library.Dir()
 	if dir == "" {
@@ -49,8 +49,12 @@ func runLearn(args []string, stdout io.Writer) error {
 		return runLearnWait(dir, args[1:], stdout)
 	case "finish":
 		return runLearnFinish(dir, args[1:], stdout)
+	case "compared":
+		return runLearnCompared(dir, args[1:], stdout)
+	case "rules":
+		return runLearnRules(dir, stdout)
 	default:
-		return fmt.Errorf("unknown learn verb %q (want propose, ask, list, wait or finish)", args[0])
+		return fmt.Errorf("unknown learn verb %q (want propose, ask, list, rules, wait, finish or compared)", args[0])
 	}
 }
 
@@ -58,7 +62,8 @@ func runLearnPropose(dir string, args []string, stdout io.Writer) error {
 	fs := flag.NewFlagSet("learn propose", flag.ContinueOnError)
 	text := fs.String("text", "", "the learning, as one instruction (\"Cut filler words: basically, really, just\")")
 	scope := fs.String("scope", "", "where it applies, a short label (\"Technical docs\"); default "+library.DefaultScope)
-	var globs, evidence repeated
+	var globs, evidence, changes repeated
+	fs.Var(&changes, "changes", "optional, repeatable: a `rule` of the built-in writing guide that this learning goes against; it is then out of the guide and the checks (handcar learn rules lists them)")
 	fs.Var(&globs, "glob", "optional, repeatable: files the scope covers (docs/**/*.md)")
 	fs.Var(&evidence, "evidence", "repeatable, at least one: <store>:<id> of a comment, suggestion or reply the learning is drawn from (the request lists them)")
 	replaces := fs.String("replaces", "", "optional: the id of an existing learning this one would supersede (a conflict: newer wins once accepted)")
@@ -89,7 +94,7 @@ func runLearnPropose(dir string, args []string, stdout io.Writer) error {
 		fs.Usage()
 		return fmt.Errorf("unexpected argument %q (flags only)", fs.Arg(0))
 	}
-	p := library.Proposal{Text: *text, Scope: *scope, Globs: globs, Evidence: evidence, Replaces: *replaces,
+	p := library.Proposal{Text: *text, Scope: *scope, Globs: globs, Evidence: evidence, Replaces: *replaces, Changes: changes,
 		ShortcutLabel: *shortcutLabel, ShortcutBody: *shortcutBody, ShortcutScope: *shortcutScope, Job: *job}
 	for _, k := range strings.Split(*produces, ",") {
 		if k = strings.TrimSpace(k); k != "" {

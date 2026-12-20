@@ -141,7 +141,7 @@ func TestLearn_DraftsLoadTheirKind(t *testing.T) {
 		}
 	}
 	d := Deps{Library: lib}
-	goal, plan, pr := d.skillsFor(goalFile), d.skillsFor(planFile), d.skillsFor(prFile)
+	goal, plan, pr := d.writingFill(goalFile)["Skills"], d.writingFill(planFile)["Skills"], d.writingFill(prFile)["Skills"]
 	if !strings.Contains(goal, "goals") || strings.Contains(goal, "plans") {
 		t.Errorf("goal skills = %q", goal)
 	}
@@ -151,13 +151,13 @@ func TestLearn_DraftsLoadTheirKind(t *testing.T) {
 	if strings.Contains(pr, "goals") || strings.Contains(pr, "plans") {
 		t.Errorf("pull request skills = %q", pr)
 	}
-	if (Deps{}).skillsFor(goalFile) != "" {
+	if (Deps{}).writingFill(goalFile)["Skills"] != "" {
 		t.Error("no library still names skills")
 	}
 }
 
-// A draft the reviewer's checks find something in goes back once with the
-// findings; the second time, it goes on and the review's banner shows them.
+// A draft the reviewer's checks find something in goes back with the findings;
+// the third time, it goes on and the review's banner shows them.
 func TestDraft_ChecksSendBack(t *testing.T) {
 	s := newSession(t, "retry the login once", Options{})
 	var checked []string
@@ -174,9 +174,12 @@ func TestDraft_ChecksSendBack(t *testing.T) {
 	if r.Stage != StageGoalDraft || !strings.Contains(out, "handcar found this in goal.md") || !strings.Contains(out, "Cut 'simply'.") {
 		t.Fatalf("first draft: stage %q\n%s", r.Stage, out)
 	}
-	out, r, err := s.call(true) // the same draft again
+	if _, r, _ = s.call(true); r.Stage != StageGoalDraft {
+		t.Fatalf("second draft: stage %q", r.Stage)
+	}
+	out, r, err := s.call(true) // the same draft, a third time
 	if !errors.Is(err, ErrHandedOff) || r.Stage != StageGoalReview {
-		t.Fatalf("second draft: stage %q err %v\n%s", r.Stage, err, out)
+		t.Fatalf("third draft: stage %q err %v\n%s", r.Stage, err, out)
 	}
 	if goal := s.read(goalFile); !strings.Contains(goal, "Your checks still find: `goal.md:3:1: warning: Cut 'simply'. (No filler)`.") {
 		t.Errorf("the banner does not show what is left:\n%s", goal)

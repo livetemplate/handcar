@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"sync"
 	"testing"
+
+	"github.com/livetemplate/handcar/internal/execrun/execruntest"
 )
 
 // The e2e suite drives a real handcar binary, and every test used to build
@@ -66,6 +68,11 @@ func TestMain(m *testing.M) {
 		os.Setenv("HANDCAR_LIBRARY_DIR", lib)
 		os.Setenv("HANDCAR_SCAN_HOME", filepath.Join(lib, "no-home")) // never walk the real $HOME
 		os.Setenv("HANDCAR_HOME", filepath.Join(lib, "agent-home"))   // never write the real ~/.claude, ~/.agents
+		// No server starts the real Claude Code to read a draft.
+		reader := filepath.Join(lib, "claude")
+		if err := os.WriteFile(reader, []byte("#!/bin/sh\n"+execruntest.ClearReader+"exit 1\n"), 0o755); err == nil {
+			os.Setenv("HANDCAR_EXEC_CLAUDE", reader)
+		}
 	}
 	code := m.Run()
 	if buildDir != "" {

@@ -121,7 +121,7 @@ type BinReviews struct {
 const openTimeout = 30 * time.Second
 
 func (b BinReviews) Open(ctx context.Context, o OpenRequest) (Review, error) {
-	args := []string{"--agent", "--replace"}
+	args := []string{"--agent", "--replace", "--as-is"} // the run checked it
 	if o.Base != "" {
 		args = append(args, "--base", o.Base)
 	}

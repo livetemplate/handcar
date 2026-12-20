@@ -20,6 +20,9 @@ func TestMain(m *testing.M) {
 		// The checks, prompts, quizzes and shortcuts folders default under the library.
 		"HANDCAR_LIBRARY_DIR":   "library",
 		"HANDCAR_UI_PREFS_PATH": "ui-prefs.json",
+		"HANDCAR_HOME":          "agent-home", // learned skills are installed here
+		"HANDCAR_SCAN_HOME":     "no-home",    // past reviews are looked for here
+		"HANDCAR_EXEC_CLAUDE":   "no-claude",  // no test starts the real one
 	} {
 		if os.Getenv(env) == "" {
 			os.Setenv(env, filepath.Join(dir, rel))

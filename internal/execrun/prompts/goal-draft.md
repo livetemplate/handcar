@@ -54,7 +54,7 @@ Invent none, and leave the whole part out when they set none.
 At most three lines. When to stop working and ask the reviewer.
 
 Keep it short: the reviewer reads the goal on a phone and approves it in a
-minute. Each line is one sentence of at most 25 words, and the file is at most
+minute. Each line is one sentence of at most 18 words, and the file is at most
 15 lines. Keep only a line the reviewer could disagree with. Leave out:
 
 - how the fix works, where it goes, or what a test will assert: that belongs

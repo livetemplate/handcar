@@ -11,6 +11,7 @@ import (
 
 	"github.com/livetemplate/handcar/csv"
 	"github.com/livetemplate/handcar/internal/names"
+	"github.com/livetemplate/handcar/internal/plain"
 )
 
 // ScanRoot is where the first-launch scan looks for past reviews: $HOME, or
@@ -131,7 +132,11 @@ func ExtractionPrompt(j Job, existing []Learning) string {
 		"\nAlready in the library: don't propose these again. When the signals contradict one, propose the new lesson with `--replaces <id>` (newer wins):\n")
 	listLearnings(&b, existing, func(l Learning) bool { return l.Status == StatusRejected },
 		"\nRejected by the reviewer: never propose these again, in any wording:\n")
-	fmt.Fprintf(&b, "\nOne call per lesson:\n\n```\nhandcar learn propose --job %s --text \"<one instruction>\" --scope \"<where it applies, e.g. Technical docs>\" --evidence <store>:<id> [--evidence …] [--glob 'docs/**/*.md'] [--replaces <id>] [--checker rule.yml] [--judge rubric.md] [--shortcut-label \"…\" --shortcut-body \"…\" [--shortcut-scope file]]\n```\n\n", j.ID)
+	b.WriteString("\nhandcar also has a built-in writing guide. When the signals show that the reviewer wants something else than one of its rules, or does not want the rule, add `--changes <rule>` to the lesson. The rule then goes out of the guide and out of the checks, and the lesson takes its place. Use it only for a lesson that goes against the rule, not for one that agrees with it:\n")
+	for _, r := range plain.Rules {
+		fmt.Fprintf(&b, "- `%s`: %s\n", r.ID, r.Text)
+	}
+	fmt.Fprintf(&b, "\nOne call per lesson:\n\n```\nhandcar learn propose --job %s --text \"<one instruction>\" --scope \"<where it applies, e.g. Technical docs>\" --evidence <store>:<id> [--evidence …] [--glob 'docs/**/*.md'] [--replaces <id>] [--changes <rule>] [--checker rule.yml] [--judge rubric.md] [--shortcut-label \"…\" --shortcut-body \"…\" [--shortcut-scope file]]\n```\n\n", j.ID)
 	accept := "each waits for the reviewer to accept it in Library → Learnings"
 	if j.AutoAccept {
 		accept = "each is accepted as you propose it (the reviewer is told and can undo it)"

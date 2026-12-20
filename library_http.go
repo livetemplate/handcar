@@ -201,7 +201,7 @@ func ensureChildReview(r *http.Request, libraryDir, target, store string) (child
 		return childReview{}, err
 	}
 	// --no-update: the parent already decided about updates for this launch.
-	cmd := exec.Command(exe, "--agent", "--no-update", "--host", bind, "--port", "0", target)
+	cmd := exec.Command(exe, "--agent", "--as-is", "--no-update", "--host", bind, "--port", "0", target)
 	cmd.Stderr = logf
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {

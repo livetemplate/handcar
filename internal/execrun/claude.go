@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -118,8 +119,15 @@ func (c Claude) Args(t Task, taskFile string) []string {
 	case TaskLearn:
 		// Reading, and the learn commands: enforced here, not asked for.
 		args := []string{"-p", text, "--permission-mode", "dontAsk", "--output-format", "json",
-			"--tools", "Bash,Read,Grep,Glob", "--add-dir", t.Library, "--add-dir", t.Store, "--allowedTools"}
-		return append(args, learnTools(t.Store, t.Library)...)
+			"--tools", "Bash,Read,Grep,Glob", "--add-dir", t.Library}
+		stores := t.Stores
+		if stores == nil {
+			stores = []string{t.Store}
+		}
+		for _, s := range stores {
+			args = append(args, "--add-dir", s)
+		}
+		return append(append(args, "--allowedTools"), learnTools(append(slices.Clone(stores), t.Library)...)...)
 	}
 	args := []string{"-p", text, "--permission-mode", mode, "--output-format", "json", "--add-dir", t.RunDir}
 	if t.Kind == TaskGoal {
@@ -237,7 +245,7 @@ func learnTools(dirs ...string) []string {
 			out = append(out, tool+"(/"+filepath.Clean(d)+"/**)")
 		}
 	}
-	for _, verb := range []string{"propose", "ask", "list", "finish"} {
+	for _, verb := range []string{"propose", "ask", "list", "finish", "compared"} {
 		out = append(out, "Bash("+names.Command+" learn "+verb+":*)")
 	}
 	return out

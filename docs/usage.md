@@ -773,6 +773,13 @@ your Accept (an import, or everything with the switch off), it opens on
   background learner read exactly the ticked ones; untick any you'd rather keep out. **Not now**
   hides the offer on this machine; the Learnings tab's **Read past reviews** brings
   it back. Reading needs an agent (`handcar --agent`).
+- **The built-in guide**: handcar starts with writing rules of its own, based on
+  Simplified Technical English (ASD-STE100) in handcar's own words. A lesson from
+  your comments can change one or turn it off, also in the checks. Undo the lesson
+  and the rule is back. See [Plain English before you see
+  it](cli.md#plain-english-before-you-see-it).
+- **Rules from before the rename**: if you used this tool as prereview, handcar
+  copies the rules you approved there, once, and leaves the old folder as it is.
 - **Several reviews at once** share one library: accept a lesson in one and every
   other open review shows it within a second.
 - **Another machine**: **Export learnings** downloads them as a file; **Import** on

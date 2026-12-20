@@ -313,6 +313,20 @@ type Run struct {
 	// still find in each, shown on the review.
 	SentBack []string            `json:"sent_back,omitempty"`
 	Findings map[string][]string `json:"findings,omitempty"`
+	// DraftTries counts the failed tries of each draft the reviewer decides on
+	// (goal.md, plan.md): it is shown after plain.MaxTries of them. ReadText is
+	// the hash of the text a new reader last answered for. NoReader says why no
+	// reader checked the page; the page shows it.
+	DraftTries map[string]int `json:"draft_tries,omitempty"`
+	ReadText   string         `json:"read_text,omitempty"`
+	NoReader   string         `json:"no_reader,omitempty"`
+	// GoalNotes is what a reader found in the goal while the plan goes back
+	// first: the goal's next task carries it.
+	GoalNotes []string `json:"goal_notes,omitempty"`
+	ReaderState
+	// Primed is true once the run has looked for what to learn before its
+	// first draft (Deps.prime).
+	Primed bool `json:"primed,omitempty"`
 	// AgentGuards are the plan's promises that rest on the agent alone, shown
 	// on its review. Guards is the table as the reviewer approved it: the code
 	// review asks about a promise the plan has dropped since. PlannedGuards is
@@ -881,6 +895,9 @@ func (m Machine) out() io.Writer {
 
 // ToLearn is an approved review whose comments are still to be learned from.
 type ToLearn struct {
+	// What is "" for a review of this run, or learnPast, learnCompare or
+	// learnPullRequests.
+	What  string `json:"what,omitempty"`
 	Store string `json:"store"`
 	Stage Stage  `json:"stage"`         // the stage the review ended at
 	Job   string `json:"job,omitempty"` // the learning job, once claimed

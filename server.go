@@ -92,6 +92,26 @@ func run(repo, base, host string, explicitHost, explicitBase bool, port int, pub
 	}
 	store := storeDirFor(storeRoot, absTarget)
 
+	// What an agent opens is checked first. A review that is already open stays
+	// open until the new text passes.
+	var gate documentGate
+	var openProblems []string
+	gated := false
+	if agentMode && absTarget != "" && !asIs {
+		// Not a minute of reading for a launch that is then refused.
+		if err := otherServer(store, replace); err != nil {
+			return err
+		}
+		if gate, gated, err = gateFor(absTarget, tgt.SingleFile, store, os.Stdout); err != nil {
+			return err
+		}
+		if gated {
+			if openProblems, err = gate.check(context.Background()); err != nil {
+				return err
+			}
+		}
+	}
+
 	// Claim the per-store server lock BEFORE openStore: a non-replacing second
 	// launch must error out before openStore wipes a live server's events.jsonl.
 	release, err := claimServerLock(store, replace)
@@ -99,6 +119,11 @@ func run(repo, base, host string, explicitHost, explicitBase bool, port int, pub
 		return err
 	}
 	defer release()
+	if gated {
+		if err := gate.shown(openProblems); err != nil {
+			return err
+		}
+	}
 
 	startedAt := time.Now()
 	csvPath, csvWriter, err := openStore(store)
@@ -208,6 +233,7 @@ func run(repo, base, host string, explicitHost, explicitBase bool, port int, pub
 		CSVWriter:    csvWriter,
 		AgentMode:    agentMode,
 		SkillSyncs:   skillSyncs,
+		OpenProblems: openProblems,
 		Emitter:      emitter,
 		ShutdownReq:  shutdownReq,
 	}

@@ -257,7 +257,8 @@ func (d Deps) commits(ctx context.Context, r *Run) (Stage, error) {
 		return StageCodeReview, nil
 	}
 	if list != nil {
-		err := d.do(ctx, r, Task{Kind: TaskWork, Text: prompt("commit-multi", map[string]any{"Repos": list, "GoalPath": d.path(r, goalFile), "InputPath": d.path(r, inputFile), "Skills": d.skillsFor(prFile)})})
+		w := d.writingFill(prFile)
+		err := d.do(ctx, r, Task{Kind: TaskWork, Text: prompt("commit-multi", map[string]any{"Repos": list, "GoalPath": d.path(r, goalFile), "InputPath": d.path(r, inputFile), "Skills": w["Skills"], "SkillFiles": w["SkillFiles"], "Writing": w["Writing"], "Checked": w["Checked"]})})
 		if err != nil {
 			return "", err
 		}

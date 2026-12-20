@@ -42,9 +42,9 @@ const (
 	phoneWidth = 41
 )
 
-// RequestGoalChange records the agent's proposed goal for run id. Like a pause
-// request it takes no lock: a headless exec holds it while its agent works.
-func (s Store) RequestGoalChange(id, goal, reason string) error {
+// CheckGoalChange is every reason the agent's proposed goal for run id cannot
+// be taken now.
+func (s Store) CheckGoalChange(id, goal, reason string) error {
 	r, err := s.Load(id)
 	if err != nil {
 		return err
@@ -75,6 +75,15 @@ func (s Store) RequestGoalChange(id, goal, reason string) error {
 	plan, _ := os.ReadFile(filepath.Join(s.Dir(id), planFile))
 	if problems := folderProblems(r, addedCommands(ParseGoal(r.GoalText), ParseGoal(goal)), string(plan)); problems != nil {
 		return fmt.Errorf("the proposed goal cannot be used: %s Make the folder first, or leave out the cd", strings.Join(problems, " "))
+	}
+	return nil
+}
+
+// RequestGoalChange records the agent's proposed goal for run id. Like a pause
+// request it takes no lock: a headless exec holds it while its agent works.
+func (s Store) RequestGoalChange(id, goal, reason string) error {
+	if err := s.CheckGoalChange(id, goal, reason); err != nil {
+		return err
 	}
 	if err := library.WriteFileAtomic(filepath.Join(s.Dir(id), reasonFile), []byte(strings.TrimSpace(reason)), 0o600); err != nil {
 		return err

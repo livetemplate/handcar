@@ -20,6 +20,7 @@ import (
 	"github.com/livetemplate/handcar/internal/execrun"
 	"github.com/livetemplate/handcar/internal/library"
 	"github.com/livetemplate/handcar/internal/names"
+	"github.com/livetemplate/handcar/internal/plain"
 	"github.com/livetemplate/handcar/internal/review"
 )
 
@@ -436,10 +437,12 @@ func execDrive(store execrun.Store, id string, stdout io.Writer, mode driveMode)
 	if err != nil {
 		return err
 	}
+	copyOldRules(stdout)
 	deps := execrun.Deps{Store: store, Out: stdout, Forge: execrun.GH{}, Reviews: execrun.BinReviews{Bin: bin}, Next: mode.next}
 	deps.StopReview = stopReviewServer
 	deps.Library, deps.AutoAccept = library.Dir(), review.AutoAccept(uiPrefsPath())
-	deps.Check = draftFindings
+	deps.Check, deps.Judges, deps.Reader = draftFindings, judgeQuestions, claudeReader()
+	deps.Past, deps.Sync = pastReviewStores, syncLearnedSkills
 	deps.QuizBlock = review.QuizBlock(uiPrefsPath())
 	deps.Trackers = trackers()
 	if d, err := time.ParseDuration(names.Env("EXEC_POLL")); err == nil && d > 0 {
@@ -610,6 +613,16 @@ func stopReviewServer(store string) {
 	}
 }
 
+// pastReviewStores is the stores of every past review on this computer, the ones
+// with the most of the reviewer's own words first.
+func pastReviewStores() []string {
+	var out []string
+	for _, s := range library.PastReviews(library.Dir(), library.ScanRoot(), library.ScanMaxDepth) {
+		out = append(out, s.Store)
+	}
+	return out
+}
+
 // execGoal is `exec goal <id> --file <f> --reason "…"`: the agent proposes a
 // new goal. Nothing changes until the reviewer approves it.
 func execGoal(store execrun.Store, args []string, stdout io.Writer) error {
@@ -626,7 +639,30 @@ func execGoal(store execrun.Store, args []string, stdout io.Writer) error {
 	if err != nil {
 		return err
 	}
-	if err := store.RequestGoalChange(fs.Arg(0), string(text), *reason); err != nil {
+	id, why := fs.Arg(0), *reason
+	if err := store.CheckGoalChange(id, string(text), why); err != nil {
+		return err
+	}
+	r, err := store.Load(id)
+	if err != nil {
+		return err
+	}
+	gate := documentGate{Kind: plain.Goal, Name: "goal.md", Text: string(text), Old: r.GoalText,
+		Store: store.Dir(id), State: goalStateFile, Reader: claudeReader(), Out: stdout}
+	open, err := gate.check(context.Background())
+	if errors.Is(err, errHeld) {
+		return nil // what to do is printed
+	}
+	if err != nil {
+		return err
+	}
+	if open != nil {
+		why = "The checks still find: " + strings.Join(open, " ") + "\n\n" + why
+	}
+	if err := store.RequestGoalChange(id, string(text), why); err != nil {
+		return err
+	}
+	if err := gate.shown(open); err != nil {
 		return err
 	}
 	fmt.Fprintln(stdout, "GOAL   change proposed; the reviewer rules on it. The goal stands until they approve.")

@@ -187,6 +187,10 @@ func (c *HandcarController) applyUIPrefs(state *HandcarState) {
 // edits" off, for a command that runs outside the server.
 func LearnEditsOff(path string) bool { return loadUIPrefs(path).LearnEditsOff }
 
+// AgentPointersOff reports whether the preferences at path turn off "Tell agents
+// to use these skills".
+func AgentPointersOff(path string) bool { return loadUIPrefs(path).AgentPointersOff }
+
 // savePrefs persists the current view-style preferences to the per-user prefs
 // file. Every view-toggle action calls it so the choice survives reload and
 // relaunch. Best-effort: a write error is logged, not surfaced — a failed prefs

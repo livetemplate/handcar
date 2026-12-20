@@ -51,7 +51,16 @@ func Load(dirs ...Dir) *Library {
 		h.Write([]byte(source + "\x00" + p + "\x00" + name + "\x00"))
 		h.Write(data)
 		h.Write([]byte{0})
-		byID[id] = ParseRule(id, source, p, data)
+		r := ParseRule(id, source, p, data)
+		if r.Off {
+			// Only the built-in goes: a rule of the same name that the
+			// reviewer wrote is what they want.
+			if old := byID[id]; old != nil && old.Source == SourceBuiltin {
+				delete(byID, id)
+			}
+			return
+		}
+		byID[id] = r
 		byID[id].ContentHash = shortHash(data) // the version a benchmark run pins
 	}
 	entries, _ := fs.ReadDir(builtinFS, "builtin")

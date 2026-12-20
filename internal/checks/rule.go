@@ -75,6 +75,7 @@ type ruleFile struct {
 	Category    string            `yaml:"category"`
 	Command     []string          `yaml:"command"`
 	Timeout     string            `yaml:"timeout"`
+	Off         bool              `yaml:"off"`
 }
 
 // Rule is one loaded check. A rule that failed to parse or compile still exists,
@@ -97,6 +98,9 @@ type Rule struct {
 	Err         string
 	Rubric      string // a judge's rubric (the .md body)
 	RubricHash  string // a judge's rubric version: a verdict for another hash is stale
+	// Off takes the built-in of the same ID out of the library (Load). Only a
+	// learned file does this: the reviewer's lessons went against the built-in.
+	Off         bool
 	ContentHash string // the rule file's bytes as loaded (a built-in's embedded file): its version
 
 	patterns []pattern // compiled matchers (existence, substitution, vocab)
@@ -198,6 +202,10 @@ func IsValeCategory(c string) bool {
 }
 
 func (r *Rule) build(f ruleFile) error {
+	if f.Off && r.Source == SourceLearned {
+		r.Off = true
+		return nil
+	}
 	if f.Name != "" {
 		r.Name = f.Name
 	}

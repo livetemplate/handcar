@@ -83,6 +83,19 @@ column against it) and `STORE` is that one file's own store. So reviews of two
 files in one directory are independent and can run at the same time. Re-anchoring
 works the same.
 
+**One document is checked before it opens.** With `--agent` and a single Markdown or
+text file, handcar counts words and sentences, and then a reader that has not seen
+the work reads the new text. This takes about a minute. Look in the log:
+
+- `READY`: it is open. Share the link.
+- `HELD`: it is not open, and the command ended. Fix what the lines below it say,
+  then run the same command again. If they ask you to start a reader, do that first.
+- After three tries it opens with the open problems at the top of the page.
+
+Write the document in plain English from the start: `handcar learn rules`
+prints the rules as they are for this reviewer. If someone else wrote the document,
+add `--as-is` and say so to the reviewer. Never use it for your own text.
+
 **Clean working tree → handled for you.** When you did *not* pass an explicit
 `--base` and the working tree is clean, handcar reviews the whole tree against the
 empty base. Every file appears added, and any line is commentable. So just run
@@ -895,6 +908,9 @@ handcar learn finish j1a2b3c4d5e6
   per job, and never twice about one record. Do not wait for the answer: finish
   the job. The answer comes in a later job, and you cite it by the question's
   `id`; one edit and its answer are enough for a lesson.
+- **Changing the built-in guide.** The job lists handcar's own writing rules, each
+  with an id. When a lesson takes the place of one, add `--changes <rule id>`. The
+  rule then stops, in the drafts and in the checks.
 - **Don't repeat** a learning the job lists, and never bring back one it lists as
   rejected (the reviewer undid it). When the signals contradict an accepted one,
   propose the new lesson with `--replaces <id>`: newer wins.
@@ -1065,6 +1081,17 @@ checks what you did and prints the next task. Repeat until it prints `STOP` or
   `reply`) with that `STORE`, until its `end` event. Then run `exec next`.
 - **"Read this first"** above a task is what to act on before anything else:
   what was wrong with your last attempt, or what the reviewer told you to do.
+- **The plan has two parts.** The first is for the reviewer, in plain English, with
+  everything they decide. The second starts at "## For the agent" and holds the
+  steps, files and tests.
+- **A draft can come back.** handcar counts words and sentences, and a new reader
+  reads the text, before the reviewer sees it. Fix what "Read this first" names and
+  write the file again. After three tries the reviewer sees it with what is open.
+- **A "start a new reader" task** comes when handcar cannot start one. Give the
+  named file to a new agent that has not seen the work, and save its answer word
+  for word. Never write the answer yourself.
+- **A "learn from your past reviews" task** can come before the first draft. Do it
+  as the text says; it makes the draft better.
 - **The build task** is the work itself. When you believe the goal holds, run
   `exec next`: handcar runs the goal's commands and tells you if one fails.
   If you reach one of the goal's "Stop and ask when" conditions, stop and run

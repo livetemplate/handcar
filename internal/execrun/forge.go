@@ -64,6 +64,7 @@ type PRItem struct {
 	Body string
 	Path string // set for a comment on a line
 	Line int
+	PR   string `json:"-"` // the page it is on, when the host says
 }
 
 // IsURL reports whether a run's input is a link, not a prompt.
@@ -317,33 +318,47 @@ func (GH) PR(ctx context.Context, dir, url string) (PRInfo, error) {
 	return info, nil
 }
 
+// ghComment is one entry of GitHub's comment and review lists.
+type ghComment struct {
+	ID        int64
+	Body      string
+	Path      string
+	Line      int
+	HTMLURL   string `json:"html_url"`
+	ReplyTo   int64  `json:"in_reply_to_id"` // set on an answer to a line comment
+	UpdatedAt string `json:"updated_at"`
+	Submitted string `json:"submitted_at"`
+	User      struct{ Login, Type string }
+}
+
+// item is c as a run reads it; false for a review with no text, which says
+// nothing to act on.
+func (c ghComment) item(prefix string) (PRItem, bool) {
+	if strings.TrimSpace(c.Body) == "" {
+		return PRItem{}, false
+	}
+	stamp := c.UpdatedAt
+	if stamp == "" {
+		// A review carries no edit time, so its words name its version.
+		stamp = c.Submitted + "#" + hashBytes([]byte(c.Body))[:12]
+	}
+	pr, _, _ := strings.Cut(c.HTMLURL, "#")
+	return PRItem{Key: prefix + strconv.FormatInt(c.ID, 10) + "@" + stamp, PR: pr,
+		Author: c.User.Login, Bot: c.User.Type == "Bot", Body: c.Body, Path: c.Path, Line: c.Line}, true
+}
+
 // parseItems reads the pages of one of GitHub's comment lists.
 func parseItems(prefix string, data []byte) ([]PRItem, error) {
-	var pages [][]struct {
-		ID        int64
-		Body      string
-		Path      string
-		Line      int
-		UpdatedAt string `json:"updated_at"`
-		Submitted string `json:"submitted_at"`
-		User      struct{ Login, Type string }
-	}
+	var pages [][]ghComment
 	if err := json.Unmarshal(data, &pages); err != nil {
 		return nil, err
 	}
 	var out []PRItem
 	for _, page := range pages {
 		for _, c := range page {
-			if strings.TrimSpace(c.Body) == "" {
-				continue // a review with no text says nothing to act on
+			if it, ok := c.item(prefix); ok {
+				out = append(out, it)
 			}
-			stamp := c.UpdatedAt
-			if stamp == "" {
-				// A review carries no edit time, so its words name its version.
-				stamp = c.Submitted + "#" + hashBytes([]byte(c.Body))[:12]
-			}
-			out = append(out, PRItem{Key: prefix + strconv.FormatInt(c.ID, 10) + "@" + stamp,
-				Author: c.User.Login, Bot: c.User.Type == "Bot", Body: c.Body, Path: c.Path, Line: c.Line})
 		}
 	}
 	return out, nil
