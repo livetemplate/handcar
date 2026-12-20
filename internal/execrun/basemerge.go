@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -83,6 +84,9 @@ func (d Deps) startBaseMerge(ctx context.Context, r *Run) (Stage, error) {
 		return "", err
 	}
 	r.MergeTip, r.MergeFrom, r.ReviewBase = tip, base, auto
+	// What a protected file held before a change the reviewer accepted is no
+	// longer its first content: to resolve a conflict to it undoes the base's.
+	maps.DeleteFunc(r.LockedFirst, func(f, _ string) bool { return strings.HasPrefix(f, r.lockPrefix()) })
 	var b strings.Builder
 	b.WriteString("\n## From handcar\n\n")
 	fmt.Fprintf(&b, "The branch conflicts with %s, so it cannot merge and its checks do not run. handcar has started a merge of %s (%.10s) into the branch, with no commit.", base, base, tip)

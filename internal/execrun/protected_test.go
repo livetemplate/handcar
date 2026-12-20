@@ -220,9 +220,20 @@ func TestProtectedFile_ChangedByTheBase(t *testing.T) {
 	execruntest.Git(t, clone, "commit", "-q", "-m", "The base moves on")
 	execruntest.Git(t, clone, "push", "-q", "-f", "origin", r.BaseBranch)
 	execruntest.Git(t, bare, "symbolic-ref", "HEAD", "refs/heads/"+r.BaseBranch)
+	// The reviewer accepted a change to the file before the merge.
+	r.LockedFirst = map[string]string{"a.txt": hashBytes([]byte("the first\n"))}
+	if err := s.store.Save(r); err != nil {
+		t.Fatal(err)
+	}
 	if _, r, _ = s.call(true); r.Stage != StageFix || r.ReviewBase == "" {
 		t.Fatalf("no merge started: stage %q", r.Stage)
 	}
+	// Resolved to what it held before that change, it drops the base's.
+	work(t, r, "a.txt", "the first\n")
+	if got := changedLocked(r); !slices.Equal(got, []string{"a.txt"}) {
+		t.Errorf("resolved to the first content, and not asked about: %v", got)
+	}
+	work(t, r, "a.txt", "the base's\n")
 	work(t, r, "login.go", "package login\n\nconst Main = 1\n")
 	if _, r, _ = s.call(true); r.Stage != StageCodeReview || len(protectedIn(r)) != 0 {
 		t.Fatalf("stage %q reason %q cards %+v", r.Stage, r.PausedReason, r.Brief)
