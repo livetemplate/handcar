@@ -9,6 +9,7 @@ import (
 
 	"github.com/livetemplate/handcar/internal/checks"
 	"github.com/livetemplate/handcar/internal/library"
+	"github.com/livetemplate/handcar/internal/plain"
 )
 
 // Target is a place an agent loads skills from, under the agent home.
@@ -219,6 +220,12 @@ func Sync(env Env, ls []library.Learning) (Report, error) {
 			cs, skipped := ImportedChecks(imp)
 			rep.Imports = append(rep.Imports, ImportReport{Import: imp, Checks: cs, Skipped: skipped, Changed: imp.Changed()})
 			checksToWrite = append(checksToWrite, cs...)
+		}
+		// A built-in check behind a guide rule that the reviewer changed for
+		// every text is turned off the way a check is added: by a file this sync
+		// owns. Undoing the lesson sweeps the file, and the check is back.
+		for _, id := range plain.Covered(library.ChangedRules(ls, plain.Document)) {
+			checksToWrite = append(checksToWrite, Check{ID: id, Body: "# Off: one of your learnings asks for something else.\noff: true\n"})
 		}
 		for _, c := range checksToWrite {
 			p := filepath.Join(env.LearnedDir(), c.File())

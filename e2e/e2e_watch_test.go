@@ -268,6 +268,8 @@ func TestE2E_ExecRoundLimit(t *testing.T) {
 	// The page is a review's page in every part it shares with one: the
 	// toolbar, the theme buttons, and the question's card, which is drawn
 	// over the page's own surface from edge to edge (no unthemed strip).
+	// The font arrives after the page; one that never does is reported below.
+	_ = chromedp.Run(p.ctx, chromedp.Poll("document.fonts.check('14px Geist')", nil, chromedp.WithPollingTimeout(10*time.Second)))
 	if got := evalStr(t, p, `(()=>{
 	  const out = [], cs = e => getComputedStyle(e);
 	  const card = document.querySelector('.question-card'), root = document.querySelector('.theme-root');

@@ -447,6 +447,10 @@ type HandcarState struct {
 	// there, never here.
 	CopyOf string `json:"copy_of,omitempty" lvt:"persist"`
 
+	// OpenProblems is what is still open in a document that is shown anyway,
+	// mirrored from the controller at Mount.
+	OpenProblems []string `json:"open_problems,omitempty"`
+
 	// SkillNotice is the launch's skill sync results (#208), mirrored from the
 	// controller at Mount: the banner that says which agents' handcar skill was
 	// refreshed (reload it there) or left alone. Mount refreshes it every connect.

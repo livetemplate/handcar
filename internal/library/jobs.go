@@ -108,6 +108,21 @@ func QueueJob(dir string, j Job, onlyIfIdle bool) (Job, bool, error) {
 	return j, true, Append(filepath.Join(dir, LearnJobsFile), j)
 }
 
+// QueueStores queues j and records how much of each of its stores it reads, so
+// that learning after a review waits for new signals.
+func QueueStores(dir string, j Job) (Job, error) {
+	j, _, err := QueueJob(dir, j, false)
+	if err != nil {
+		return Job{}, err
+	}
+	for _, s := range j.Stores {
+		if err := RecordExtraction(dir, s, ReviewerSignals(s)); err != nil {
+			return Job{}, err
+		}
+	}
+	return j, nil
+}
+
 func coversAll(open []Job, stores []string) bool {
 	for _, s := range stores {
 		if !slices.ContainsFunc(open, func(j Job) bool { return slices.Contains(j.Stores, s) }) {

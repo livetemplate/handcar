@@ -1,0 +1,49 @@
+# Words and phrases that say how good something is, or fill a gap, and carry no
+# fact. Each is one that writing tools overuse.
+extends: existence
+name: Plain words
+message: "'%s' is a stock phrase. Say the fact in plain words, or cut it."
+level: warning
+ignorecase: true
+tokens:
+  - at its core
+  - battle-tested
+  - best-in-class
+  - comprehensive
+  - crucial(?:ly)?
+  - cutting-edge
+  - deep dive
+  - delv(?:e|es|ed|ing)
+  - dive into
+  - effortless(?:ly)?
+  - elevat(?:e|es|ing) (?:the|your|our)
+  - empower(?:s|ed|ing)?
+  - facilitat(?:e|es|ed|ing)
+  - fast-paced
+  - first and foremost
+  - game-chang(?:er|ing)
+  - holistic(?:ally)?
+  - in conclusion
+  - in order to
+  - in today's (?:world|age|era|landscape|digital|modern|competitive|fast)
+  - it is important to note
+  - it is worth noting
+  - it's worth noting
+  - leverag(?:e|es|ed|ing)
+  - meticulous(?:ly)?
+  - myriad
+  - paradigm
+  - pivotal
+  - plethora
+  - powerful
+  - robust(?:ly|ness)?
+  - seamless(?:ly)?
+  - state-of-the-art
+  - streamlin(?:e|es|ed|ing)
+  - supercharg(?:e|es|ed|ing)
+  - synergy
+  - tapestry
+  - testament to
+  - unlock(?:s|ing)? the
+  - utiliz(?:e|es|ed|ing)
+  - world-class

@@ -63,6 +63,15 @@ type Deps struct {
 	// "Accept automatically" setting. An empty Library learns nothing.
 	Library    string
 	AutoAccept bool
+	// Past finds the reviewer's past reviews to learn from before the first
+	// draft, on a machine where nobody has: nil looks for none. Sync installs
+	// the skills the learnings make, so that the draft is written with them.
+	Past func() []string
+	Sync func() error
+	// Reader reads a draft before the reviewer does; nil has none read. Judges
+	// are the reviewer's own questions about a text called name.
+	Reader Reader
+	Judges func(name string) []string
 	// Trackers are the ticket trackers a run can keep up to date, in order;
 	// nil keeps no ticket.
 	Trackers []Tracker
@@ -226,6 +235,8 @@ func (r *Run) readDir() string {
 
 // again repeats the stage with what was wrong, for the agent to fix.
 func again(r *Run, problems ...string) (Stage, error) {
+	// A reader who is out was asked about a text that now changes.
+	r.ReaderState = ReaderState{}
 	r.Notes = append([]string{"The last attempt was not accepted:"}, problems...)
 	return r.Stage, nil
 }
@@ -235,6 +246,7 @@ func again(r *Run, problems ...string) (Stage, error) {
 var draftKeys = []string{
 	"InputPath", "GoalPath", "Dir", "Output", "Repos", "PlanPath", "SeedPlan", "Skills", "Guide",
 	"SendResearch", "HostResearch", "HostContract", "HouseRules", "KnownRules", "SendRules", "Merge",
+	"Writing", "SkillFiles", "Checked",
 }
 
 // draftFill is the inputs of a draft prompt: set, over every key empty.
@@ -252,6 +264,9 @@ func draftFill(set map[string]string) map[string]string {
 // only reads, and TaskWork when it also changes the worktree.
 func (d Deps) draft(ctx context.Context, r *Run, name, promptName string, kind TaskKind) (string, error) {
 	out := d.path(r, name)
+	if r.Reading {
+		return readDraft(out) // written and accepted; a reader is out with it
+	}
 	fill := draftFill(map[string]string{
 		"InputPath": d.path(r, inputFile), "GoalPath": d.path(r, goalFile), "Dir": r.readDir(), "Output": out,
 		// Set while the plan has still to say which repositories it needs.
@@ -260,8 +275,6 @@ func (d Deps) draft(ctx context.Context, r *Run, name, promptName string, kind T
 		"PlanPath": "",
 		// SeedPlan is the user's plan the run started from, which the draft completes.
 		"SeedPlan": r.SeedPlan,
-		// The reviewer's learned skills for this kind of text.
-		"Skills": d.skillsFor(name),
 		// How this repository's pull requests are written (the commit task).
 		"Guide": d.guideFor(ctx, r),
 		// Whether the plan must find out how changes are sent here.
@@ -275,6 +288,7 @@ func (d Deps) draft(ctx context.Context, r *Run, name, promptName string, kind T
 		// A base merge in progress, which the commit task finishes.
 		"Merge": r.mergeNote(),
 	})
+	maps.Copy(fill, d.writingFill(name))
 	if r.M4 && promptName == "plan-draft" {
 		fill["HouseRules"], fill["KnownRules"] = "yes", d.knownRules(ctx, r)
 	}
@@ -288,7 +302,12 @@ func (d Deps) draft(ctx context.Context, r *Run, name, promptName string, kind T
 	if err := d.do(ctx, r, t); err != nil {
 		return "", err
 	}
-	data, err := os.ReadFile(out)
+	return readDraft(out)
+}
+
+// readDraft is the draft at path; "" when there is none.
+func readDraft(path string) (string, error) {
+	data, err := os.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
 		return "", nil
 	}
@@ -309,14 +328,6 @@ func (d Deps) goalDraft(ctx context.Context, r *Run) (Stage, error) {
 	if found := d.checkDraft(r, goalFile, goalFile, g.Text); found != nil {
 		return again(r, found...)
 	}
-	if !r.PlanFirst {
-		next := "plan the work"
-		if r.NoPlan {
-			next = "build"
-		}
-		g = ParseGoal(withBanner("Goal: what must be true when the work is done",
-			"You are reviewing the goal of run "+r.ID+". Tap **"+nextStepAt(r, StageGoalReview)+"** when it reads right, and the agent goes on to "+next+". Comment on a line to change it."+r.stillFound(), g.Text))
-	}
 	if err := library.WriteFileAtomic(d.path(r, goalFile), []byte(g.Text), 0o600); err != nil {
 		return "", err
 	}
@@ -327,8 +338,33 @@ func (d Deps) goalDraft(ctx context.Context, r *Run) (Stage, error) {
 	if problems := r.sendBackOnce(goalFile+": commands", folderProblems(r, g.Checks(), d.plan(r))); problems != nil {
 		return again(r, problems...)
 	}
+	// The reviewer sees the goal and the plan on one page, so one reader reads
+	// both and can tell where they disagree.
+	drafts := []draftText{{goalFile, g.Text}}
+	if r.PlanFirst {
+		drafts = append(drafts, draftText{planFile, d.plan(r)})
+	}
+	if next, err := d.readDrafts(ctx, r, drafts...); next != "" || err != nil {
+		return next, err
+	}
+	if !r.PlanFirst {
+		g = ParseGoal(goalPage(r, g.Text))
+		if err := library.WriteFileAtomic(d.path(r, goalFile), []byte(g.Text), 0o600); err != nil {
+			return "", err
+		}
+	}
 	_ = os.Remove(d.path(r, approvalFile)) // built again from this draft
 	return StageGoalReview, nil
+}
+
+// goalPage is the goal as its own review shows it.
+func goalPage(r *Run, goal string) string {
+	next := "plan the work"
+	if r.NoPlan {
+		next = "build"
+	}
+	return withBanner("Goal: what must be true when the work is done",
+		"You are reviewing the goal of run "+r.ID+". Tap **"+nextStepAt(r, StageGoalReview)+"** when it reads right, and the agent goes on to "+next+". Comment on a line to change it."+r.stillFound(), goal)
 }
 
 // cdRE is a command that starts in a folder of its own.
@@ -386,11 +422,13 @@ func (d Deps) goalReview(ctx context.Context, r *Run) (Stage, error) {
 	g := ParseGoal(approved)
 	if problems := goalProblems(approved); problems != nil {
 		r.Notes = append([]string{"The goal the reviewer approved cannot be used:"}, problems...)
+		r.freshDrafts()
 		return StageGoalDraft, nil
 	}
 	if err := d.acceptGoal(ctx, r, g, goalQuestion(r, g)); err != nil {
 		return "", err
 	}
+	r.freshDrafts()
 	if r.NoPlan {
 		return StageBuild, nil
 	}
@@ -519,6 +557,12 @@ func (d Deps) approvePlanAndGoal(ctx context.Context, r *Run) (Stage, error) {
 	if paceQ != nil {
 		also = append(also, *paceQ)
 	}
+	clashQs := d.clashQuestions()
+	also = append(also, clashQs...)
+	readQ := d.readQuestionFor(ctx, r, planText)
+	if readQ != nil {
+		also = append(also, *readQ)
+	}
 	approved, _, err := d.reviewWith(ctx, r, path, "the goal and the plan", ask,
 		"The goal is above the heading `"+planMarker+"` and the plan below it. Keep that heading, and the banner at the top.", false, also)
 	if err != nil {
@@ -577,6 +621,7 @@ func (d Deps) approvePlanAndGoal(ctx context.Context, r *Run) (Stage, error) {
 	}
 	if problems := goalProblems(goal); len(problems) > 0 {
 		r.Notes = append([]string{"The goal the reviewer approved cannot be used:"}, problems...)
+		r.freshDrafts()
 		return StageGoalDraft, nil
 	}
 	if r.Workspace != "" && r.Dir() == "" {
@@ -600,6 +645,7 @@ func (d Deps) approvePlanAndGoal(ctx context.Context, r *Run) (Stage, error) {
 	}
 	r.PlanPaths = planPaths(plan)
 	r.keepGuards(plan)
+	r.freshDrafts()
 	d.keepChoices(r, plan)
 	if err := d.keepPRStyles(r.ReviewStore, prQ, prKeys); err != nil {
 		fmt.Fprintf(d.Out, "NOTE   the pull request styles were not kept: %v\n", err)
@@ -615,6 +661,14 @@ func (d Deps) approvePlanAndGoal(ctx context.Context, r *Run) (Stage, error) {
 	}
 	if err := d.keepRelease(r.ReviewStore, releaseQs, releaseKeys); err != nil {
 		fmt.Fprintf(d.Out, "NOTE   how the repositories are released was not kept: %v\n", err)
+	}
+	if err := d.keepClashes(r.ReviewStore, clashQs); err != nil {
+		fmt.Fprintf(d.Out, "NOTE   which rule you prefer was not kept: %v\n", err)
+	}
+	if err := d.keepRead(r.ReviewStore, readQ); err != nil {
+		fmt.Fprintf(d.Out, "NOTE   your answer about pull request comments was not kept: %v\n", err)
+	} else if err := d.readPullRequests(ctx, r); err != nil {
+		fmt.Fprintf(d.Out, "NOTE   your pull request comments were not read: %v\n", err)
 	}
 	d.ticketStep(ctx, r, r.ReviewStore, stepStarted, nil)
 	if r.M4 {
@@ -718,10 +772,18 @@ func (d Deps) planDraft(ctx context.Context, r *Run) (Stage, error) {
 		if err := library.WriteFileAtomic(d.path(r, planFile), []byte(text+"\n"), 0o600); err != nil {
 			return "", err
 		}
+		if fileThere(d.path(r, goalFile)) && len(r.DraftTries) > 0 {
+			// The goal was written for the plan as it was.
+			r.Notes = append([]string{"The plan changed after a check. The goal you wrote is in " + d.path(r, goalFile) + ". Make sure that each of its lines still agrees with the plan."}, r.GoalNotes...)
+			r.GoalNotes = nil
+		}
 		return StageGoalDraft, nil
 	}
 	if found := d.planProblems(ctx, r, text); found != nil {
 		return again(r, found...)
+	}
+	if next, err := d.readDrafts(ctx, r, draftText{planFile, text}); next != "" || err != nil {
+		return next, err
 	}
 	text = withBanner("Plan: how the agent will do the work",
 		"You are reviewing the plan of run "+r.ID+". Tap **"+nextStepAt(r, StagePlanReview)+"** when it reads right. Comment on a line to change it."+r.upToAgent()+r.stillFound(), text)
@@ -738,6 +800,7 @@ func (d Deps) planReview(ctx context.Context, r *Run) (Stage, error) {
 	}
 	r.PlanPaths = planPaths(withoutBanner(plan))
 	r.keepGuards(plan)
+	r.freshDrafts()
 	fmt.Fprintln(d.Out, "PLAN   approved")
 	return StageBuild, nil
 }

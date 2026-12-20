@@ -152,12 +152,5 @@ func explainPieces(exps []review.Explanation) []agentPiece {
 // checked as the kind of text name is. The built-ins and command checks are
 // left out, as for the agent's other text; a broken rule finds nothing.
 func draftFindings(name, text string) []string {
-	var out []string
-	own := newAgentChecks(newCheckRun("").lib).own
-	for _, r := range own.RunAll(context.Background(), "", name, strings.Split(text, "\n"), false) {
-		for _, f := range r.Findings {
-			out = append(out, findingLine(name, r, f))
-		}
-	}
-	return out
+	return ownFindings(name, text, nil)
 }

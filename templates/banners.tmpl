@@ -168,6 +168,24 @@
 {{end}}
 {{- end -}}
 
+{{define "openProblems" -}}
+{{- /* A document shown with open problems: its checks held it, and the agent's
+     tries are used, or no reader could read it. No dismiss: it is about the
+     text below, for as long as this launch shows it. */ -}}
+{{- if .OpenProblems}}
+<div class="skill-notice open-problems" role="status">
+  <div class="skill-notice-body">
+    <strong>Shown with open problems</strong>
+    <ul>
+      {{- range .OpenProblems}}
+      <li>{{.}}</li>
+      {{- end}}
+    </ul>
+  </div>
+</div>
+{{- end}}
+{{- end -}}
+
 {{define "skillNotice" -}}
 {{- /* #208: what this launch's skill sync did to each installed agent
      integration. In flow above the layout, so it can never cover the sticky

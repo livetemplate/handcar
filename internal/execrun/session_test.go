@@ -201,6 +201,7 @@ type session struct {
 	store     Store
 	reviews   *fakeReviews
 	forge     *fakeForge
+	history   ReviewHistory // when set, the host can list the reviewer's comments
 	notes     *fakeNotifier
 	id        string
 	out       bytes.Buffer
@@ -211,6 +212,10 @@ type session struct {
 	quizBlock bool          // the reviewer's quiz: block setting
 	trackers  []Tracker
 	check     func(name, text string) []string
+	reader    Reader // nil reads no draft
+	judges    func(name string) []string
+	past      func() []string
+	synced    int
 	page      bool // the run has a page, where a stop that changed nothing asks
 }
 
@@ -238,7 +243,15 @@ func newSession(t *testing.T, input string, o Options) *session {
 func (s *session) call(next bool) (string, *Run, error) {
 	s.t.Helper()
 	s.out.Reset()
-	d := Deps{Store: s.store, Out: &s.out, Agent: Session{Out: &s.out}, Forge: s.forge, Reviews: s.reviews, Notifier: s.notes, Next: next, Poll: time.Millisecond, Gather: cmp.Or(s.gather, time.Millisecond), Quiet: s.quiet, Library: s.lib, Check: s.check, QuizBlock: s.quizBlock, Trackers: s.trackers,
+	var host Forge = s.forge
+	if s.history != nil {
+		host = struct {
+			*fakeForge
+			ReviewHistory
+		}{s.forge, s.history}
+	}
+	d := Deps{Store: s.store, Out: &s.out, Agent: Session{Out: &s.out}, Forge: host, Reviews: s.reviews, Notifier: s.notes, Next: next, Poll: time.Millisecond, Gather: cmp.Or(s.gather, time.Millisecond), Quiet: s.quiet, Library: s.lib, Check: s.check, QuizBlock: s.quizBlock, Trackers: s.trackers,
+		Reader: s.reader, Judges: s.judges, Past: s.past, Sync: func() error { s.synced++; return nil },
 		StopReview: func(store string) { s.stopped = append(s.stopped, store) }}
 	if s.page {
 		d.Page = func(*Run) (Review, error) { return Review{Ready: "http://100.64.0.1:4000/?token=page"}, nil }

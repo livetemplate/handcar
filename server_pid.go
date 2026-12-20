@@ -50,10 +50,10 @@ func claimServerLock(prereviewDir string, replace bool) (release func(), err err
 	}
 	pidPath := filepath.Join(prereviewDir, serverPIDFileName)
 
+	if err := otherServer(prereviewDir, replace); err != nil {
+		return nil, err
+	}
 	if rec, ok := readServerRecord(pidPath); ok && processAlive(rec.PID) {
-		if !replace {
-			return nil, fmt.Errorf("handcar is already running for this store (pid %d); pass --replace to take over", rec.PID)
-		}
 		switch {
 		case confirmServer(rec):
 			if err := stopServer(rec.PID); err != nil {
@@ -80,6 +80,15 @@ func claimServerLock(prereviewDir string, replace bool) (release func(), err err
 			_ = os.Remove(pidPath)
 		}
 	}, nil
+}
+
+// otherServer is the refusal of a launch that would be a second server for the
+// store under prereviewDir: nil when none runs, or when replace takes it over.
+func otherServer(prereviewDir string, replace bool) error {
+	if rec, ok := readServerRecord(filepath.Join(prereviewDir, serverPIDFileName)); ok && processAlive(rec.PID) && !replace {
+		return fmt.Errorf("handcar is already running for this store (pid %d); pass --replace to take over", rec.PID)
+	}
+	return nil
 }
 
 // stopGrace is how long --replace lets a confirmed server shut down after

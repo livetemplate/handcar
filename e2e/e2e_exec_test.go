@@ -798,8 +798,7 @@ func TestE2E_ExecHeadless(t *testing.T) {
 	// The fake agent: what Claude Code would do for each kind of task.
 	calls := filepath.Join(tools, "claude-calls")
 	ok := `printf '%s\n' '{"result":"done","is_error":false,"subtype":"success","num_turns":1,"total_cost_usd":0.01}'`
-	claude := `#!/bin/sh
-echo "$*" >> '` + calls + `'
+	claude := "#!/bin/sh\n" + execruntest.ClearReader + `echo "$*" >> '` + calls + `'
 rundir=""; prev=""
 for a in "$@"; do [ "$prev" = "--add-dir" ] && rundir="$a"; prev="$a"; done
 case "$*" in

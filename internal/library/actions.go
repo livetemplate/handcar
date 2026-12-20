@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/livetemplate/handcar/internal/checks"
+	"github.com/livetemplate/handcar/internal/plain"
 )
 
 // Produces values a learning may ask for (they act in M4).
@@ -20,6 +21,7 @@ type Proposal struct {
 	Globs    []string
 	Evidence []string // "<store>:<id>" refs, each resolved before anything is written
 	Replaces string
+	Changes  []string // the guide's rules it stands in for (plain.Rules IDs)
 	Produces []string
 	Checker  string // a rule YAML the learning produces (checks.ValidateDrafted)
 	Judge    string // a rubric Markdown the learning produces
@@ -50,6 +52,11 @@ func Propose(dir string, p Proposal) (Learning, error) {
 	for _, k := range p.Produces {
 		if !slices.Contains(ProducesKinds, k) {
 			return Learning{}, fmt.Errorf("learn propose: --produces %q: want one of %s", k, strings.Join(ProducesKinds, ", "))
+		}
+	}
+	for _, id := range p.Changes {
+		if !plain.Known(id) {
+			return Learning{}, fmt.Errorf("learn propose: --changes %q: want one of %s", id, strings.Join(plain.IDs(), ", "))
 		}
 	}
 	// A shortcut needs both its chip label and the text it adds; either one alone is
@@ -103,11 +110,15 @@ func Propose(dir string, p Proposal) (Learning, error) {
 		scope = DefaultScope
 	}
 	l := Learning{ID: NewID(), Text: text, Scope: scope, Globs: p.Globs, Evidence: ev,
-		Produces: p.Produces, Replaces: p.Replaces, Status: StatusProposed,
+		Produces: p.Produces, Replaces: p.Replaces, Changes: p.Changes, Status: StatusProposed,
 		Checker: trimFile(p.Checker), Judge: trimFile(p.Judge), ShortcutLabel: label, ShortcutBody: body, ShortcutScope: shortcutScope}
 	err := update(dir, func(have map[string]Learning) ([]Learning, error) {
 		if old, ok := have[p.Replaces]; p.Replaces != "" && (!ok || old.Status == StatusDeleted) {
 			return nil, fmt.Errorf("learn propose: --replaces %s: no such learning", p.Replaces)
+		}
+		if len(l.Changes) == 0 {
+			// A new wording of a lesson still stands in for the same rules.
+			l.Changes = have[p.Replaces].Changes
 		}
 		if p.Job == "" {
 			return []Learning{l}, nil

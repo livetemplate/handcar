@@ -2,6 +2,7 @@ package execrun
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"embed"
 	"errors"
@@ -47,8 +48,11 @@ type Task struct {
 	// Until names a question on the review whose answer ends the task, with
 	// the review still open. Empty waits for the review's end.
 	Until string
-	// TaskLearn: the library folder the learnings go to.
+	// TaskLearn: the library folder the learnings go to, the review stores to
+	// read when there are several, and the work in a few words.
 	Library string
+	Stores  []string
+	What    string
 	// TaskReview: work to do once, when the review opens, before waiting on
 	// it (the last review's quiz). A session agent reads it in Text.
 	First string
@@ -67,6 +71,9 @@ const (
 	// TaskLearn reads a review's store and proposes learnings. Headless, it can
 	// read and run the `handcar learn` commands, nothing else.
 	TaskLearn
+	// TaskRead is starting a reader who has not seen the work: only a session
+	// agent is given it, when handcar cannot start the reader itself.
+	TaskRead
 )
 
 // Command is how to call this handcar, in what an agent or the reviewer is
@@ -114,8 +121,11 @@ const outsideRun = "If that command, or any other exec command, fails or is not 
 
 func (s Session) Do(_ context.Context, t Task) error {
 	what := string(t.Stage)
-	if t.Kind == TaskLearn {
-		what = "learn from the review you approved"
+	switch t.Kind {
+	case TaskLearn:
+		what = cmp.Or(t.What, "learn from the review you approved")
+	case TaskRead:
+		what = "start a new reader"
 	}
 	fmt.Fprintf(s.Out, "DO     %s\n", what)
 	body := taskText(t) + "\n\nThen run:  " + Command + " exec next " + t.Run
@@ -131,9 +141,9 @@ func (s Session) Do(_ context.Context, t Task) error {
 	return ErrHandedOff
 }
 
-// prompts/writing.md is the plain-English rule set the drafts are written to.
-// It is adapted from the Simple English skill (github.com/AminBlg/SimpleEnglish,
-// MIT), which follows ASD-STE100.
+// prompts/writing.md carries the plain-English rules the drafts are written to
+// (package plain). They began as an adaptation of the Simple English skill
+// (github.com/AminBlg/SimpleEnglish, MIT), which follows ASD-STE100.
 //
 //go:embed prompts/*.md
 var promptFS embed.FS

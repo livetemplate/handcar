@@ -79,6 +79,9 @@ var reviewName string
 // copyOf is --copy-of: the folder the reviewed one is a copy of.
 var copyOf string
 
+// asIs is --as-is: open a document with none of the checks of checkDocument.
+var asIs bool
+
 // templateOrder is the canonical parse order: page.tmpl MUST be first — it is
 // livetemplate's main template (its top-level markup becomes "handcar") and the
 // only file that may carry body text; every other file contributes only {{define}}
@@ -389,6 +392,7 @@ func main() {
 	flag.StringVar(&reviewName, "name", "", "a short name for this review on the toolbar and the tab; default: the Claude Code session's title, else the folder's or file's name")
 	flag.StringVar(&nextStep, "next", "", `the agent's next step once the review is done, such as "Start building": its button is how the reviewer approves`)
 	flag.StringVar(&runHeaderJSON, "run-header", "", "used by `handcar exec`: the header of a run's review, as JSON")
+	flag.BoolVar(&asIs, "as-is", false, "with --agent and one document: open it without the plain-English checks, because someone else wrote it")
 	flag.StringVar(&copyOf, "copy-of", "", "used by `handcar exec`: the reviewed folder is a copy of this one, kept in step; edits go there")
 	_ = parseInterspersed(flag.CommandLine, os.Args[1:]) // ExitOnError: a bad flag exits inside
 
@@ -518,6 +522,9 @@ func main() {
 		}
 	}
 
+	// Before the sync, so the rules it brings in are installed with the rest.
+	copyOldRules(os.Stderr)
+
 	// Keep every already-installed agent integration in lockstep with this
 	// binary (#208). Runs after the (possibly re-exec'd) update so the *new*
 	// binary's embedded text is what lands, and outside the update gates so
@@ -549,6 +556,9 @@ func main() {
 	}
 
 	if err := run(reviewPath(flag.Args()), *base, *host, explicitHost, explicitBase, listenPort, pubURL, agentMode, skillSyncs, *out, *replace, *external, *noExternal); err != nil {
+		if errors.Is(err, errHeld) {
+			os.Exit(1) // what to do is printed
+		}
 		slog.Error("fatal", "err", err)
 		os.Exit(1)
 	}

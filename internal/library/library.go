@@ -77,8 +77,11 @@ type Learning struct {
 	// ShortcutScope is where the chip shows: "file" for the whole-file comment
 	// box, "" (line) for a line, text or block comment (#275).
 	ShortcutScope string `json:"shortcut_scope,omitempty"`
-	Replaces      string `json:"replaces,omitempty"` // the older learning this one would supersede
-	Status        string `json:"status"`
+	// Changes are the guide's rules (plain.Rules) this learning stands in for:
+	// while it is accepted, each is out of the guide and out of the checks.
+	Changes  []string `json:"changes,omitempty"`
+	Replaces string   `json:"replaces,omitempty"` // the older learning this one would supersede
+	Status   string   `json:"status"`
 	// Auto marks a learning accepted on arrival: proposed for a learning job
 	// queued with auto-accept on, never by a click.
 	Auto         bool   `json:"auto,omitempty"`
@@ -434,6 +437,7 @@ func RecordExtraction(dir string, store string, signals int) error {
 // and checks.
 func sameEffect(a, b Learning) bool {
 	return a.Text == b.Text && a.Scope == b.Scope && a.Checker == b.Checker && a.Judge == b.Judge &&
+		strings.Join(a.Changes, ",") == strings.Join(b.Changes, ",") &&
 		strings.Join(a.Produces, ",") == strings.Join(b.Produces, ",") && strings.Join(a.Globs, ",") == strings.Join(b.Globs, ",")
 }
 

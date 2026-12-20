@@ -678,7 +678,7 @@
 {{template "moreMenu" $}}
 
 
-<div class="banner-slot" data-key="banners">{{template "statusBanners" $}}{{template "skillNotice" $}}</div>
+<div class="banner-slot" data-key="banners">{{template "statusBanners" $}}{{template "openProblems" $}}{{template "skillNotice" $}}</div>
 
 
 <div class="drawer-backdrop{{if .FileDrawerOpen}} open{{end}}" data-key="drawer-backdrop" lvt-on:click="closeFiles" aria-label="Close file list"></div>
@@ -1421,6 +1421,16 @@
     <form method="POST"{{if .RunStep}} lvt-form:no-intercept{{end}}><input type="hidden" name="anyway" value="1"><button type="submit" name="approveAndEnd" class="contrast">{{.ApproveLabel}} anyway</button></form>
   </footer>
 </article></dialog>{{end}}
+=== openProblems ===
+{{if .OpenProblems}}
+<div class="skill-notice open-problems" role="status">
+  <div class="skill-notice-body">
+    <strong>Shown with open problems</strong>
+    <ul>{{range .OpenProblems}}
+      <li>{{.}}</li>{{end}}
+    </ul>
+  </div>
+</div>{{end}}
 === pastEndAnnotations ===
 {{if or (gt $.PastEndCount 0) $.PastEndHidden}}
 <section class="past-eof{{if index $.RowToggled "eof"}} row-toggled{{end}}" data-key="past-eof" aria-label="Annotations past the end of the file">

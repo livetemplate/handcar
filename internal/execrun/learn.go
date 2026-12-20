@@ -3,13 +3,28 @@ package execrun
 import (
 	"context"
 	"errors"
+	"fmt"
 	"maps"
 	"slices"
 	"strings"
 
 	"github.com/livetemplate/handcar/internal/library"
+	"github.com/livetemplate/handcar/internal/plain"
 	"github.com/livetemplate/handcar/internal/skills"
 )
+
+// What a ToLearn is, besides the approved review of this run ("").
+const (
+	learnPast    = "past"
+	learnCompare = "compare"
+	// learnPullRequests is the reviewer's comments on pull requests, read
+	// after they said yes.
+	learnPullRequests = "pull-requests"
+)
+
+// pastReviews is how many past reviews are read before the first draft: the
+// ones with the most of the reviewer's own words.
+const pastReviews = 20
 
 // learnTries is how many times a learning task is handed out before the run
 // goes on without it.
@@ -26,11 +41,72 @@ func (r *Run) learnFrom(store string) {
 // learnFirst has every approved review learned from before act runs.
 func (d Deps) learnFirst(act Action) Action {
 	return func(ctx context.Context, r *Run) (Stage, error) {
+		d.prime(r)
 		if err := d.learn(ctx, r); err != nil {
 			return "", err
 		}
 		return act(ctx, r)
 	}
+}
+
+// prime queues what can make the first draft better, before it is written: the
+// rules copied from the old folder that nobody has compared with the newer
+// ones, and on a machine that has learned nothing yet, the past reviews on it.
+func (d Deps) prime(r *Run) {
+	// A draft that is out already was asked for before this; its hand-off would
+	// be taken for the learning's.
+	if r.Primed || r.Handed || d.Library == "" || (r.Stage != StagePlanDraft && r.Stage != StageGoalDraft) {
+		return
+	}
+	r.Primed = true
+	if _, _, ok := library.ToCompare(d.Library); ok {
+		r.ToLearn = append(r.ToLearn, ToLearn{What: learnCompare, Stage: r.Stage})
+	}
+	if d.Past == nil || library.Bootstrapped(d.Library) {
+		return
+	}
+	stores := d.Past()
+	if len(stores) == 0 {
+		return
+	}
+	found := len(stores)
+	stores = stores[:min(found, pastReviews)]
+	job, err := d.claimStores(stores)
+	if err != nil {
+		d.Store.record(r.ID, Entry{Note: "Your past reviews could not be read: " + err.Error()})
+		return
+	}
+	if err := library.MarkBootstrapped(d.Library, "read"); err != nil {
+		fmt.Fprintf(d.Out, "NOTE   the past reviews are not marked as read: %v\n", err)
+	}
+	fmt.Fprintf(d.Out, "LEARN  %d of your %d past review(s) are read before the first draft\n", len(stores), found)
+	r.ToLearn = append(r.ToLearn, ToLearn{What: learnPast, Stage: r.Stage, Job: job})
+}
+
+// claimStores queues a learning job over stores and takes it.
+func (d Deps) claimStores(stores []string) (string, error) {
+	j, err := library.QueueStores(d.Library, library.Job{Stores: stores, AutoAccept: d.AutoAccept})
+	if err != nil {
+		return "", err
+	}
+	claimed, ok, err := library.ClaimJobByID(d.Library, j.ID)
+	if err == nil && !ok {
+		err = errors.New("another learner took the job")
+	}
+	return claimed.ID, err
+}
+
+// subject is what l is learned from, for the timeline and the agent.
+func (l ToLearn) subject() string {
+	switch l.What {
+	case learnPast:
+		return "your past reviews"
+	case learnCompare:
+		return "your older rules"
+	case learnPullRequests:
+		return "your pull request comments"
+	}
+	return "your review at " + string(l.Stage)
 }
 
 // learn works the run's learning jobs, oldest first. A job is learned from by
@@ -43,16 +119,17 @@ func (d Deps) learn(ctx context.Context, r *Run) error {
 		r.ToLearn = nil
 		return nil
 	}
+	worked := len(r.ToLearn) > 0
 	for len(r.ToLearn) > 0 {
 		l := &r.ToLearn[0]
 		if l.Handed {
 			// `exec next` after the learning task: that hand-off is settled.
 			l.Handed, r.Handed = false, false
 		}
-		if l.Job == "" {
+		if l.Job == "" && l.What != learnCompare {
 			id, ok, err := d.claimLearning(l.Store)
 			if err != nil {
-				d.learnSkipped(r, "Learning from the review at "+string(l.Stage)+" could not start: "+err.Error())
+				d.learnSkipped(r, "Learning from "+l.subject()+" could not start: "+err.Error())
 				continue
 			}
 			if !ok {
@@ -62,9 +139,9 @@ func (d Deps) learn(ctx context.Context, r *Run) error {
 			}
 			l.Job = id
 		}
-		if j, ok := library.JobByID(d.Library, l.Job); !ok || j.Op != library.JobDone {
+		if j, ok, done := d.learnState(*l); !done {
 			if !ok || l.Tries >= learnTries {
-				d.learnSkipped(r, "Learning from the review at "+string(l.Stage)+" did not finish; the run went on.")
+				d.learnSkipped(r, "Learning from "+l.subject()+" did not finish; the run went on.")
 				continue
 			}
 			l.Tries++
@@ -76,10 +153,27 @@ func (d Deps) learn(ctx context.Context, r *Run) error {
 			}
 			continue // look at the job again
 		}
-		d.Store.record(r.ID, Entry{Note: "Learned from your review at " + string(l.Stage) + "."})
+		d.Store.record(r.ID, Entry{Note: "Learned from " + l.subject() + "."})
 		r.ToLearn = r.ToLearn[1:]
 	}
+	if worked && d.Sync != nil {
+		// The next draft is written with what was just learned.
+		if err := d.Sync(); err != nil {
+			fmt.Fprintf(d.Out, "NOTE   the learned skills are not installed: %v\n", err)
+		}
+	}
 	return nil
+}
+
+// learnState is how far l is: its job, whether it can still be worked, and
+// whether it is done.
+func (d Deps) learnState(l ToLearn) (j library.Job, ok, done bool) {
+	if l.What == learnCompare {
+		_, _, open := library.ToCompare(d.Library)
+		return j, true, !open
+	}
+	j, ok = library.JobByID(d.Library, l.Job)
+	return j, ok, ok && j.Op == library.JobDone
 }
 
 // claimLearning takes the open job for store, queuing one when the review
@@ -88,10 +182,7 @@ func (d Deps) claimLearning(store string) (string, bool, error) {
 	j, ok := library.OpenJobFor(d.Library, store)
 	if !ok {
 		var err error
-		if j, _, err = library.QueueJob(d.Library, library.Job{Stores: []string{store}, AutoAccept: d.AutoAccept, Server: store}, false); err != nil {
-			return "", false, err
-		}
-		if err := library.RecordExtraction(d.Library, store, library.ReviewerSignals(store)); err != nil {
+		if j, err = library.QueueStores(d.Library, library.Job{Stores: []string{store}, AutoAccept: d.AutoAccept, Server: store}); err != nil {
 			return "", false, err
 		}
 	}
@@ -105,8 +196,17 @@ func (d Deps) learnTask(ctx context.Context, r *Run, l ToLearn, j library.Job) e
 	// The stage's own notes are for the stage's task, not this one.
 	notes := r.Notes
 	r.Notes = nil
-	err := d.do(ctx, r, Task{Kind: TaskLearn, Store: l.Store, Library: d.Library,
-		Text: library.ExtractionPrompt(j, library.LoadLearnings(d.Library))})
+	t := Task{Kind: TaskLearn, Store: l.Store, Library: d.Library}
+	switch l.What {
+	case learnCompare:
+		t.Store, t.What, t.Text = d.Library, "compare the older rules with the newer ones", library.ComparePrompt(d.Library)
+	case learnPast, learnPullRequests:
+		t.Store, t.Stores, t.What = j.Stores[0], j.Stores, "learn from "+l.subject()
+		fallthrough
+	default:
+		t.Text = library.ExtractionPrompt(j, library.LoadLearnings(d.Library))
+	}
+	err := d.do(ctx, r, t)
 	r.Notes = notes
 	var failed *AgentError
 	if errors.As(err, &failed) {
@@ -120,25 +220,42 @@ func (d Deps) learnSkipped(r *Run, note string) {
 	r.ToLearn = r.ToLearn[1:]
 }
 
-// draftKinds is which kind of learned text each draft is.
-var draftKinds = map[string]string{goalFile: library.GoalText.Kind, planFile: library.PlanText.Kind, prFile: library.PRText.Kind}
-
-// skillsFor names the reviewer's learned skills to load before writing the
-// file name: Writing, then the kind's own. Empty when there are none.
-func (d Deps) skillsFor(name string) string {
-	if d.Library == "" {
-		return ""
+// writingFill is what a prompt says about how the file name is written: the
+// guide, with the reviewer's own rules in place of those they changed, and
+// their learned skills for this kind of text (Writing, then the kind's own).
+func (d Deps) writingFill(name string) map[string]string {
+	fill := map[string]string{"Writing": plain.Guide(guideKinds[name], d.changedRules(name)), "Skills": "", "SkillFiles": "", "Checked": ""}
+	if d.Reader != nil && name != prFile {
+		fill["Checked"] = "yes"
 	}
-	return strings.Join(skills.WriteWithFor(d.Library)[draftKinds[name]], ", ")
+	if d.Library != "" {
+		ids := skills.WriteWithFor(d.Library)[guideKinds[name]]
+		fill["Skills"], fill["SkillFiles"] = strings.Join(ids, ", "), d.skillFiles(ids)
+	}
+	return fill
 }
 
-// checkDraft runs the reviewer's checks on a draft, as its kind of text
-// (goal.md, plan.md, pr.md); name is the draft's own file.
+// checkDraft holds a draft to the guide's counts and to the reviewer's own
+// checks, as its kind of text (goal.md, plan.md, pr.md); name is the draft's
+// own file. A goal or a plan goes back until it passes or its tries are used.
+// A pull request text goes back once: the last review shows it in full.
 func (d Deps) checkDraft(r *Run, name, kind, text string) []string {
-	if d.Check == nil {
-		return nil
+	text = withoutBanner(text)
+	if guideKinds[kind] == plain.Plan {
+		text = plain.ReviewersPart(text)
 	}
-	return r.sendBackOnce(name, d.Check(kind, withoutBanner(text)))
+	var found []string
+	if kind != prFile && d.Reader != nil {
+		found = plain.Count(guideKinds[kind], name, text, nil, d.changedRules(kind))
+	}
+	if d.Check != nil {
+		found = append(found, d.Check(kind, text)...)
+	}
+	d.sayHeld("CHECK ", found)
+	if kind == prFile {
+		return r.sendBackOnce(name, found)
+	}
+	return r.sendBackTries(name, found)
 }
 
 // sendBackOnce is the rule for what a check finds in a draft: the first time,
@@ -146,18 +263,26 @@ func (d Deps) checkDraft(r *Run, name, kind, text string) []string {
 // are kept under key, for the review's banner to show. A check must not hold
 // a run in a loop.
 func (r *Run) sendBackOnce(key string, found []string) []string {
+	return r.sendBack(key, found, func() bool {
+		if slices.Contains(r.SentBack, key) {
+			return false
+		}
+		r.SentBack = append(r.SentBack, key)
+		return true
+	})
+}
+
+// sendBack returns what to tell the agent about found, while goesBack says the
+// draft goes back; after that the findings are kept.
+func (r *Run) sendBack(key string, found []string, goesBack func() bool) []string {
 	if len(found) == 0 {
 		delete(r.Findings, key)
 		return nil
 	}
-	if !slices.Contains(r.SentBack, key) {
-		r.SentBack = append(r.SentBack, key)
+	if goesBack() {
 		return append([]string{"handcar found this in " + key + ". Fix it, then write the file again:"}, found...)
 	}
-	if r.Findings == nil {
-		r.Findings = map[string][]string{}
-	}
-	r.Findings[key] = found
+	r.keepFinding(key, found)
 	return nil
 }
 
@@ -171,9 +296,9 @@ func (r *Run) stillFound() string {
 		}
 	}
 	if len(lines) == 0 {
-		return ""
+		return r.shownAnyway()
 	}
-	return " Your checks still find: " + strings.Join(lines, "; ") + "."
+	return " Your checks still find: " + strings.Join(lines, "; ") + "." + r.shownAnyway()
 }
 
 // inertSpan shows text from the agent's side (a check's finding can quote the

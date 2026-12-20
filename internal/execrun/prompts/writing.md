@@ -1,26 +1,25 @@
 Write it in plain English, so a reader outside this code understands it on one
-read. These rules apply to the prose, never to code, commands, flags, file
-paths, names or quoted errors:
+read. The reviewer decides from this text alone.
 
-- One fact or one instruction per sentence. At most 20 words for an
-  instruction and 25 for an explanation.
-- Active voice and simple tenses. Name who or what acts: "the client keeps the
-  lock", not "the lock is kept".
-- Put the condition before the command: "If the build fails, read the log."
-- Use "can", "will" and "must". Do not use "should", "would", "may", "might"
-  or "could".
-- One word for one thing, through the whole file. Do not change the word to
-  vary the text.
-- Say what a term means the first time you use it, in under ten words.
-- State the fact, not its importance. Leave out words that carry no fact:
-  robust, seamless, comprehensive, leverage, crucial, "in order to".
-- No semicolons and no dashes between clauses. Write two sentences, or name
-  the relation: because, but, for example.
-- No bold for emphasis and no label in bold at the start of a line. Use a list
-  only for three or more parallel items or for steps in order.
+{{.Writing}}
 
 {{with .Skills}}Load these skills before you write, and follow them: {{.}}. They are the
-reviewer's preferences, learned from their reviews.
+reviewer's preferences, learned from their reviews, and they come before the
+rules above. {{with $.SkillFiles}}If your client does not list one, read it here: {{.}}.{{end}}
 
-{{end}}If you have a skill named simple-english, load it and follow it. If the
-reviewer's own writing skills are loaded, they come first where they differ.
+{{end}}{{if .Checked}}handcar checks the text when you are done. It counts the words and the
+sentences, and then a reader who has not seen the work reads it. The text comes
+back to you when the reader could agree to the wrong thing: expect one result
+and get another, or miss that they had a choice. So read it once more yourself
+first, as someone who knows nothing about this work, and ask:
+
+- What will I see in each case, also when something fails? Does the text say it?
+- Is there a result I would not expect, or a limit? Is it said plainly, and not
+  only in passing?
+- Did the writer choose something that I would want to choose? Is it a question?
+- Do the decisions, the picture, the tests and the goal say the same thing?
+
+Then count the words in each of your longest sentences, a list item included.
+Split every one that has more than 18.
+
+{{end}}

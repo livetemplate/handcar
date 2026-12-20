@@ -132,6 +132,10 @@ The `prereview` command keeps working and prints the new name. An existing
 `PREREVIEW_` variables are used as they are, and the agent integrations move to
 the new names on the next run.
 
+If you have both `~/.config/handcar` and `~/.config/prereview`, handcar uses the
+first. It copies the writing rules you approved from the second, once, and changes
+nothing there.
+
 ## Uninstalling
 
 `brew uninstall handcar`, `scoop uninstall handcar`, `handcar --uninstall`
