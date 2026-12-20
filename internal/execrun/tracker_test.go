@@ -8,6 +8,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/livetemplate/handcar/internal/execrun/execruntest"
 )
 
 // fakeTracker records what a run sends to a ticket.
@@ -40,10 +42,20 @@ func (f *fakeTracker) Restore(_ string, before Ticket, moved string) string {
 // toTicketApproval is a plan-first run from an issue, at its goal and plan page.
 func toTicketApproval(t *testing.T, tr *fakeTracker) *session {
 	t.Helper()
+	return toTicketApprovalAt(t, tr, "")
+}
+
+// toTicketApprovalAt is toTicketApproval in a repository whose origin is origin
+// ("" for none).
+func toTicketApprovalAt(t *testing.T, tr *fakeTracker, origin string) *session {
+	t.Helper()
 	s := newSession(t, "https://github.com/acme/app/issues/412", Options{})
 	s.lib, s.trackers = t.TempDir(), []Tracker{tr}
 	tr.ticket = Ticket{State: "open", Labels: []string{"bug"}}
 	r, _ := s.store.Load(s.id)
+	if origin != "" {
+		execruntest.Git(t, r.Repo, "remote", "add", "origin", origin)
+	}
 	r.PlanFirst = true
 	if err := s.store.Save(r); err != nil {
 		t.Fatal(err)
@@ -213,5 +225,120 @@ func TestTracker_CommandValuesAreNotCode(t *testing.T) {
 	}
 	if _, ok := (GitHubIssues{}).Match("https://github.com/a;b/c/issues/1"); ok {
 		t.Error("a GitHub link with shell characters matched")
+	}
+}
+
+// A ticket in the repository's own remote gets its note with no question, and
+// the page asks neither Send nor the states. The remote can be an ssh or an
+// https address.
+func TestTicket_OwnIssueSends(t *testing.T) {
+	for _, origin := range []string{"git@github.com:acme/app.git", "https://github.com/Acme/app"} {
+		tr := &fakeTracker{}
+		s := toTicketApprovalAt(t, tr, origin)
+		if askedWith(s, besideQuestion+"ticket-") != nil || askedWith(s, mapQuestion) != nil {
+			t.Fatalf("%s: the page asked about the ticket: %+v", origin, s.reviews.asked)
+		}
+		card := askedWith(s, keptQuestion)
+		if card == nil || !strings.Contains(card.Steps[0].Prompt, "issues/412 gets a note at each step") {
+			t.Fatalf("%s: the card: %+v", origin, card)
+		}
+		s.approvePage(approvalFile)
+		if _, r := s.next(); r.Stage != StageBuild {
+			t.Fatalf("%s: stage %q", origin, r.Stage)
+		}
+		if len(tr.sent) != 1 || !strings.HasPrefix(tr.sent[0], "note handcar: work on this has started") {
+			t.Errorf("%s: sent %v", origin, tr.sent)
+		}
+	}
+}
+
+// A ticket in another repository is still asked about: a note there reaches
+// people the reviewer may not know. Nothing is sent before the approval.
+func TestTicket_ForeignIssueAsks(t *testing.T) {
+	tr := &fakeTracker{}
+	s := toTicketApprovalAt(t, tr, "git@github.com:someone/else.git")
+	if askedWith(s, besideQuestion+"ticket-") == nil || askedWith(s, keptQuestion) != nil {
+		t.Fatalf("the page asked %+v", s.reviews.asked)
+	}
+	if len(tr.sent) != 0 {
+		t.Errorf("sent before the approval: %v", tr.sent)
+	}
+}
+
+// A GitHub issue is closed when the work is merged and moves at no other step,
+// unless the reviewer kept a mapping, which then decides.
+func TestTicket_GitHubClosesAtMerge(t *testing.T) {
+	d := Deps{Library: t.TempDir()}
+	gh := GitHubIssues{}
+	if got := d.ticketState(gh, "github.com/a/b", stepDone); got != "closed" {
+		t.Errorf("done = %q", got)
+	}
+	for _, step := range []string{stepStarted, stepReview} {
+		if got := d.ticketState(gh, "github.com/a/b", step); got != "" {
+			t.Errorf("%s = %q", step, got)
+		}
+	}
+	d.updateTicket("github.com/a/b", func(m map[string]string) map[string]string {
+		m[ticketMappedKey], m[stepDone] = "1", "shipped"
+		return m
+	})
+	if got := d.ticketState(gh, "github.com/a/b", stepDone); got != "shipped" {
+		t.Errorf("kept done = %q", got)
+	}
+	d.updateTicket("github.com/c/d", func(m map[string]string) map[string]string {
+		m[ticketMappedKey], m[stepStarted] = "1", "doing" // a mapping that leaves done alone
+		return m
+	})
+	if got := d.ticketState(gh, "github.com/c/d", stepDone); got != "" {
+		t.Errorf("a kept mapping without done = %q", got)
+	}
+}
+
+// An entry from before the marker, or an empty one, is a mapping the reviewer
+// answered; one holding only Send or Skip is not, and forgetting leaves none.
+func TestTicket_LegacyEntryCountsAsMapped(t *testing.T) {
+	d := Deps{Library: t.TempDir()}
+	gh := GitHubIssues{}
+	d.updateTicket("github.com/a/b", func(m map[string]string) map[string]string { return m }) // mapping left everything alone
+	d.updateTicket("github.com/c/d", func(m map[string]string) map[string]string {
+		m[stepDone], m[ticketSendKey] = "shipped", keptSend
+		return m
+	})
+	d.updateTicket("github.com/e/f", func(m map[string]string) map[string]string {
+		m[ticketSendKey] = keptSend
+		return m
+	})
+	if got := d.ticketState(gh, "github.com/a/b", stepDone); got != "" {
+		t.Errorf("an old empty mapping closed the ticket: %q", got)
+	}
+	if got := d.ticketState(gh, "github.com/c/d", stepDone); got != "shipped" {
+		t.Errorf("an old mapping with a state = %q", got)
+	}
+	if got := d.ticketState(gh, "github.com/e/f", stepDone); got != "closed" {
+		t.Errorf("Send alone is not a mapping: %q", got)
+	}
+	d.updateTicket("github.com/e/f", func(m map[string]string) map[string]string {
+		delete(m, ticketSendKey)
+		if len(m) == 0 {
+			return nil
+		}
+		return m
+	})
+	if _, ok := loadTicketMaps(d.Library)["github.com/e/f"]; ok {
+		t.Error("an emptied entry was kept")
+	}
+}
+
+func TestRemoteKey(t *testing.T) {
+	for in, want := range map[string]string{
+		"git@github.com:acme/app.git":          "github.com/acme/app",
+		"https://github.com/Acme/app/":         "github.com/acme/app",
+		"ssh://git@github.com/acme/app.git":    "github.com/acme/app",
+		"https://user@github.com/acme/app":     "github.com/acme/app",
+		"ssh://git@github.com:22/acme/app.git": "github.com/acme/app",
+	} {
+		if got := remoteKey(in); got != want {
+			t.Errorf("remoteKey(%q) = %q, want %q", in, got, want)
+		}
 	}
 }

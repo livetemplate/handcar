@@ -99,8 +99,8 @@ func TestGoal_ParsesConstraints(t *testing.T) {
 const looserGoal = "## Done when\n- `test -f other.txt` exits 0.\n\n## Must stay true\n- Nothing else breaks.\n\n## Stop and ask when\n- Stuck.\n"
 
 // A proposal changes nothing until the reviewer approves it. The page shows
-// what differs and which protected files are let go. Commands the reviewer has
-// not seen are asked about again.
+// what differs and which protected files are let go. The commands it adds show
+// in that diff, and a command the old goal did not hold is asked about.
 func TestGoalProposal_NeedsApproval(t *testing.T) {
 	s := toApproval(t)
 	r := s.toBuildFromApproval()

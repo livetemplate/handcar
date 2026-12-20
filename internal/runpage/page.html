@@ -113,7 +113,7 @@ header.bar.rp-bar{flex-wrap:nowrap}
 {{range .Pace}}<button type="submit" name="level" value="{{.Level}}" class="question-option{{if .On}} is-on{{end}}"{{if .On}} aria-pressed="true"{{end}}><span class="question-box is-radio" aria-hidden="true"></span><span class="question-option-label">{{.Label}}</span><span class="question-option-detail">{{.Note}}</span></button>
 {{end}}</div>
 </form>
-<form class="rp-ask" method="POST" action="/_run/ask">{{range .Pace}}{{if .On}}<input type="hidden" name="level" value="{{.Level}}"><input type="hidden" name="keep" value="1"><div class="question-actions"><button type="submit" class="secondary outline">Save "{{.Label}}" for this repository</button></div>{{end}}{{end}}</form>
+<form class="rp-ask" method="POST" action="/_run/ask">{{range .Pace}}{{if .On}}<input type="hidden" name="level" value="{{.Level}}"><input type="hidden" name="keep" value="1">{{if $.PaceNote}}<p class="rp-saved"><small>{{$.PaceNote}}</small></p>{{else}}<div class="question-actions"><button type="submit" class="secondary outline">Save "{{.Label}}" for this repository</button></div>{{end}}{{end}}{{end}}</form>
 {{with .Raised}}<form class="rp-raised" method="POST" action="/_run/ask"><p>{{.}} <button type="submit" name="undo" value="1" class="rp-undo">Undo</button></p></form>
 {{end}}</div>
 {{end}}

@@ -438,7 +438,7 @@ func (d Deps) approvePlanAndGoal(ctx context.Context, r *Run) (Stage, error) {
 	// it showed, and after the approval only that is used.
 	if !(r.Handed && d.Next) {
 		r.KeptAsked = ""
-		if k := d.keptFor(ctx, r, ParseGoal(top)); k != nil {
+		if k := d.keptFor(ctx, r, ParseGoal(top), planText); k != nil {
 			q := k.question(r)
 			r.KeptAsked = q.ID
 			also = append(also, q)
@@ -510,15 +510,16 @@ func (d Deps) approvePlanAndGoal(ctx context.Context, r *Run) (Stage, error) {
 			return "", err
 		}
 		if again {
-			if err := d.forgetAnswers(ctx, r); err != nil {
+			if err := d.forgetAnswers(ctx, r, plan); err != nil {
 				return "", err
 			}
+			r.AskAgain = true // else the page decides the same answers again
 			return "", &LookAgain{File: approvalFile, Why: "the reviewer asked for the settings questions"}
 		}
 		// The kept answers must still be the ones the card showed, for the
 		// goal as approved: it can be edited on the page, and another run
 		// can change what is kept. If not, the reviewer is shown them.
-		if keptNow = d.keptFor(ctx, r, g); keptNow == nil || keptNow.question(r).ID != r.KeptAsked {
+		if keptNow = d.keptFor(ctx, r, g, plan); keptNow == nil || keptNow.question(r).ID != r.KeptAsked {
 			return "", &LookAgain{File: approvalFile, Why: "the kept settings are not the ones the page showed, or the goal names a command the reviewer has not let run before"}
 		}
 	}

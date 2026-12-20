@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/chromedp/chromedp"
 	"github.com/livetemplate/handcar/internal/execrun"
@@ -41,7 +42,7 @@ func startPaceRun(t *testing.T, args ...string) *paceRun {
 	e.sendsByPR(bare)
 	out := e.start(append([]string{"--review", "before-merge"}, append(args, "--no-plan", "--repo", e.repo, "retry the login once")...)...)
 	p, diag := e.review(out, "goal-review.log")
-	e.open(p, checksCard, diag)
+	e.open(p, settingsCard, diag)
 	e.end(p, "approveAndEnd", execrun.ReviewApproved, diag)
 	e.exec("next", e.id)
 	return &paceRun{t: t, e: e, tools: tools, r: e.listed(), page: p, diag: diag}
@@ -331,12 +332,32 @@ func TestE2E_RunPageAskMe(t *testing.T) {
 	if c, ok := (execrun.Store{Root: e.runs}).PendingPace(e.id); !ok || c.Level != execrun.AskMedium {
 		t.Fatalf("the choice waiting for the run: %+v %v", c, ok)
 	}
+	// Save for this repository shows that it took: the button gives way to a
+	// note, and it stays after the page reloads itself.
+	const saveBtn = `.rp-pace .question-actions button`
+	tapIn(t, p, saveBtn, "Save for this repository", diag)
+	// The tap posts a form and the page navigates, so a poll can be cut off:
+	// read again until the note shows.
+	saved := false
+	for end := time.Now().Add(15 * time.Second); time.Now().Before(end) && !saved; time.Sleep(200 * time.Millisecond) {
+		_ = chromedp.Run(p.ctx, chromedp.Evaluate(`!document.querySelector('`+saveBtn+`') && document.querySelector('.rp-pace').innerText.includes('Will be saved for this repository')`, &saved))
+	}
+	if !saved {
+		t.Fatalf("the page does not say the choice is saved%s", diag())
+	}
+	if err := chromedp.Run(p.ctx, chromedp.Navigate(origin+"/_run/")); err != nil {
+		t.Fatal(err)
+	}
+	waitJSDiag(t, p, `document.querySelector('.rp-pace').innerText.includes('Will be saved for this repository') && !document.querySelector('`+saveBtn+`')`, "the saved note after a reload", diag)
+	if c, ok := (execrun.Store{Root: e.runs}).PendingPace(e.id); !ok || !c.Keep {
+		t.Fatalf("the save was not recorded: %+v %v", c, ok)
+	}
 	// The run takes it up: a design choice is a card of its own.
 	mustWrite(t, r.Worktree, "done.txt", "ok\n")
 	mustWrite(t, r.Worktree, "login.go", "package login\n\nvar retries = 1\n")
 	w.decide("- [medium] One retry; not three. login.go:3")
 	out := e.exec("next", e.id)
-	if !strings.Contains(out, "PACE   You set what stops the run: design choices too.") {
+	if !strings.Contains(out, "PACE   You set what stops the run: design choices too. Kept for this repository.") {
 		t.Fatalf("the run did not take the choice:\n%s", out)
 	}
 	p, diag = w.codeReview(out, "login.go")

@@ -89,7 +89,7 @@ esac
 
 	out := e.start("--repo", ws, "change both")
 	p, diag := e.review(out, "goal-review.log")
-	e.open(p, checksCard, diag)
+	e.open(p, settingsCard, diag)
 	e.end(p, "approveAndEnd", execrun.ReviewApproved, diag)
 	out = e.exec("next", e.id)
 	if !strings.Contains(out, "REPO   client") || !strings.Contains(out, "REPO   app") || !strings.Contains(out, "DO     build") {

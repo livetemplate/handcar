@@ -22,7 +22,7 @@ func TestE2E_ExecBrief(t *testing.T) {
 	e.goal = "## Done when\n- `test -f done.txt` exits 0.\n\n## Must stay true\n- `a.txt` stays as it is.\n"
 	out := e.start("--no-watch", "--no-plan", "--repo", e.repo, "retry the login once")
 	p, diag := e.review(out, "goal-review.log")
-	e.open(p, checksCard, diag)
+	e.open(p, settingsCard, diag)
 	e.end(p, "approveAndEnd", execrun.ReviewApproved, diag)
 	if out = e.exec("next", e.id); !strings.Contains(out, "DO     build") {
 		t.Fatalf("build not handed out:\n%s", out)

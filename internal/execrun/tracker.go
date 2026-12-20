@@ -41,6 +41,12 @@ type Tracker interface {
 	Restore(url string, before Ticket, moved string) string
 }
 
+// StateDefaults is a tracker that has a state for a step when the reviewer
+// kept no mapping for it, so no question is needed.
+type StateDefaults interface {
+	DefaultState(step string) string
+}
+
 // Ticket is a ticket as a tracker reads it.
 type Ticket struct {
 	// Title and Body are the ticket's text, read when a run starts from its
@@ -66,8 +72,11 @@ const (
 	leaveIt     = "Leave it"
 	ticketSend  = "Send"
 	ticketSkip  = "Skip"
-	ticketsFile = "exec-tickets.json"
-	mapQuestion = besideQuestion + "ticket-map-"
+	// ticketMappedKey marks a tracker whose states the reviewer answered, even
+	// when every answer was to leave the ticket alone.
+	ticketMappedKey = "_mapped"
+	ticketsFile     = "exec-tickets.json"
+	mapQuestion     = besideQuestion + "ticket-map-"
 )
 
 var stepNames = map[string]string{stepStarted: "started", stepReview: "in review", stepDone: "done"}
@@ -127,7 +136,7 @@ func (d Deps) ticketQuestions(ctx context.Context, r *Run) []review.QuestionSet 
 		return nil
 	}
 	var out []review.QuestionSet
-	if _, kept := loadTicketMaps(d.Library)[key]; !kept {
+	if !ticketMapped(loadTicketMaps(d.Library), key) {
 		states, _ := t.States(ctx, r.Input)
 		var steps []review.QuestionStep
 		for _, step := range []string{stepStarted, stepReview, stepDone} {
@@ -170,7 +179,7 @@ func (d Deps) keepTicketAnswers(ctx context.Context, r *Run, store string, asked
 		if !strings.HasPrefix(q.ID, mapQuestion) {
 			continue
 		}
-		mapping := map[string]string{}
+		mapping := map[string]string{ticketMappedKey: "1"}
 		for _, step := range q.Steps {
 			picked, typed, err := d.Reviews.StepAnswer(store, q.ID, step.ID)
 			switch {
@@ -204,7 +213,11 @@ func (d Deps) updateTicket(key string, change func(map[string]string) map[string
 	if m == nil {
 		m = map[string]string{}
 	}
-	all[key] = change(m)
+	if m = change(m); m == nil {
+		delete(all, key)
+	} else {
+		all[key] = m
+	}
 	if err := saveLibJSON(d.Library, ticketsFile, all); err != nil {
 		fmt.Fprintf(d.Out, "NOTE   the ticket's answers were not kept: %v\n", err)
 	}
@@ -251,7 +264,7 @@ func (d Deps) ticketStep(ctx context.Context, r *Run, store, step string, links 
 			note(changed)
 		}
 	}
-	if state := loadTicketMaps(d.Library)[key][step]; state != "" {
+	if state := d.ticketState(t, key, step); state != "" {
 		if err := t.Move(ctx, r.Input, r.TicketMoved, state); err != nil {
 			note("The ticket was not moved to " + state + ": " + err.Error())
 		} else {
@@ -273,6 +286,33 @@ func (d Deps) ticketStep(ctx context.Context, r *Run, store, step string, links 
 		}
 	}
 	note("Updated " + r.Input + " (" + stepNames[step] + ").")
+}
+
+// ticketMapped reports whether the reviewer answered the state mapping for
+// key. An entry from before the marker has a state, or has no Send or Skip:
+// only a mapping answer wrote one then.
+func ticketMapped(all map[string]map[string]string, key string) bool {
+	m, ok := all[key]
+	if !ok {
+		return false
+	}
+	if m[ticketMappedKey] != "" || m[ticketSendKey] == "" {
+		return true
+	}
+	return m[stepStarted] != "" || m[stepReview] != "" || m[stepDone] != ""
+}
+
+// ticketState is the state step moves the ticket to: the one the reviewer
+// kept for the tracker, else the tracker's own when nothing is kept.
+func (d Deps) ticketState(t Tracker, key, step string) string {
+	all := loadTicketMaps(d.Library)
+	if ticketMapped(all, key) {
+		return all[key][step] // answered by the reviewer, and "" leaves this step alone
+	}
+	if sd, ok := t.(StateDefaults); ok {
+		return sd.DefaultState(step)
+	}
+	return ""
 }
 
 // unexplained is what changed on the ticket, from the reviewer's account,
@@ -350,6 +390,16 @@ func (g GitHubIssues) Move(ctx context.Context, u, from, state string) error {
 	}
 	_, err := g.gh(ctx, "", args...)
 	return err
+}
+
+// DefaultState: a GitHub issue is closed when the work is merged, and moves at
+// no other step. The pull request text already closes it, so this only
+// covers a merge that did not.
+func (GitHubIssues) DefaultState(step string) string {
+	if step == stepDone {
+		return "closed"
+	}
+	return ""
 }
 
 func (g GitHubIssues) Note(ctx context.Context, u, text string) error {

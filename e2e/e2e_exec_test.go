@@ -335,17 +335,23 @@ func (e *execRun) listed() execrun.Run {
 
 const checksCard = `[id^="qs-exec-checks-"]`
 
+// settingsCard is whichever card the goal and plan page shows for the settings:
+// the checks question when it asks, else the card with what was decided or kept.
+const settingsCard = checksCard + ", " + keptCard
+
 func TestE2E_ExecPlanGoalReview(t *testing.T) {
 	e := newExecRun(t)
+	// The reviewer chose on an earlier run here to run no command.
+	keepRepo(t, e.repo, e.repo, "no_checks", true)
 	out := e.start("--repo", e.repo, "sign the user out when a refresh fails")
 	p, diag := e.review(out, "goal-review.log")
 
-	// The link opens one page, the goal above the plan, with the commands exec
-	// would run shown on it.
-	e.open(p, checksCard, diag)
+	// The link opens one page, the goal above the plan, with what the settings
+	// are shown on it.
+	e.open(p, settingsCard, diag)
 	captureShot(t, p.ctx, "stop-goal-plan", dismissBanners, toGoal)
 	var body, question string
-	if err := chromedp.Run(p.ctx, chromedp.Text(`body`, &body, chromedp.ByQuery), chromedp.Text(checksCard, &question, chromedp.ByQuery)); err != nil {
+	if err := chromedp.Run(p.ctx, chromedp.Text(`body`, &body, chromedp.ByQuery), chromedp.Text(keptCard, &question, chromedp.ByQuery)); err != nil {
 		t.Fatalf("read the page: %v%s", err, diag())
 	}
 	if goal, plan := strings.Index(body, "Must stay true"), strings.Index(body, "Retry inside the refresh call."); goal < 0 || plan < goal || !strings.Contains(body, "Start building") || !strings.Contains(body, "The goal (locked when you approve") {
@@ -354,13 +360,12 @@ func TestE2E_ExecPlanGoalReview(t *testing.T) {
 	if !strings.Contains(body, "Must stay true") || !strings.Contains(body, "Stop and ask when") {
 		t.Errorf("the page does not show the goal with its added exit conditions%s", diag())
 	}
-	if !strings.Contains(question, "go test ./auth/...") || !strings.Contains(question, "Run them") {
-		t.Errorf("the checks question = %q", question)
+	if !strings.Contains(question, "no command is run") || !strings.Contains(question, "Go ahead") {
+		t.Errorf("the settings card = %q", question)
 	}
 
-	// The reviewer says no command should run, then approves the goal. The
-	// review records exactly what was approved.
-	answerGoalQuestion(t, p, 2, diag)
+	// The reviewer approves the goal with the card as it is. The review
+	// records exactly what was approved.
 	if ended := e.end(p, "approveAndEnd", execrun.ReviewApproved, diag); ended.Files["plan-and-goal.md"] == "" {
 		t.Fatalf("the end event names no approved page: %v%s", ended.Files, diag())
 	}
@@ -412,7 +417,7 @@ func TestE2E_ExecPaused(t *testing.T) {
 	e := newExecRun(t)
 	out := e.start("--no-plan", "--repo", e.repo, "sign the user out when a refresh fails")
 	p, diag := e.review(out, "goal-review.log")
-	e.open(p, checksCard, diag)
+	e.open(p, settingsCard, diag)
 	e.end(p, "approveAndEnd", execrun.ReviewApproved, diag)
 	if out = e.exec("next", e.id); !strings.Contains(out, "DO     build") {
 		t.Fatalf("the build was not handed out:\n%s%s", out, diag())
@@ -515,7 +520,7 @@ func TestE2E_ExecCodeReview(t *testing.T) {
 	// Goal approved; the agent builds, and the checks pass.
 	out := e.start("--no-watch", "--no-plan", "--repo", e.repo, "Retry a timed-out login once before showing an error")
 	p, diag := e.review(out, "goal-review.log")
-	e.open(p, checksCard, diag)
+	e.open(p, settingsCard, diag)
 	captureTimeline(t, p.ctx, p.url, "timeline-1-goal")
 	captureShot(t, p.ctx, "timeline-1b-goal-page", dismissBanners)
 	e.end(p, "approveAndEnd", execrun.ReviewApproved, diag)
@@ -802,7 +807,7 @@ esac
 	waitFor("STORE ", 1)
 	e.id = e.field(output(), "RUN")
 	p, diag := e.review(output()[strings.LastIndex(output(), "READY "):], "goal-review.log")
-	e.open(p, checksCard, diag)
+	e.open(p, settingsCard, diag)
 	e.end(p, "approveAndEnd", execrun.ReviewApproved, diag)
 
 	// The build runs and the checks pass with nobody calling exec; the code
@@ -874,6 +879,19 @@ esac
 // The test repository has no stack to offer, so No stack is the second option.
 func answerGoalQuestion(t *testing.T, p *runningPrereview, checks int, diag func() string) {
 	t.Helper()
+	if evalInt(t, p, `document.querySelectorAll('`+checksCard+`').length`) == 0 {
+		// The page decided: its card has one answer to take, Go ahead or Keep them.
+		if checks != 1 {
+			t.Fatalf("the page decided the commands; seed the repository's settings to run none%s", diag())
+		}
+		tapIn(t, p, keptCard+` .question-option-form:nth-of-type(1) button[name='pickQuestionOption']`, "go ahead with the settings", diag)
+		ctx, cancel := within(p, 30*time.Second)
+		defer cancel()
+		if err := chromedp.Run(ctx, chromedp.WaitVisible(keptCard+`.is-sent`, chromedp.ByQuery)); err != nil {
+			t.Fatalf("the answer was not sent: %v%s", err, diag())
+		}
+		return
+	}
 	opt := func(n int) string {
 		return fmt.Sprintf(checksCard+` .question-option-form:nth-of-type(%d) button[name='pickQuestionOption']`, n)
 	}
@@ -949,7 +967,7 @@ func TestE2E_ExecLongQuestion(t *testing.T) {
 	e.goal = "## Done when\n- `test -f done.txt` exits 0.\n\n## Must stay true\n- `a.txt` stays as it is.\n"
 	out := e.start("--no-watch", "--no-plan", "--repo", e.repo, "retry the login once")
 	p, diag := e.review(out, "goal-review.log")
-	e.open(p, checksCard, diag)
+	e.open(p, settingsCard, diag)
 	e.end(p, "approveAndEnd", execrun.ReviewApproved, diag)
 	if out = e.exec("next", e.id); !strings.Contains(out, "DO     build") {
 		t.Fatalf("build not handed out:\n%s", out)

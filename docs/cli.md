@@ -497,26 +497,27 @@ leaves the ticket as the run last moved it and prints the command that puts it
 back. `resume` and `next` on a detached run say there is nothing to continue,
 and print the command that adopts its worktree to make it a run again.
 
-### What a run asks once
+### What a run decides for you
 
-The goal and plan page asks about the run's settings the first time a
-repository is used, and shows the kept answers as one card after that:
+The goal and plan page does not ask about the run's settings when the answer is plain. It decides them and shows the result as one card:
 
 ```
-Kept from the last run here:
+Settings for this run:
 • Checks: handcar runs `go test ./...` after each round of work.
 • Dev stack: none.
-• Ticket: https://github.com/acme/app/issues/12 is moved and gets a note at each step.
+• Ticket: https://github.com/acme/app/issues/12 gets a note at each step.
 
-Keep them?
+Go ahead?
 ```
 
-- **Leave the card alone** and the kept answers stand.
-- **Ask me again** forgets them, and the page opens again with each question.
-- **A command you have not let run before is still asked about.** A kept "Run
-  them" covers only the commands you answered it for.
-- The answers are kept per repository in `exec-repos.json`, and the ticket's
-  per tracker in `exec-tickets.json`, in your library folder.
+- **Checks.** The commands in the goal run after each round of work. The card lists them, and approving the goal approves them. A goal you edit on the page gets a new card.
+- **Dev stack.** The run uses the stack you kept for the repository. With none found, no stack runs. A stack found in the repository is a command the repository chose, so the page asks about it once, and keeps your answer.
+- **Ticket.** A GitHub issue in the repository's own remote gets its note when you approve the page. Its state does not change until the work is merged, and then the issue is closed. An issue in another repository is still asked about, because a note there reaches people you may not know.
+- **A goal change** asks about its commands only when the new goal holds one the old goal did not. Otherwise it asks nothing.
+- **Leave the card alone** and these stand.
+- **Ask me again** opens the page again with each question. What you answer is kept for the repository.
+- **An answer you gave on an earlier run wins** over a decision. The card then says "Kept from the last run here".
+- The answers are kept per repository in `exec-repos.json`, and the ticket's per tracker in `exec-tickets.json`, in your library folder.
 
 The plan can list the choices the agent expects to meet, under a "Choices"
 heading:
@@ -896,8 +897,8 @@ with what to fix. The stages so far:
    its link and, when the address is this machine, opens it in your browser
    (`--no-open` turns that off). From another device, use the printed link or
    `--notify`. On the page you see the commands `exec` will run to check the
-   work (each "Done when" line that opens with a command in backticks) and can
-   answer **Run nothing**. Only **Start building** moves the run on. Your
+   work (each "Done when" line that opens with a command in backticks). They run
+   unless you pick **Ask me again** and answer **Run nothing**. Only **Start building** moves the run on. Your
    approval locks the goal. The agent may change the plan while it builds, and
    it notes each change as a decision for you.
 

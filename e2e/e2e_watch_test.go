@@ -93,7 +93,7 @@ func toSentRun(t *testing.T, setup func(e *execRun, tools, bare string)) watched
 
 	out := e.start("--no-plan", "--repo", e.repo, "retry the login once")
 	p, diag := e.review(out, "goal-review.log")
-	e.open(p, checksCard, diag)
+	e.open(p, settingsCard, diag)
 	e.end(p, "approveAndEnd", execrun.ReviewApproved, diag)
 	e.exec("next", e.id)
 	r := e.listed()

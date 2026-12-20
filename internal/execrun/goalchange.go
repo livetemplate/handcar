@@ -210,8 +210,13 @@ func (d Deps) goalChange(ctx context.Context, r *Run) (Stage, error) {
 	if !found {
 		return "", &StopError{Reason: "The goal change page lost the line that starts the new goal. Delete " + path + " and run `" + r.resume + "`."}
 	}
+	// A command the old goal did not hold is one the reviewer has not let run:
+	// it is asked about, on its line. A change that adds none asks nothing.
 	proposed := ParseGoal(current)
-	asked := checksQuestionFor(proposed)
+	var asked *review.QuestionSet
+	if addsCommands(ParseGoal(withoutBanner(string(now))), proposed) {
+		asked = checksQuestionFor(proposed)
+	}
 	if asked != nil {
 		asked.File = changeFile
 		asked.FromLine = strings.Count(before, "\n") + proposed.DoneLine
@@ -274,8 +279,13 @@ func (d Deps) goalChange(ctx context.Context, r *Run) (Stage, error) {
 	// A file the old goal protected and the new one still names keeps the
 	// content it had at approval: a change made since is not accepted unseen.
 	was := r.Locked
-	// The change asked about its commands only: the stack answer stands.
-	if err := d.acceptGoal(ctx, r, ParseGoal(next), checksQuestionFor(ParseGoal(next))); err != nil {
+	// The change asked about its commands only when it added one: the stack
+	// answer stands.
+	var askedNext *review.QuestionSet
+	if asked != nil {
+		askedNext = checksQuestionFor(ParseGoal(next))
+	}
+	if err := d.acceptGoal(ctx, r, ParseGoal(next), askedNext); err != nil {
 		return "", err
 	}
 	for file, sum := range was {
@@ -312,6 +322,12 @@ func (d Deps) answersStand(r *Run, asked *review.QuestionSet) (bool, error) {
 	}
 	skip, stack, err := d.checksAnswer(r, asked)
 	return skip == r.SkipChecks && stack == r.Stack, err
+}
+
+// addsCommands reports whether goal b holds a check command that a does not.
+func addsCommands(a, b Goal) bool {
+	have := a.Checks()
+	return slices.ContainsFunc(b.Checks(), func(c string) bool { return !slices.Contains(have, c) })
 }
 
 // wrap breaks text into lines of at most width characters where it has spaces.

@@ -534,7 +534,14 @@ func TestRunPage_AskMe(t *testing.T) {
 	if c, ok := p.store.PendingPace(p.id); !ok || c.Level != execrun.AskMedium || !c.Keep {
 		t.Fatalf("the choice kept for the run: %+v %v", c, ok)
 	}
-	// A slow-down handcar made, and its undo.
+	// Save shows it was taken: the button is replaced by a note, which stays
+	// until the level changes to one that is not saved.
+	if !strings.Contains(body, "Will be saved for this repository") || strings.Contains(body, "for this repository</button>") {
+		t.Errorf("the page does not show that the choice is saved:\n%s", body)
+	}
+	if _, _, body = p.post("/_run/ask", p.url, url.Values{"level": {"all"}}); !strings.Contains(body, "for this repository</button>") || strings.Contains(body, "saved for this repository") {
+		t.Errorf("a level that is not saved shows no Save button:\n%s", body)
+	} // A slow-down handcar made, and its undo.
 	r, err := p.store.Load(p.id)
 	if err != nil {
 		t.Fatal(err)
