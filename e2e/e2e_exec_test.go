@@ -493,6 +493,78 @@ func TestE2E_ExecPaused(t *testing.T) {
 	}
 }
 
+// TestE2E_ExecGoalBlocked: a line of the goal is in the way of a paused run.
+// The reviewer picks "Change the goal", the agent writes the new one, and the
+// reviewer sees the line that goes and the one that takes its place, on a
+// phone, and accepts it in one tap.
+func TestE2E_ExecGoalBlocked(t *testing.T) {
+	e := newExecRun(t)
+	out := e.start("--no-plan", "--repo", e.repo, "sign the user out when a refresh fails")
+	p, diag := e.review(out, "goal-review.log")
+	e.open(p, settingsCard, diag)
+	e.end(p, "approveAndEnd", execrun.ReviewApproved, diag)
+	if out = e.exec("next", e.id); !strings.Contains(out, "DO     build") {
+		t.Fatalf("the build was not handed out:\n%s%s", out, diag())
+	}
+	if err := os.WriteFile(filepath.Join(e.listed().Worktree, "a.txt"), []byte("one\nretry once\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	out = e.exec("pause", e.id, "--reason", "a failed refresh cannot sign the user out at once")
+	p, diag = e.review(out, "paused.log")
+	const card = `[id^="qs-exec-paused-"]`
+	e.open(p, card, diag)
+	tapIn(t, p, card+` .question-option-form:nth-of-type(2) button[name='pickQuestionOption']`, "pick Change the goal", diag)
+	if err := chromedp.Run(p.ctx, chromedp.WaitVisible(card+`.is-sent`, chromedp.ByQuery)); err != nil {
+		t.Fatalf("the answer was not sent: %v%s", err, diag())
+	}
+
+	// The agent is asked for the new goal. No page opens before there is one.
+	out = e.exec("next", e.id)
+	if !strings.Contains(out, "DO     goal-change") || !strings.Contains(out, "Write the new goal") || strings.Contains(out, "READY") {
+		t.Fatalf("the agent was not asked for the new goal:\n%s%s", out, diag())
+	}
+	const gone, instead = "- A failed refresh signs the user out.", "- A refresh that fails twice in a row signs the user out, and one that fails once does not."
+	goal, err := os.ReadFile(filepath.Join(e.runs, e.id, "goal.md"))
+	if err != nil || !strings.Contains(string(goal), gone) {
+		t.Fatalf("goal.md: %v\n%s", err, goal)
+	}
+	_, body, _ := strings.Cut(string(goal), "-->") // the goal alone, without handcar's banner
+	next := filepath.Join(e.runs, e.id, "new-goal.md")
+	mustWrite(t, filepath.Join(e.runs, e.id), "new-goal.md", strings.Replace(body, gone, instead, 1))
+	e.exec("goal", e.id, "--file", next, "--reason", "one failure can be a dropped connection, so the first is retried")
+	out = e.exec("next", e.id)
+	p, diag = e.review(out, "goal-change.log")
+	e.open(p, `.md-view`, diag)
+	if err := chromedp.Run(p.ctx, chromedp.EmulateViewport(390, 844)); err != nil {
+		t.Fatal(err)
+	}
+	waitJSDiag(t, p, `window.innerWidth === 390 && document.documentElement.clientWidth <= 390`, "the page at phone width", diag)
+	captureShot(t, p.ctx, "stop-goal-blocked", dismissBanners)
+	var got struct {
+		Text string `json:"text"`
+		Wide []string
+	}
+	if err := chromedp.Run(p.ctx, chromedp.Evaluate(`({text: document.querySelector('.md-view').innerText,
+		Wide: [...document.querySelectorAll('.md-view pre')].filter(e => e.scrollWidth > e.clientWidth + 1).map(e => e.innerText)})`, &got)); err != nil {
+		t.Fatalf("read the page: %v%s", err, diag())
+	}
+	way, proposes, why := strings.Index(got.Text, "In the way:"), strings.Index(got.Text, "The agent proposes:"), strings.Index(got.Text, "one failure can be")
+	if !strings.Contains(got.Text, "one line is in the way") || way < 0 || proposes < way || why < proposes {
+		t.Errorf("the page does not open with the line in the way, then its replacement, then why:\n%s%s", got.Text, diag())
+	}
+	if len(got.Wide) > 0 {
+		t.Errorf("wider than the phone: %q%s", got.Wide, diag())
+	}
+	e.end(p, "approveAndEnd", execrun.ReviewApproved, diag)
+	out = e.exec("next", e.id)
+	if !strings.Contains(out, "DO     build") || !strings.Contains(out, "The goal changed") {
+		t.Fatalf("after the one tap:\n%s%s", out, diag())
+	}
+	if now, _ := os.ReadFile(filepath.Join(e.runs, e.id, "goal.md")); !strings.Contains(string(now), instead) || strings.Contains(string(now), gone) {
+		t.Errorf("the goal is not the accepted one:\n%s", now)
+	}
+}
+
 // TestE2E_ExecCodeReview: a run from a prompt to a pull request. The agent
 // builds; the reviewer comments on the work; the agent answers the comment;
 // the reviewer refreshes and approves; exec checks the approved work; the agent
@@ -525,7 +597,7 @@ func TestE2E_ExecCodeReview(t *testing.T) {
 	captureShot(t, p.ctx, "timeline-1b-goal-page", dismissBanners)
 	e.end(p, "approveAndEnd", execrun.ReviewApproved, diag)
 	runPage := p.url // the run's one address: its page serves every stop
-	if out = e.exec("next", e.id); !strings.Contains(out, "DO     build") || !strings.Contains(out, "a change to these pauses the run: a.txt") {
+	if out = e.exec("next", e.id); !strings.Contains(out, "DO     build") || !strings.Contains(out, "a change to these is asked about at the code review, or pauses the run if git ignores the file: a.txt") {
 		t.Fatalf("build not handed out:\n%s", out)
 	}
 	captureTimeline(t, p.ctx, runPage, "timeline-2-build")

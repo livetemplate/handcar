@@ -6,15 +6,20 @@ List the comments that need you:
   {{.Cmd}} comments --out "{{.Store}}" --json
 
 Handle them as the handcar skill says. Read them all first. For each one,
-make the change it asks for in {{.Where}}, then mark it and say what you changed:{{with .Copy}}
-(the review shows a read-only copy in {{.}}: a comment's path, such as
-client/x.go, names the file under {{$.Where}}, never the copy)
-{{end}}
+make the change it asks for in {{.Where}}.{{with .Copy}}
+The review shows a read-only copy in {{.}}. A comment's path, such as
+client/x.go, names the file under {{$.Where}}, never the copy.{{end}}
+Then mark it and say what you changed:
+
   {{.Cmd}} done --out "{{.Store}}" <comment-id>
   {{.Cmd}} reply --out "{{.Store}}" <comment-id> --body "<what changed>"
-When a comment needs an answer and no change, use
+
+When a comment needs an answer and no change, run:
   {{.Cmd}} reply --out "{{.Store}}" --answered <comment-id> --body "<the answer>"
 {{if .Code}}
-Keep the goal in {{.Code}} true: do not break a "Must stay true" line to
-satisfy a comment; say so in a reply instead. Do not commit or push.
+Keep the goal in {{.Code}} true. If a comment asks for something that a line of the
+goal rules out, propose a goal that fits the comment, and reply that you did.
+To propose it, run:
+  {{.Cmd}} exec goal {{.Run}} --file <the whole new goal> --reason "<which line is in the way, and why>"
+Only the reviewer's approval changes the goal. Do not commit or push.
 {{end}}

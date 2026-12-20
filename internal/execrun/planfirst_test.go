@@ -113,7 +113,7 @@ func TestGoalProposal_NeedsApproval(t *testing.T) {
 	if !errors.Is(err, ErrHandedOff) || r.Stage != StageGoalChange || s.read(goalFile) != before || r.GoalHash != hash {
 		t.Fatalf("proposed: stage %q err %v\n%s", r.Stage, err, out)
 	}
-	page := s.read(changeFile)
+	page := unwrapped(s.read(changeFile))
 	if got := wrap("one two three\nfour", 7); got != "one two\nthree\nfour" {
 		t.Errorf("wrap = %q", got)
 	}
@@ -123,7 +123,7 @@ func TestGoalProposal_NeedsApproval(t *testing.T) {
 		}
 	}
 	q := s.reviews.asked[len(s.reviews.asked)-1]
-	if !strings.Contains(q.Steps[0].Prompt, "test -f other.txt") || strings.Split(page, "\n")[q.FromLine-1] != "## Done when" {
+	if !strings.Contains(q.Steps[0].Prompt, "test -f other.txt") || strings.Split(s.read(changeFile), "\n")[q.FromLine-1] != "## Done when" {
 		t.Errorf("the new command is not asked about on its line: %+v", q)
 	}
 
@@ -178,7 +178,7 @@ func TestPlanThenGoal_AlteredPageStops(t *testing.T) {
 }
 
 // Approving a new goal does not accept a change already made to a file the old
-// goal protected and the new one still names: the run pauses on it.
+// goal protected and the new one still names: the code review asks about it.
 func TestGoalChange_KeptLockIsNotRebaselined(t *testing.T) {
 	s := toApproval(t)
 	r := s.toBuildFromApproval()
@@ -194,9 +194,14 @@ func TestGoalChange_KeptLockIsNotRebaselined(t *testing.T) {
 		t.Fatalf("stage %q locks %v, want the first approval's", r.Stage, r.Locked)
 	}
 	work(t, r, "other.txt", "ok\n")
-	if _, r, _ = s.call(true); r.Stage != StagePaused || len(r.PausedFiles) != 1 {
+	if _, r, _ = s.call(true); r.Stage != StageCodeReview || len(protectedIn(r)) != 1 {
 		t.Fatalf("stage %q: the changed file was accepted unseen", r.Stage)
 	}
+}
+
+// unwrapped is a goal change page with each line of its diff in one piece.
+func unwrapped(page string) string {
+	return strings.NewReplacer("\n+   ", " ", "\n-   ", " ").Replace(page)
 }
 
 // A change page whose summary no longer matches its new goal is not taken: it
@@ -212,7 +217,7 @@ func TestGoalChange_StaleSummaryIsShownAgain(t *testing.T) {
 	s.write(changeFile, strings.Replace(s.read(changeFile), "- Nothing else breaks.", "- Nothing at all is kept.", 1))
 	s.approvePage(changeFile)
 	_, r, err := s.call(true)
-	if !errors.Is(err, ErrHandedOff) || r.Stage != StageGoalChange || r.GoalHash != hash || !strings.Contains(s.read(changeFile), "+ Must stay true: Nothing at all is kept.") {
+	if !errors.Is(err, ErrHandedOff) || r.Stage != StageGoalChange || r.GoalHash != hash || !strings.Contains(unwrapped(s.read(changeFile)), "+ Must stay true: Nothing at all is kept.") {
 		t.Fatalf("stage %q err %v\n%s", r.Stage, err, s.read(changeFile))
 	}
 }

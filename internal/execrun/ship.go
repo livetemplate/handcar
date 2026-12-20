@@ -147,7 +147,7 @@ func (d Deps) openWorkReview(ctx context.Context, r *Run, dir string, also ...re
 	return d.review(ctx, r, o, nil, "code-review",
 		map[string]string{"Dir": dir, "Copy": copied, "GoalPath": d.path(r, goalFile), "DecisionsPath": d.path(r, decisionsFile), "Cmd": Command, "Run": r.ID,
 			"HouseChecks": d.houseChecks(r), "CommitMsg": d.commitMsgs(r), "Merge": merge, "Extra": ""},
-		map[string]string{"Where": dir, "Copy": copied, "Code": d.path(r, goalFile)}, false, quizPage)
+		map[string]string{"Where": dir, "Copy": copied, "Code": d.path(r, goalFile), "Run": r.ID}, false, quizPage)
 }
 
 // briefVerdict is where the run goes when the brief holds the approval back,
@@ -162,7 +162,7 @@ func (d Deps) briefVerdict(ctx context.Context, r *Run, tree string) (Stage, err
 		fmt.Fprintf(d.Out, "BRIEF  The work changed during the review, and it has new lines for you to judge.\n")
 		return StageCodeReview, nil
 	}
-	if back, hold := d.briefAfterApproval(r); back != nil {
+	if back, hold := d.briefAfterApproval(ctx, r); back != nil {
 		r.Notes = append([]string{"The reviewer asked for changes on the decisions brief:"}, back...)
 		fmt.Fprintf(d.Out, "BRIEF  %d change(s) asked; back to the build\n", len(back))
 		return StageBuild, nil
@@ -170,7 +170,7 @@ func (d Deps) briefVerdict(ctx context.Context, r *Run, tree string) (Stage, err
 		fmt.Fprintf(d.Out, "BRIEF  %s\n", hold)
 		return StageCodeReview, nil
 	}
-	return "", nil
+	return "", acceptLocked(ctx, r, tree)
 }
 
 // ShipCommit is what tapping Commit at the code review allows. The push is

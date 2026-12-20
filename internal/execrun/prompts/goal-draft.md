@@ -9,7 +9,9 @@ if a different approach is taken.
 
 Look at the plan's "Repositories" list. If it names more than one, the goal's
 commands run from a folder that holds all of them side by side. Start each
-command with the repository it belongs to, as in `cd client && npm test`.
+command with the repository it belongs to, as in `cd client && npm test`. If
+it names one, the commands run inside that repository: do not start them with
+`cd` and its name.
 
 With several, a later repository is checked against the earlier ones as they are in this
 run, before any of them is released: Go modules there share the folder's
@@ -39,8 +41,8 @@ which module or function holds the fix, which approach to take. You have not
 done the work yet. What you learn while doing it must not be stopped by a
 guess you make now, and every such stop costs the reviewer a decision.
 
-handcar locks each file this part names in backticks, and pauses the run
-when one changes. So name a file here only when the task itself says it must
+handcar protects each file this part names in backticks: when one changes, the
+reviewer is asked about it. So name a file here only when the task itself says it must
 not change.
 
 ## Constraints

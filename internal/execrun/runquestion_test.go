@@ -70,7 +70,7 @@ func TestPaused_NothingChangedAsksOnThePage(t *testing.T) {
 // The page's question tells the reviewer to type what the agent should do:
 // there is nothing on it to comment on.
 func TestPausedQuestion_OnPageSaysType(t *testing.T) {
-	for _, d := range []review.QuestionOption{pausedQuestionFor("q", "", "why", nil, nil, false, true).Steps[0].Options[0], pausedQuestionFor("q", "", "why", nil, nil, true, true).Steps[0].Options[0]} {
+	for _, d := range []review.QuestionOption{pausedQuestionFor("q", "", pauseCard{Reason: "why", OnPage: true}).Steps[0].Options[0], pausedQuestionFor("q", "", pauseCard{Reason: "why", AtRoundLimit: true, OnPage: true}).Steps[0].Options[0]} {
 		if strings.Contains(d.Detail, "comment on the work") || !strings.Contains(d.Detail, "type it below") {
 			t.Errorf("%s: %q", d.Label, d.Detail)
 		}
@@ -80,7 +80,7 @@ func TestPausedQuestion_OnPageSaysType(t *testing.T) {
 // An answer is checked against the question it names.
 func TestAnswerQuestion_Checks(t *testing.T) {
 	s := toApproval(t)
-	q := pausedQuestionFor("exec-paused-x", "", "why", nil, nil, false, true)
+	q := pausedQuestionFor("exec-paused-x", "", pauseCard{Reason: "why", OnPage: true})
 	if err := writeJSON(filepath.Join(s.store.Dir(s.id), QuestionFile), q); err != nil {
 		t.Fatal(err)
 	}

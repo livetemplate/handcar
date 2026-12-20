@@ -12,12 +12,22 @@ line holds, and no "Must stay true" or "Constraints" line is broken. Do not
 edit the goal.{{if .PlanPath}}{{if .PlanFirst}} Follow the plan in {{.PlanPath}}. You may change it as you
 learn: note each change in the decisions file below. As you finish a step
 listed under its "## Progress", tick it there: `- [x]`.{{else}} Follow the plan they approved, in
-{{.PlanPath}}. Do not edit it.{{end}}{{end}}
+{{.PlanPath}}. Do not edit it, except to correct a wrong name in its Guards
+table.{{end}}{{end}}
 
-If the goal itself is wrong, propose a new one and stop:
-  {{.Cmd}} exec goal {{.Run}} --file <the whole new goal> --reason "<why>"
-Only the reviewer's approval changes the goal.
-{{if .Checks}}
+If a line of the goal is wrong or in the way, propose a new goal and stop. Do
+not pause the run for it: the reviewer accepts the new goal in one tap.
+  {{.Cmd}} exec goal {{.Run}} --file <the whole new goal> --reason "<which line is in the way, and why>"
+Change only that line. Replace it with one that keeps what it was for. Only the
+reviewer's approval changes the goal.
+
+{{if .M4}}You can change a file that the goal names as one that must stay as it is, when
+the work needs it. The reviewer is then asked about that change at the code
+review, so do it only for a reason you can give them. If git ignores the file,
+no review can show the change: propose a new goal first.
+{{else}}Do not change a file that the goal names as one that must stay as it is: the
+run pauses for the reviewer. Propose a new goal first.
+{{end}}{{if .Checks}}
 When you say you are done, handcar runs these commands in the worktree.
 The work goes on to the reviewer only if they pass.
 {{range .Checks}}  {{.}}
@@ -55,10 +65,16 @@ The reviewer's own instructions in "Read this first" (from a pause or a
 review) come after the plan: where they conflict with it, follow them, and note
 the change in the decisions file below. They do not change the goal.
 
-If the goal or the plan keeps you from building this the way you judge best,
-for example by a file you may not edit, do not design around it. Stop the
-same way and say what is in the way. A workaround the reviewer has not seen
-is a decision made for them.
+If the goal keeps you from building this the way you judge best, do not design
+around it. Propose the new goal, as above. A workaround the reviewer has not
+seen is a decision made for them.
+{{if .PlanFirst}}
+If the plan is in your way, change the plan, and note that in the decisions
+file. A wrong name in its Guards table is yours to correct: the table is read
+again each time the work is checked.
+{{else if .PlanPath}}
+If the plan is in your way, stop with exec pause and say what it is.
+{{end}}
 
 While you work, note in {{.DecisionsPath}} each decision you make that the
 reviewer has not made. That is a choice between two real designs, a behaviour

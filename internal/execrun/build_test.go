@@ -87,10 +87,10 @@ func TestBuild_ChecksDecide(t *testing.T) {
 	}
 
 	out, r, err = s.call(true) // "done" again, still failing
-	if !errors.Is(err, ErrHandedOff) || r.Stage != StagePaused || r.PausedAt != StageCheck || !strings.Contains(r.PausedReason, "the checks still fail") {
+	if !errors.Is(err, ErrHandedOff) || r.Stage != StagePaused || r.PausedAt != StageCheck || !strings.Contains(r.PausedReason, "could not make this pass: `test -f done.txt`. It tried twice.") {
 		t.Fatalf("second failure: %+v err %v", r, err)
 	}
-	if !strings.Contains(out, "DO     paused") || !strings.Contains(s.reviews.asked[len(s.reviews.asked)-1].Steps[0].Prompt, "the checks still fail") {
+	if !strings.Contains(out, "DO     paused") || !strings.Contains(s.reviews.asked[len(s.reviews.asked)-1].Steps[0].Prompt, "could not make this pass") {
 		t.Errorf("the pause was not put to the reviewer:\n%s", out)
 	}
 	// The paused review shows the work against the commit the run started from.
@@ -215,9 +215,9 @@ func TestRequestPause_OnlyAtBuild(t *testing.T) {
 	}
 }
 
-// TestGoalLock_ChangedTestFilePauses: a file the goal says must stay as it is
-// was changed, or deleted, or the goal itself was: the run pauses, whatever
-// the checks would say.
+// TestGoalLock_ChangedTestFilePauses: in a run from before the code review's
+// cards, a file the goal says must stay as it is was changed, or deleted, or
+// the goal itself was: the run pauses, whatever the checks would say.
 func TestGoalLock_ChangedTestFilePauses(t *testing.T) {
 	for name, tc := range map[string]struct {
 		change func(*session, *Run)
@@ -228,12 +228,22 @@ func TestGoalLock_ChangedTestFilePauses(t *testing.T) {
 		"goal edited":            {func(s *session, _ *Run) { s.write(goalFile, strings.Replace(buildGoal, "test -f done.txt", "true", 1)) }, "goal was changed after you approved it"},
 	} {
 		s, r := toBuild(t, buildGoal)
+		older(t, s, r)
 		work(t, r, "done.txt", "ok\n") // the check itself would pass
 		tc.change(s, r)
 		out, r, _ := s.call(true)
 		if r.Stage != StagePaused || !strings.Contains(r.PausedReason, tc.want) || strings.Contains(out, "CHECK") {
 			t.Errorf("%s: stage %q reason %q\n%s", name, r.Stage, r.PausedReason, out)
 		}
+	}
+}
+
+// older makes r a run started before the code review had cards.
+func older(t *testing.T, s *session, r *Run) {
+	t.Helper()
+	r.M4 = false
+	if err := s.store.Save(r); err != nil {
+		t.Fatal(err)
 	}
 }
 
@@ -299,13 +309,14 @@ func TestTailWriter(t *testing.T) {
 	}
 }
 
-// TestBuild_ProtectedFileChange: the work changed a file the goal protects.
-// The run pauses, and the question lets the reviewer allow the change: no
+// TestBuild_ProtectedFileChange: in a run with no cards at its code review, the
+// work changed a file the goal protects. The run pauses, and the question lets the reviewer allow the change: no
 // option is recommended, and carrying on means the agent undoes it. Allowing
 // it unlocks only those files and runs the checks again, so the run does not
 // pause on the same file a second time.
 func TestBuild_ProtectedFileChange(t *testing.T) {
 	s, r := toBuild(t, buildGoal)
+	older(t, s, r)
 	work(t, r, "a.txt", "changed\n")
 	work(t, r, "done.txt", "ok\n")
 	_, r, err := s.call(true)
@@ -341,7 +352,7 @@ func TestBuild_ProtectedFileChange(t *testing.T) {
 	// A pause for another reason has no such option, and picking its label
 	// by hand allows nothing. No pause recommends an answer: carrying on after
 	// an agent stopped on its goal stops it again.
-	if q := pausedQuestionFor("q", "f", "the checks still fail", nil, nil, false, false).Steps[0]; len(q.Options) != 3 || q.Options[0].Label != giveInstructions || q.Recommended != nil {
+	if q := pausedQuestionFor("q", "f", pauseCard{Reason: "the checks still fail"}).Steps[0]; len(q.Options) != 3 || q.Options[0].Label != giveInstructions || q.Recommended != nil {
 		t.Errorf("a pause with no protected file: %+v", q)
 	}
 }

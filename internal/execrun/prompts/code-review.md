@@ -26,15 +26,17 @@ stored data, the architecture or the scope, ask it with `handcar ask` as the
 handcar skill says, with `"level": "high"`. Otherwise take the option you
 would recommend, and add a line for it to the decisions file.
 
-A comment can ask for a different goal, and the work can show the goal is
-wrong. Then propose the new one, and run the command at the end of this task:
-  {{.Cmd}} exec goal {{.Run}} --file <the whole new goal> --reason "<why>"
+A comment can ask for something the goal rules out, and the work can show the
+goal is wrong. Then propose a new goal that fits, and run the command at the
+end of this task:
+  {{.Cmd}} exec goal {{.Run}} --file <the whole new goal> --reason "<which line is in the way, and why>"
 
 Then work the review as the handcar skill says, with
   --out "{{.Store}}"
 until its end event. Make the changes their comments ask for in {{.Dir}},
 mark each comment done, and keep the goal in {{.GoalPath}} true: do not break
-a "Must stay true" line to satisfy a comment. Say so in a reply instead.
+a "Must stay true" line to satisfy a comment. Propose a goal that fits the
+comment instead, and say so in a reply.
 Do not commit or push.
 {{with .Copy}}
 The review shows a read-only copy of every repository, in {{.}}. A comment's

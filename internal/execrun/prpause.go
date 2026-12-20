@@ -90,7 +90,7 @@ func (d Deps) prQuestion(ctx context.Context, r *Run, q *review.QuestionSet, onP
 		step.Options = []review.QuestionOption{
 			{Label: keepWatching, Detail: "The agent fixes new comments; the merge review opens when the checks pass. To have it change something first, type it below."},
 			{Label: mergeNow, Detail: "The merge review opens now."},
-			{Label: changeGoal, Detail: "Comment on the goal. Nothing approved is redone."},
+			{Label: changeGoal, Detail: "The agent proposes a new goal, and you accept or refuse it. Nothing approved is redone."},
 			{Label: abandonRun, Detail: "Nothing is merged. The branch is kept."},
 		}
 	} else {

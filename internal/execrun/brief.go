@@ -145,12 +145,18 @@ func lineKey(s string) string {
 
 // anyChanged is one file the work changes, or "" when it changes none.
 func anyChanged(ctx context.Context, r *Run, tree string) string {
-	names, err := gitRaw(ctx, r.Worktree, nil, "-c", "core.quotePath=false", "diff", "--name-only", "-z", "--no-renames", "--diff-filter=d", r.from(), tree)
-	if err != nil {
-		return ""
+	// A deleted one only when the work does nothing but delete: a card with no
+	// file is not shown, and then asks nobody.
+	for _, filter := range []string{"d", "D"} {
+		names, err := gitRaw(ctx, r.Worktree, nil, "-c", "core.quotePath=false", "diff", "--name-only", "-z", "--no-renames", "--diff-filter="+filter, r.from(), tree)
+		if err != nil {
+			return ""
+		}
+		if first, _, _ := strings.Cut(string(names), "\x00"); first != "" {
+			return first
+		}
 	}
-	first, _, _ := strings.Cut(string(names), "\x00")
-	return first
+	return ""
 }
 
 // briefFindings is what exec's rules find in the diff between the run's base
@@ -466,7 +472,7 @@ func groupFindings(cards []BriefCard) []BriefCard {
 	for _, c := range cards {
 		g := by[c.Rule]
 		switch {
-		case c.Agent || len(g) == 1:
+		case c.Agent || len(g) == 1 || c.Rule == droppedRule: // a promise is its text, not a place
 			out = append(out, c)
 		case g != nil:
 			var lines, ids []string
@@ -770,17 +776,22 @@ func (d Deps) cardsFor(ctx context.Context, r *Run, tree, decisions string) ([]B
 	if err != nil {
 		return nil, err
 	}
-	found = append(found, d.outsidePlan(ctx, r, tree)...)
+	protected, err := protectedCards(ctx, r, tree)
+	if err != nil {
+		return nil, err
+	}
+	found = append(append(protected, found...), d.outsidePlan(ctx, r, tree)...)
+	found = append(found, droppedPromises(ctx, r, d.plan(r))...)
 	cards := r.briefCards(found, briefDecisions(r, decisions), anyChanged(ctx, r, tree))
 	// What handcar found is answered for the content it was found in. A card
 	// on one line of a file holds that file's content; any other, the work's.
 	for i := range cards {
 		c := &cards[i]
-		if c.Agent || c.Rule == digestRule {
-			continue
+		if c.Agent || c.Rule == digestRule || c.promise() != "" {
+			continue // a promise is ruled on once, whatever else the work changes
 		}
 		c.Seen = tree
-		if c.File != "" && c.Line > 0 && c.Of == "" {
+		if c.File != "" && (c.Line > 0 || c.Rule == protectedRule) && c.Of == "" {
 			if blob, err := git(ctx, r.Worktree, "rev-parse", "--verify", "--quiet", tree+":"+c.File); err == nil && blob != "" {
 				c.Seen = blob
 			}
@@ -828,14 +839,15 @@ func (d Deps) briefQuestions(ctx context.Context, r *Run) ([]review.QuestionSet,
 	// One step can come here more than once for the same work. The cards are
 	// made once: what a first making says ("new", "changed at your word") is
 	// used up by it.
-	memo := fmt.Sprintf("%s:%s:%s:%v:%d:%d", tree, hashBytes(decisions), r.asks(), r.Pace.Kinds, len(r.BriefSettled), len(r.BriefBack))
+	from := d.briefFrom(r, tree, decisions)
+	memo := fmt.Sprintf("%s:%s:%v:%d:%d", from, r.asks(), r.Pace.Kinds, len(r.BriefSettled), len(r.BriefBack))
 	if r.briefMemo == memo {
 		return r.briefSets, nil
 	}
 	if r.Brief, err = d.cardsFor(ctx, r, tree, string(decisions)); err != nil {
 		return nil, err
 	}
-	r.BriefFrom = tree + ":" + hashBytes(decisions)
+	r.BriefFrom = from
 	// Which cards no earlier round carried, and the line each decision sat on.
 	first, fresh := r.BriefAsked == nil, 0
 	if first {
@@ -882,8 +894,24 @@ func (d Deps) briefQuestions(ctx context.Context, r *Run) ([]review.QuestionSet,
 // notes to send the work back with when any card asks for a change, or why the
 // approval cannot count yet when a high card has no answer. An entry of the
 // digest is answered only when the reviewer pulled it out; unanswered, it stands.
-func (d Deps) briefAfterApproval(r *Run) (back []string, hold string) {
+func (d Deps) briefAfterApproval(ctx context.Context, r *Run) (back []string, hold string) {
 	open := 0
+	// What the work itself shows is not settled by the agent's word that it
+	// acted: the file must be back, or the promise kept.
+	var still []string // the ids of the cards the work still gives rise to
+	for _, f := range changedLocked(r) {
+		still = append(still, protectedCard(f).id())
+	}
+	for _, p := range droppedPromises(ctx, r, d.plan(r)) {
+		still = append(still, p.id())
+		if p.Rule == droppedRule {
+			// Dropped in another way than the card said is dropped still.
+			still = append(still, p.promise())
+		}
+	}
+	stands := func(c BriefCard) bool {
+		return slices.ContainsFunc(append(strings.Fields(c.Of), c.id(), c.promise()), func(id string) bool { return slices.Contains(still, id) })
+	}
 	settle := func(id string) {
 		if r.BriefSettled == nil {
 			r.BriefSettled = map[string]bool{}
@@ -899,7 +927,7 @@ func (d Deps) briefAfterApproval(r *Run) (back []string, hold string) {
 		switch {
 		case err != nil:
 			return false, false
-		case change && d.Reviews.Handled(r.ReviewStore, c.ID):
+		case change && !stands(c) && d.Reviews.Handled(r.ReviewStore, c.ID):
 			// The agent acted on it during the review, after the answer: no
 			// open request (#356). The timeline says so, since the agent's
 			// mark is what let the approval pass.
@@ -911,6 +939,8 @@ func (d Deps) briefAfterApproval(r *Run) (back []string, hold string) {
 			switch {
 			case len(picked) > 0 && c.Rule == scopeRule:
 				note = "The work left the plan's files, and the reviewer wants the rest split off. Take the changes to the files below out of this work, and list them in " + d.path(r, followUpFile) + " as work for a later change, a line each. Keep a change a check of the goal needs.\n" + c.Text
+			case len(picked) > 0 && c.Rule == protectedRule:
+				note = "The goal protects what is named below, and the reviewer did not accept the change to it. Put it back as it was, and keep the rest of the work. If the work cannot do without the change, propose a new goal.\n" + c.where() + ": " + c.Text
 			case len(picked) > 0 && picked[0] != briefChange:
 				note += " They chose what you did not build: " + picked[0] + "."
 			}
@@ -941,13 +971,13 @@ func (d Deps) briefAfterApproval(r *Run) (back []string, hold string) {
 		}
 		// A card of its own holds the approval at the level the run asks
 		// about. The card that shows what is sent informs, and holds nothing.
-		stands, _ := judge(c, !c.informs() && r.alone(c))
-		if stands && c.Rule != digestRule {
+		kept, _ := judge(c, !c.informs() && r.alone(c))
+		if kept && c.Rule != digestRule {
 			settle(c.settled()) // answered: a later round does not stop the run for it
 		}
 		for _, e := range c.Entries {
 			// Let stand by its own answer, or with the whole digest.
-			if fine, changed := judge(e, false); fine || (stands && !changed) {
+			if fine, changed := judge(e, false); fine || (kept && !changed) {
 				settle(e.ID)
 			}
 		}
@@ -975,11 +1005,17 @@ func diffPath(s, prefix string) string {
 	return strings.TrimPrefix(s, prefix)
 }
 
+// briefFrom names everything the cards are made from: the work, the agent's
+// decisions, its plan, and what the goal protects.
+func (d Deps) briefFrom(r *Run, tree string, decisions []byte) string {
+	return fmt.Sprintf("%s:%s:%s", tree, hashBytes(decisions), hashBytes(fmt.Appendf(nil, "%s\x00%v", d.plan(r), r.Locked)))
+}
+
 // briefChanged reports whether the work, as approved, needs a card the review
 // did not carry: the agent can change the work while the review is open.
 func (d Deps) briefChanged(ctx context.Context, r *Run, tree string) (bool, error) {
 	decisions, _ := os.ReadFile(d.path(r, decisionsFile))
-	if !r.M4 || r.BriefFrom == tree+":"+hashBytes(decisions) {
+	if !r.M4 || r.BriefFrom == d.briefFrom(r, tree, decisions) {
 		return false, nil // the cards were made from this very work
 	}
 	cards, err := d.cardsFor(ctx, r, tree, string(decisions))

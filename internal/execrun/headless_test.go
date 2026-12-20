@@ -38,6 +38,8 @@ func (a *scripted) Do(_ context.Context, t Task) error {
 			}
 			a.s.approve()
 		}
+	case t.Stage == StageGoalChange:
+		return a.s.store.RequestGoalChange(t.Run, looserGoal, "that line is in the way")
 	case t.Kind == TaskDraft:
 		return os.WriteFile(t.Output, []byte(buildGoal), 0o600)
 	case t.Kind == TaskGoal:
@@ -114,6 +116,37 @@ func TestHeadless_RunToPullRequest(t *testing.T) {
 	}
 	if strings.Contains(out, "DO     ") || strings.Contains(out, "exec next") {
 		t.Errorf("a headless run handed a task to a session:\n%s", out)
+	}
+}
+
+// Change the goal at a pause works headless: the agent that handcar starts can
+// run the command that proposes it.
+func TestHeadless_ChangeTheGoalAtAPause(t *testing.T) {
+	s := newSession(t, "fix the login", Options{NoPlan: true})
+	r0, _ := s.store.Load(s.id)
+	origin(t, r0)
+	a := &scripted{t: t, s: s, buildErr: &AgentError{Reason: "it ran out of turns."}}
+	a.review = func(task Task) {
+		if task.Stage == StagePaused {
+			s.reviews.picked = []string{changeGoal}
+			if r, _ := s.store.Load(s.id); strings.Contains(r.GoalText, "other.txt") {
+				s.reviews.picked = []string{abandonRun} // the new goal's command fails too
+			}
+			return
+		}
+		if task.Stage == StageGoalChange {
+			s.approvePage(changeFile)
+			return
+		}
+		s.approve()
+	}
+	out, r, err, _ := s.headless(a)
+	i := slices.IndexFunc(a.tasks, func(t Task) bool { return t.Stage == StageGoalChange })
+	if i < 0 || a.tasks[i].Kind != TaskWork || !strings.Contains(a.tasks[i].Text, "exec goal "+s.id) {
+		t.Fatalf("the goal was not asked for: stage %q err %v\n%s", r.Stage, err, out)
+	}
+	if !strings.Contains(s.read(goalFile), "other.txt") {
+		t.Errorf("the goal did not change: stage %q err %v\n%s", r.Stage, err, out)
 	}
 }
 

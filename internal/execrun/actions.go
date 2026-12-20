@@ -8,6 +8,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -322,8 +323,46 @@ func (d Deps) goalDraft(ctx context.Context, r *Run) (Stage, error) {
 	if problems := goalProblems(g.Text); problems != nil {
 		return again(r, problems...)
 	}
+	// Once: the folder can be one the work makes.
+	if problems := r.sendBackOnce(goalFile+": commands", folderProblems(r, g.Checks(), d.plan(r))); problems != nil {
+		return again(r, problems...)
+	}
 	_ = os.Remove(d.path(r, approvalFile)) // built again from this draft
 	return StageGoalReview, nil
+}
+
+// cdRE is a command that starts in a folder of its own.
+var cdRE = regexp.MustCompile("^cd\\s+['\"]?([^\\s'\";&|$]+)['\"]?\\s*(&&|;)")
+
+// folderProblems is each of the goal's commands cmds that starts in a folder that does
+// not exist where the commands run: the run's own folder, or before it has
+// one, what plan's repositories will make of it.
+func folderProblems(r *Run, cmds []string, plan string) []string {
+	dir, where := r.readDir(), "the worktree"
+	repos := planRepositories(plan)
+	if r.Dir() == "" {
+		switch len(repos) {
+		case 0:
+			return nil // nothing says yet where they run
+		case 1:
+			dir = filepath.Join(dir, repos[0])
+			where = "the worktree of " + repos[0] + ", the plan's one repository"
+		}
+	}
+	if len(repos) > 1 {
+		where = "a folder that holds " + strings.Join(repos, ", ")
+	}
+	var problems []string
+	for _, cmd := range cmds {
+		m := cdRE.FindStringSubmatch(cmd)
+		if m == nil || filepath.IsAbs(m[1]) || strings.HasPrefix(m[1], "~") {
+			continue
+		}
+		if info, err := os.Stat(filepath.Join(dir, filepath.FromSlash(m[1]))); err != nil || !info.IsDir() {
+			problems = append(problems, fmt.Sprintf("`%s` starts in the folder %q, which does not exist. The goal's commands run in %s.", cmd, m[1], where))
+		}
+	}
+	return problems
 }
 
 func (d Deps) goalReview(ctx context.Context, r *Run) (Stage, error) {
@@ -383,11 +422,15 @@ func (d Deps) acceptGoal(ctx context.Context, r *Run, g Goal, asked *review.Ques
 	if r.Stack != "" {
 		fmt.Fprintf(d.Out, "STACK  the change is tried in `%s` before the code review\n", r.Stack)
 	}
-	r.GoalHash, r.Locked = g.Hash(), lockedFiles(g, r.Dir())
+	r.GoalHash, r.GoalText, r.Locked, r.LockedFirst = g.Hash(), g.Text, lockedFiles(g, r.Dir()), nil
 	if len(r.Locked) > 0 {
 		// Said out loud: the lock is read from the goal's wording, and the
 		// reviewer should see what it caught.
-		fmt.Fprintf(d.Out, "GOAL   a change to these pauses the run: %s\n", strings.Join(slices.Sorted(maps.Keys(r.Locked)), ", "))
+		what := "is asked about at the code review, or pauses the run if git ignores the file"
+		if !r.M4 {
+			what = "pauses the run"
+		}
+		fmt.Fprintf(d.Out, "GOAL   a change to these "+what+": %s\n", strings.Join(slices.Sorted(maps.Keys(r.Locked)), ", "))
 	}
 	if checks := g.Checks(); len(checks) > 0 && !r.SkipChecks {
 		fmt.Fprintf(d.Out, "GOAL   approved; %d check(s) will be run: `%s`\n", len(checks), strings.Join(checks, "`, `"))
@@ -556,6 +599,7 @@ func (d Deps) approvePlanAndGoal(ctx context.Context, r *Run) (Stage, error) {
 		d.keepAnswers(ctx, r, g, asked)
 	}
 	r.PlanPaths = planPaths(plan)
+	r.keepGuards(plan)
 	d.keepChoices(r, plan)
 	if err := d.keepPRStyles(r.ReviewStore, prQ, prKeys); err != nil {
 		fmt.Fprintf(d.Out, "NOTE   the pull request styles were not kept: %v\n", err)
@@ -693,6 +737,7 @@ func (d Deps) planReview(ctx context.Context, r *Run) (Stage, error) {
 		return "", err
 	}
 	r.PlanPaths = planPaths(withoutBanner(plan))
+	r.keepGuards(plan)
 	fmt.Fprintln(d.Out, "PLAN   approved")
 	return StageBuild, nil
 }
@@ -733,7 +778,7 @@ func (d Deps) reviewWith(ctx context.Context, r *Run, file, what string, ask *re
 		quizPage = filepath.Base(file)
 	}
 	out, err := d.review(ctx, r, OpenRequest{Target: file, Also: also}, ask, "review", map[string]string{"What": what, "Output": file, "Extra": extra},
-		map[string]string{"Where": file, "Copy": "", "Code": ""}, false, quizPage)
+		map[string]string{"Where": file, "Copy": "", "Code": "", "Run": ""}, false, quizPage)
 	if err != nil {
 		return "", ReviewOpen, err
 	}

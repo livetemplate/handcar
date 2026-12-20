@@ -548,6 +548,20 @@ func (d Deps) botRule(ctx context.Context, r *Run, head, tree string, hasReply b
 	} else if links != nil {
 		return "it links to a folder on this machine: " + links[0] + ".", nil
 	}
+	if r.M4 {
+		for _, c := range droppedPromises(ctx, r, d.plan(r)) {
+			// What checks a promise changed: the reviewer sees that first. A
+			// loss needs their answer; a correction was on a card they had.
+			switch id := r.cardID(c); {
+			case r.BriefSettled[id]:
+			case c.Rule == correctedRule && r.BriefAsked[id]:
+			case c.Rule == correctedRule:
+				return "a promise of the plan is checked another way. " + c.Text, nil
+			default:
+				return "a promise of the plan lost its check. " + c.Text, nil
+			}
+		}
+	}
 	if ref, err := git(ctx, r.Worktree, "symbolic-ref", "--quiet", "HEAD"); err != nil || ref != "refs/heads/"+r.Branch {
 		return "the worktree is not on the run's branch.", nil
 	}

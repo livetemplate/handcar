@@ -912,26 +912,43 @@ the command to run. In a session the agent runs `exec next` in the background,
 so its own command limit does not cut a long check off.
 
 4. **Build.** The agent does the work in the run's worktree. When it says it is
-   done, `exec` checks three things itself. The goal is still the text you
-   approved. No file that its "Must stay true" or "Constraints" part names has
-   changed. The
-   goal's commands pass, unless you answered **Run nothing**. A failing command
-   goes back to the agent once, with its output. A second failure in a row
-   pauses the run.
-5. **Paused.** A run pauses when a check fails twice, when the goal or a
-   protected file changed, or when the agent reaches one of the goal's "Stop and
-   ask when" conditions and runs `handcar exec pause`. It also pauses when
-   the agent needs your choice and runs `handcar exec ask` (see *An agent's
-   questions* below). `exec` opens a review of the work so far with the reason
-   and one question, after any the agent asked:
-   - **Allow the change**: offered when the work has changed a file the goal
-     protects. The change stays and the goal stops protecting
-     that file. Carrying on then means the agent puts the file back.
+   done, `exec` checks the work itself:
+   - The goal is still the text you approved.
+   - The goal's commands pass, unless you answered **Run nothing**. A failing
+     command goes back to the agent once, with its output. A second failure in
+     a row pauses the run.
+   - The tests and files that the plan's Guards table names are in the work. The
+     table is read as it is now, so the agent can correct a wrong name. A
+     promise that lost its test is a card you answer at the code review, and a
+     fix for a bot that takes one out is not pushed before you see it.
+
+   A file that the goal's "Must stay true" or "Constraints" part names is
+   protected. The run does not stop when the work changes one. The code review
+   shows the change with a card, **Protected file changed**, and holds your
+   approval until you answer. **Fine as is** accepts the file as the review
+   shows it, and a later change to it asks again. **Change it** sends the work
+   back, and the agent restores the file. A protected file that git ignores is
+   in no review, so a change to it pauses the run.
+5. **Paused.** A run pauses when a check fails twice, when the goal's text
+   changed, or when the agent reaches one of the goal's "Stop and ask when"
+   conditions and runs `handcar exec pause`. It also pauses when the agent
+   needs your choice and runs `handcar exec ask` (see *An agent's questions*
+   below). The page shows the work so far and why it stopped. The question
+   offers only what can answer that cause:
+   - **Try again**: offered when a command fails. The agent tries the same
+     command again.
    - **Carry on**: the agent carries on from where it stopped. To tell it what
      to do, comment on the work before you answer, or type it in place of
      picking.
-   - **Change the goal**: the goal opens for your comments (see *Changing the
-     goal*). Nothing you approved is repeated.
+   - **Allow the change**: offered when a protected file has changed and no
+     other cause explains the stop. The change stays and the goal stops
+     protecting that file. If you carry on instead, the code review asks you
+     about the file. The agent puts it back at once when git ignores it,
+     because no review can show it.
+   - **Change the goal**: offered when a line of the goal can be in the way.
+     The agent writes the new goal, and you accept or refuse it (see *Changing
+     the goal*). To say what it must hold, type that with your answer. Nothing
+     you approved is repeated.
    - **Abandon the run**: nothing is merged; the branch and the worktree stay.
 
    Your answer moves the run on: you do not have to end the review as well.
@@ -945,12 +962,15 @@ so its own command limit does not cut a long check off.
    page stops reloading while it asks, and `exec` waits for your answer.
 
 **Changing the goal.** An approved goal can be changed, only by your approval.
-The agent proposes with `handcar exec goal`, during the build or the code
-review, when the goal is wrong or you ask for a different one. `exec` shows one
-page: why, the lines that differ, files that stop being protected, and the new
-goal. **Use the new goal** accepts it; **End session** keeps the old one. The
-run then goes on from where it was: the checks run again, and an approval of
-the code under the old goal no longer counts.
+The agent proposes with `handcar exec goal`: during the build or the code
+review when a line is in the way, and at a pause when you pick **Change the
+goal**. `exec` shows one page. It opens with the line that is in the way and the
+one that takes its place, then the reason, then the files that stop being
+protected, then the whole new goal.
+
+**Use the new goal** accepts it. **End session** keeps the old one, and a paused
+run asks its question again. The run then goes on from where it was: the checks
+run again, and an approval of the code under the old goal no longer counts.
 
 **How the pull request is written.** The first time a run uses a repository,
 the goal's page also asks how its pull requests are written. It offers
