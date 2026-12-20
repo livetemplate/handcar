@@ -294,6 +294,41 @@ func TestTicket_GitHubClosesAtMerge(t *testing.T) {
 	}
 }
 
+// An entry from before the marker, or an empty one, is a mapping the reviewer
+// answered; one holding only Send or Skip is not, and forgetting leaves none.
+func TestTicket_LegacyEntryCountsAsMapped(t *testing.T) {
+	d := Deps{Library: t.TempDir()}
+	gh := GitHubIssues{}
+	d.updateTicket("github.com/a/b", func(m map[string]string) map[string]string { return m }) // mapping left everything alone
+	d.updateTicket("github.com/c/d", func(m map[string]string) map[string]string {
+		m[stepDone], m[ticketSendKey] = "shipped", keptSend
+		return m
+	})
+	d.updateTicket("github.com/e/f", func(m map[string]string) map[string]string {
+		m[ticketSendKey] = keptSend
+		return m
+	})
+	if got := d.ticketState(gh, "github.com/a/b", stepDone); got != "" {
+		t.Errorf("an old empty mapping closed the ticket: %q", got)
+	}
+	if got := d.ticketState(gh, "github.com/c/d", stepDone); got != "shipped" {
+		t.Errorf("an old mapping with a state = %q", got)
+	}
+	if got := d.ticketState(gh, "github.com/e/f", stepDone); got != "closed" {
+		t.Errorf("Send alone is not a mapping: %q", got)
+	}
+	d.updateTicket("github.com/e/f", func(m map[string]string) map[string]string {
+		delete(m, ticketSendKey)
+		if len(m) == 0 {
+			return nil
+		}
+		return m
+	})
+	if _, ok := loadTicketMaps(d.Library)["github.com/e/f"]; ok {
+		t.Error("an emptied entry was kept")
+	}
+}
+
 func TestRemoteKey(t *testing.T) {
 	for in, want := range map[string]string{
 		"git@github.com:acme/app.git":          "github.com/acme/app",

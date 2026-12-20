@@ -136,7 +136,7 @@ func (d Deps) ticketQuestions(ctx context.Context, r *Run) []review.QuestionSet 
 		return nil
 	}
 	var out []review.QuestionSet
-	if _, kept := loadTicketMaps(d.Library)[key]; !kept {
+	if !ticketMapped(loadTicketMaps(d.Library), key) {
 		states, _ := t.States(ctx, r.Input)
 		var steps []review.QuestionStep
 		for _, step := range []string{stepStarted, stepReview, stepDone} {
@@ -213,7 +213,11 @@ func (d Deps) updateTicket(key string, change func(map[string]string) map[string
 	if m == nil {
 		m = map[string]string{}
 	}
-	all[key] = change(m)
+	if m = change(m); m == nil {
+		delete(all, key)
+	} else {
+		all[key] = m
+	}
 	if err := saveLibJSON(d.Library, ticketsFile, all); err != nil {
 		fmt.Fprintf(d.Out, "NOTE   the ticket's answers were not kept: %v\n", err)
 	}
@@ -284,12 +288,26 @@ func (d Deps) ticketStep(ctx context.Context, r *Run, store, step string, links 
 	note("Updated " + r.Input + " (" + stepNames[step] + ").")
 }
 
+// ticketMapped reports whether the reviewer answered the state mapping for
+// key. An entry from before the marker has a state, or has no Send or Skip:
+// only a mapping answer wrote one then.
+func ticketMapped(all map[string]map[string]string, key string) bool {
+	m, ok := all[key]
+	if !ok {
+		return false
+	}
+	if m[ticketMappedKey] != "" || m[ticketSendKey] == "" {
+		return true
+	}
+	return m[stepStarted] != "" || m[stepReview] != "" || m[stepDone] != ""
+}
+
 // ticketState is the state step moves the ticket to: the one the reviewer
 // kept for the tracker, else the tracker's own when nothing is kept.
 func (d Deps) ticketState(t Tracker, key, step string) string {
-	m := loadTicketMaps(d.Library)[key]
-	if m[ticketMappedKey] != "" {
-		return m[step] // answered by the reviewer, and "" leaves this step alone
+	all := loadTicketMaps(d.Library)
+	if ticketMapped(all, key) {
+		return all[key][step] // answered by the reviewer, and "" leaves this step alone
 	}
 	if sd, ok := t.(StateDefaults); ok {
 		return sd.DefaultState(step)

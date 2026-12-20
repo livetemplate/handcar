@@ -89,6 +89,47 @@ func TestKept_DecidedWhenNothingKept(t *testing.T) {
 	}
 }
 
+// A stack found in the repository is a command the repository chose: the page
+// asks about it until the reviewer has answered, and then it stands.
+func TestKept_FoundStackIsAskedOnce(t *testing.T) {
+	d := Deps{Library: t.TempDir()}
+	repo := t.TempDir()
+	r := &Run{M3: true, StackFound: "make dev"}
+	r.Repo = repo
+	g := ParseGoal(buildGoal)
+	if k := d.keptFor(context.Background(), r, g, ""); k != nil {
+		t.Fatalf("a stack the reviewer never approved was decided: %+v", k)
+	}
+	key := repoKey(context.Background(), repo)
+	if err := updateRepoSettings(d.Library, func(all map[string]RepoSettings) (bool, error) {
+		all[key] = RepoSettings{Stack: "make dev"}
+		return true, nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if k := d.keptFor(context.Background(), r, g, ""); k == nil || k.stack != "make dev" {
+		t.Fatalf("the approved stack did not stand: %+v", k)
+	}
+	// Forgetting touches this repository only, and never one with no answers.
+	other := t.TempDir()
+	if err := updateRepoSettings(d.Library, func(all map[string]RepoSettings) (bool, error) {
+		all[repoKey(context.Background(), other)] = RepoSettings{Stack: "make other"}
+		return true, nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.forgetAnswers(context.Background(), r, ""); err != nil {
+		t.Fatal(err)
+	}
+	all := loadRepoSettings(d.Library)
+	if all[key].Stack != "" || all[repoKey(context.Background(), other)].Stack != "make other" {
+		t.Errorf("forget reset the wrong repository: %+v", all)
+	}
+	if _, ok := all[repoKey(context.Background(), "")]; ok {
+		t.Error("forget wrote an entry for no repository")
+	}
+}
+
 // An answer the reviewer gave on an earlier run wins over the decision, and
 // Ask me again opens the page with each question and keeps it asking.
 func TestKept_EarlierAnswerWins(t *testing.T) {

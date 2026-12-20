@@ -100,7 +100,7 @@ const looserGoal = "## Done when\n- `test -f other.txt` exits 0.\n\n## Must stay
 
 // A proposal changes nothing until the reviewer approves it. The page shows
 // what differs and which protected files are let go. The commands it adds show
-// in that diff, and approving the change approves them: no question is asked.
+// in that diff, and a command the old goal did not hold is asked about.
 func TestGoalProposal_NeedsApproval(t *testing.T) {
 	s := toApproval(t)
 	r := s.toBuildFromApproval()
@@ -122,10 +122,9 @@ func TestGoalProposal_NeedsApproval(t *testing.T) {
 			t.Errorf("no %q on the page:\n%s", want, page)
 		}
 	}
-	for _, q := range s.reviews.asked {
-		if q.File == changeFile {
-			t.Errorf("the goal change asked a question: %+v", q)
-		}
+	q := s.reviews.asked[len(s.reviews.asked)-1]
+	if !strings.Contains(q.Steps[0].Prompt, "test -f other.txt") || strings.Split(page, "\n")[q.FromLine-1] != "## Done when" {
+		t.Errorf("the new command is not asked about on its line: %+v", q)
 	}
 
 	// Rejected: the goal stands and the agent is told.

@@ -14,7 +14,8 @@ import (
 // to update the ticket. Where the answer is plain, handcar decides it and the
 // page shows one card with the result:
 //   - the goal's commands run, because approving the goal approves them;
-//   - the stack is the one found in the repository, or none;
+//   - the stack is the one the reviewer kept, or none. A stack found in the
+//     repository is a command the repository chose, so it is asked once;
 //   - a ticket that lives in the repository's own remote gets its note.
 //
 // An answer the reviewer gave on an earlier run still wins (it is kept for the
@@ -80,7 +81,10 @@ func (d Deps) keptFor(ctx context.Context, r *Run, g Goal, plan string) *kept {
 	if r.M3 {
 		stack := s.Stack
 		if stack == "" {
-			stack, k.decided = r.StackFound, true
+			if r.StackFound != "" {
+				return nil // a command the repository chose: the reviewer says yes first
+			}
+			k.decided = true
 		}
 		if stack == "" || stack == keptNoStack {
 			k.lines = append(k.lines, "• Dev stack: none.")
@@ -213,19 +217,28 @@ func (d Deps) keepAnswers(ctx context.Context, r *Run, g Goal, q *review.Questio
 
 // forgetAnswers drops the kept answers for r's repository and tracker, so the
 // page asks each question again.
-func (d Deps) forgetAnswers(ctx context.Context, r *Run) error {
-	key := repoKey(ctx, r.Repo)
-	if err := updateRepoSettings(d.Library, func(all map[string]RepoSettings) (bool, error) {
-		s := all[key]
-		s.Checks, s.NoChecks, s.Stack = nil, false, ""
-		all[key] = s
-		return true, nil
-	}); err != nil {
-		return err
+func (d Deps) forgetAnswers(ctx context.Context, r *Run, plan string) error {
+	// The same repository keptFor read: only a single one has answers kept.
+	if dirs := keptDirs(r, plan); len(dirs) == 1 {
+		key := repoKey(ctx, dirs[0])
+		if err := updateRepoSettings(d.Library, func(all map[string]RepoSettings) (bool, error) {
+			if _, ok := all[key]; !ok {
+				return false, nil
+			}
+			s := all[key]
+			s.Checks, s.NoChecks, s.Stack = nil, false, ""
+			all[key] = s
+			return true, nil
+		}); err != nil {
+			return err
+		}
 	}
 	if _, tkey, ok := d.tracker(r); ok {
 		d.updateTicket(tkey, func(m map[string]string) map[string]string {
 			delete(m, ticketSendKey)
+			if len(m) == 0 {
+				return nil // no entry left: an empty one would read as an answered mapping
+			}
 			return m
 		})
 	}

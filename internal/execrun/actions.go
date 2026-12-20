@@ -510,7 +510,7 @@ func (d Deps) approvePlanAndGoal(ctx context.Context, r *Run) (Stage, error) {
 			return "", err
 		}
 		if again {
-			if err := d.forgetAnswers(ctx, r); err != nil {
+			if err := d.forgetAnswers(ctx, r, plan); err != nil {
 				return "", err
 			}
 			r.AskAgain = true // else the page decides the same answers again
