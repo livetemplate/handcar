@@ -5,23 +5,23 @@
 class Handcar < Formula
   desc "Refine your agent's work without holding it all in your head"
   homepage "https://github.com/livetemplate/handcar"
-  version "0.50.0"
+  version "0.51.0"
   license "MIT"
 
   depends_on "git"
 
   on_macos do
     if Hardware::CPU.intel?
-      url "https://github.com/livetemplate/handcar/releases/download/v0.50.0/handcar_0.50.0_darwin_amd64.tar.gz"
-      sha256 "2f1b891f04afc33f83f70bef7f07a9e6d422fa9733dd6febb8e0cb2662460bf7"
+      url "https://github.com/livetemplate/handcar/releases/download/v0.51.0/handcar_0.51.0_darwin_amd64.tar.gz"
+      sha256 "7a10372890aa64260f433b22e999597dbe507bdd322ae7118e20b96aaa568318"
 
       define_method(:install) do
         bin.install "handcar"
       end
     end
     if Hardware::CPU.arm?
-      url "https://github.com/livetemplate/handcar/releases/download/v0.50.0/handcar_0.50.0_darwin_arm64.tar.gz"
-      sha256 "fde225ac162f8ba0f68bf47652a101a46df26eef66c0555ac7002fb48b6fdbfd"
+      url "https://github.com/livetemplate/handcar/releases/download/v0.51.0/handcar_0.51.0_darwin_arm64.tar.gz"
+      sha256 "0737c9512be4bf780cdbe3f35b15513510a62fd2f1d0cfae1fdc08e5e68668c9"
 
       define_method(:install) do
         bin.install "handcar"
@@ -31,15 +31,15 @@ class Handcar < Formula
 
   on_linux do
     if Hardware::CPU.intel? && Hardware::CPU.is_64_bit?
-      url "https://github.com/livetemplate/handcar/releases/download/v0.50.0/handcar_0.50.0_linux_amd64.tar.gz"
-      sha256 "7098a7cf9b3fd017f425ec20848bdebb2657ff47324af59b175c0ec2a1e83aa6"
+      url "https://github.com/livetemplate/handcar/releases/download/v0.51.0/handcar_0.51.0_linux_amd64.tar.gz"
+      sha256 "e3fc27ba7aaabc80d37142bafe2ebe646688c12e5094ce588dd24924ef345ce3"
       define_method(:install) do
         bin.install "handcar"
       end
     end
     if Hardware::CPU.arm? && Hardware::CPU.is_64_bit?
-      url "https://github.com/livetemplate/handcar/releases/download/v0.50.0/handcar_0.50.0_linux_arm64.tar.gz"
-      sha256 "466bf63eaf3a50b1f62c294db6d93061eb2381034a13d72f8545cb3dc8395a88"
+      url "https://github.com/livetemplate/handcar/releases/download/v0.51.0/handcar_0.51.0_linux_arm64.tar.gz"
+      sha256 "eacbe9ce99ea590d6fa96504fba85f1571075dd65a78af83a4be62fa432108c9"
       define_method(:install) do
         bin.install "handcar"
       end
