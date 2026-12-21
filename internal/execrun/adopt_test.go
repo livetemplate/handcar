@@ -2,9 +2,6 @@ package execrun
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -13,35 +10,41 @@ import (
 	"time"
 
 	"github.com/livetemplate/handcar/internal/execrun/execruntest"
+	"github.com/livetemplate/handcar/internal/library"
 )
 
 // approvedPlan writes samplePlan to a file a handcar review approved as it
-// is, and returns the file's path.
-func approvedPlan(t *testing.T) string {
+// is, and returns the file's path and the library folder that holds the
+// approval.
+func approvedPlan(t *testing.T) (plan, lib string) {
 	t.Helper()
-	dir := t.TempDir()
-	plan := filepath.Join(dir, "PLAN-login.md")
+	plan = filepath.Join(t.TempDir(), "PLAN-login.md")
 	if err := os.WriteFile(plan, []byte(samplePlan), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	sum := sha256.Sum256([]byte(samplePlan))
-	store := filepath.Join(dir, ".handcar", "files", "PLAN-login.md-1234")
-	if err := os.MkdirAll(store, 0o755); err != nil {
+	lib = t.TempDir()
+	approve(t, lib, plan, samplePlan, approvedOn)
+	return plan, lib
+}
+
+// approvedOn is when approvedPlan's review approved it.
+var approvedOn = time.Date(2026, 12, 14, 9, 0, 0, 0, time.UTC)
+
+// approve records, in lib, a review's approval at time at of the file at
+// path with content text.
+func approve(t *testing.T, lib, path, text string, at time.Time) {
+	t.Helper()
+	if err := library.RecordApprovals(lib, []library.Approval{{Path: realPath(path), Hash: hashBytes([]byte(text)), At: at.Format(time.RFC3339Nano)}}); err != nil {
 		t.Fatal(err)
 	}
-	end, _ := json.Marshal(map[string]any{"event": "end", "seq": 3, "ts": time.Date(2026, 12, 14, 9, 0, 0, 0, time.UTC),
-		"approved": true, "approved_files": map[string]string{"PLAN-login.md": hex.EncodeToString(sum[:])}})
-	if err := os.WriteFile(filepath.Join(store, "events.jsonl"), append(end, '\n'), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	return plan
 }
 
 // toSeededApproval drives a plan-first run that starts from plan to its goal
 // and plan page, and returns the page's text.
-func toSeededApproval(t *testing.T, plan string) (*session, string) {
+func toSeededApproval(t *testing.T, plan, lib string) (*session, string) {
 	t.Helper()
 	s := newSession(t, "fix the login", Options{Plan: plan})
+	s.lib = lib
 	r, err := s.store.Load(s.id)
 	if err != nil {
 		t.Fatal(err)
@@ -71,7 +74,8 @@ func toSeededApproval(t *testing.T, plan string) (*session, string) {
 // TestExecAdopt_ApprovedPlan: a plan a review approved, unchanged since,
 // says so on the goal and plan page.
 func TestExecAdopt_ApprovedPlan(t *testing.T) {
-	_, page := toSeededApproval(t, approvedPlan(t))
+	plan, lib := approvedPlan(t)
+	_, page := toSeededApproval(t, plan, lib)
 	banner, _, _ := strings.Cut(page, bannerEnd)
 	if !strings.Contains(banner, "You approved the plan in a review on 2026-12-14") {
 		t.Errorf("the page does not say the plan was approved:\n%s", banner)
@@ -84,11 +88,11 @@ func TestExecAdopt_ApprovedPlan(t *testing.T) {
 // TestExecAdopt_PlanChangedSinceApproval: an edit after the approval means
 // the page asks as usual, with no claim of an earlier approval.
 func TestExecAdopt_PlanChangedSinceApproval(t *testing.T) {
-	plan := approvedPlan(t)
+	plan, lib := approvedPlan(t)
 	if err := os.WriteFile(plan, []byte(samplePlan+"\nOne more step.\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	_, page := toSeededApproval(t, plan)
+	_, page := toSeededApproval(t, plan, lib)
 	if strings.Contains(page, "You approved the plan") {
 		t.Errorf("an edited plan is shown as approved:\n%s", page)
 	}
@@ -228,9 +232,10 @@ func TestExecAdopt_CleanUpKeepsAdopted(t *testing.T) {
 	}
 }
 
-// TestExecAdopt_ApprovalIgnoresPlantedStores: a review log committed to the
-// repository, or one in a folder above it, can't claim an approval.
-func TestExecAdopt_ApprovalIgnoresPlantedStores(t *testing.T) {
+// TestPlanApproval_IgnoresStoresBesidePlan: #342. A review store beside the
+// plan, or in a folder above it, claims no approval, even one no one else can
+// write to and git does not track: it can be copied in from anywhere.
+func TestPlanApproval_IgnoresStoresBesidePlan(t *testing.T) {
 	parent := t.TempDir()
 	repo := filepath.Join(parent, "app")
 	if err := os.MkdirAll(repo, 0o755); err != nil {
@@ -242,28 +247,70 @@ func TestExecAdopt_ApprovalIgnoresPlantedStores(t *testing.T) {
 		t.Fatal(err)
 	}
 	end := `{"event":"end","seq":1,"ts":"2026-12-14T09:00:00Z","approved":true,"approved_files":{"PLAN.md":"` + hashBytes([]byte(samplePlan)) + `"}}` + "\n"
-	plant := func(dir string) {
+	for _, dir := range []string{repo, parent} {
 		store := filepath.Join(dir, ".handcar", "files", "PLAN.md-1")
-		if err := os.MkdirAll(store, 0o755); err != nil {
+		if err := os.MkdirAll(store, 0o700); err != nil {
 			t.Fatal(err)
 		}
-		if err := os.WriteFile(filepath.Join(store, "events.jsonl"), []byte(end), 0o644); err != nil {
+		if err := os.WriteFile(filepath.Join(store, "events.jsonl"), []byte(end), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, ".handcar", "events.jsonl"), []byte(end), 0o600); err != nil {
 			t.Fatal(err)
 		}
 	}
-	plant(parent) // above the repository
-	if _, ok := planApproval(plan, []byte(samplePlan)); ok {
-		t.Error("a store above the repository was trusted")
+	lib := t.TempDir()
+	if _, ok := planApproval(lib, plan, []byte(samplePlan)); ok {
+		t.Error("a store beside the plan claimed an approval")
 	}
-	plant(repo)
-	execruntest.Git(t, repo, "add", "-f", ".handcar")
-	execruntest.Git(t, repo, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "-m", "plant")
-	if _, ok := planApproval(plan, []byte(samplePlan)); ok {
-		t.Error("a store committed to the repository was trusted")
+	approve(t, lib, plan, samplePlan, approvedOn)
+	if _, ok := planApproval(lib, plan, []byte(samplePlan)); !ok {
+		t.Error("the approval in the library was not read")
 	}
-	execruntest.Git(t, repo, "rm", "-r", "-q", "--cached", ".handcar")
-	if _, ok := planApproval(plan, []byte(samplePlan)); !ok {
-		t.Error("the user's own, untracked store was not read")
+	if _, ok := planApproval("", plan, []byte(samplePlan)); ok {
+		t.Error("no library folder claimed an approval")
+	}
+}
+
+// TestPlanApproval_PathAndHash: an approval is found only for the same real
+// path and the same content; the latest one counts, and an approvals file
+// others can write to claims nothing.
+func TestPlanApproval_PathAndHash(t *testing.T) {
+	plan, lib := approvedPlan(t)
+	if at, ok := planApproval(lib, plan, []byte(samplePlan)); !ok || !at.Equal(approvedOn) {
+		t.Fatalf("the approval: %v %v", at, ok)
+	}
+	if _, ok := planApproval(lib, plan, []byte(samplePlan+"\nOne more step.\n")); ok {
+		t.Error("changed content claimed the approval")
+	}
+	other := filepath.Join(t.TempDir(), "PLAN-login.md")
+	if err := os.WriteFile(other, []byte(samplePlan), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := planApproval(lib, other, []byte(samplePlan)); ok {
+		t.Error("the same name and content at another path claimed the approval")
+	}
+	// A link to the plan is the plan.
+	link := filepath.Join(t.TempDir(), "link.md")
+	if err := os.Symlink(plan, link); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := planApproval(lib, link, []byte(samplePlan)); !ok {
+		t.Error("a symlink to the approved plan was not matched")
+	}
+	later := time.Date(2026, 12, 20, 9, 0, 0, 0, time.UTC)
+	approve(t, lib, plan, samplePlan, later)
+	if at, _ := planApproval(lib, plan, []byte(samplePlan)); !at.Equal(later) {
+		t.Errorf("the latest approval = %v, want %v", at, later)
+	}
+	if info, err := os.Stat(filepath.Join(lib, library.ApprovalsFile)); err != nil || info.Mode().Perm() != 0o600 {
+		t.Fatalf("approvals file mode: %v %v", info, err)
+	}
+	if err := os.Chmod(filepath.Join(lib, library.ApprovalsFile), 0o666); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := planApproval(lib, plan, []byte(samplePlan)); ok {
+		t.Error("an approvals file anyone can write to was trusted")
 	}
 }
 

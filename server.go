@@ -74,8 +74,8 @@ func run(repo, base, host string, explicitHost, explicitBase bool, port int, pub
 	}
 
 	// The store defaults to the review root; --out redirects it (e.g. to keep a
-	// read-only checkout pristine). storeRoot is what we print as REPO; the store
-	// resolved under it is printed as STORE, which is what the agent polls.
+	// read-only checkout pristine). The store resolved under storeRoot is printed
+	// as STORE, which is what the agent polls; REPO stays the reviewed folder.
 	storeRoot, err := resolveStoreRoot(out, absRepo)
 	if err != nil {
 		return err
@@ -350,11 +350,11 @@ func run(repo, base, host string, explicitHost, explicitBase bool, port int, pub
 	if proxyBaseURL != "" {
 		fmt.Printf("PROXY %s\n", proxyBaseURL)
 	}
-	// Print the resolved review directory so the agent can locate the store
-	// under <dir>/.handcar/ even when the path was a single file (RepoPath
-	// is normalized to the file's parent). For a git repo this equals the
-	// path argument, so the existing contract is unchanged.
-	fmt.Printf("REPO %s\n", storeRoot)
+	// REPO is the folder the reviewed files are under: the agent resolves a
+	// comment's file against it. For a single file it is the file's parent
+	// (RepoPath is normalized to it). With --out it is still the reviewed
+	// folder, not the store root (#395).
+	fmt.Printf("REPO %s\n", absRepo)
 	// STORE is where the annotations actually live, and the value the agent
 	// subcommands take as --out. It is <REPO>/.handcar for a repo or directory
 	// review, and a per-target subdirectory for a single-file one (#199) — so it
@@ -365,7 +365,7 @@ func run(repo, base, host string, explicitHost, explicitBase bool, port int, pub
 
 	// Emit the `ready` event AFTER the plaintext preamble so the agent's
 	// READY/REPO parse is never interleaved with JSON. No-op when not in agent mode.
-	emitReady(emitter, storeRoot, csvPath, skills.AnyRefreshed(skillSyncs, "claude"))
+	emitReady(emitter, absRepo, csvPath, skills.AnyRefreshed(skillSyncs, "claude"))
 
 	// Watch the agent's inbound status file (.handcar/llm-status.json) and
 	// push each change to every open tab. Agent mode only — that's when an
@@ -444,11 +444,11 @@ func catchSIGPIPE() {
 // (openStore cleared any stale paused marker), so ready reports paused=false.
 // skillUpdated reports whether this launch refreshed the installed skill, so the
 // agent knows its loaded skill is stale (see syncInstalledSkill).
-func emitReady(emitter *review.EventStream, storeRoot, csvPath string, skillUpdated bool) {
+func emitReady(emitter *review.EventStream, repo, csvPath string, skillUpdated bool) {
 	if emitter == nil {
 		return
 	}
-	if err := emitter.EmitReady(storeRoot, csvPath, false, skillUpdated, time.Now()); err != nil {
+	if err := emitter.EmitReady(repo, csvPath, false, skillUpdated, time.Now()); err != nil {
 		slog.Warn("emit ready event", "err", err)
 	}
 }

@@ -93,12 +93,14 @@ The last two lines carry the two paths, and they are **not** the same thing:
 
 - `REPO` is the directory the reviewed files are under — equal to the path argument
   for a git repo or non-git directory, and the file's **parent** directory for a
-  single-file review. Resolve a comment's `file` against it, not against the raw path
-  argument.
+  single-file review. It names that directory with `--out` too. A live-site review
+  with no path has no reviewed folder, so its `REPO` is the `--out` folder.
+  Resolve a comment's `file` against it, not against the raw path argument.
 - `STORE` is where this review's annotations and event log live, and the value every
   subcommand takes as `--out`. It is `<REPO>/.handcar` for a repo or directory
-  review and a per-target subdirectory of it for a single-file one (#199) — so pass
-  the printed line through rather than constructing it.
+  review, or `<--out>/.handcar` when you pass `--out`. A single-file review gets a
+  per-target subdirectory of it (#199). So pass the printed line through rather than
+  constructing it.
 
 All other output is slog-formatted and goes to stderr — including the warning that a remote box
 was not reached over a VPN.

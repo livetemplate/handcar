@@ -5,11 +5,13 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"os"
 	"path/filepath"
 	"time"
 
+	"github.com/livetemplate/handcar/internal/library"
 	"github.com/livetemplate/livetemplate"
 )
 
@@ -119,13 +121,14 @@ func (c *HandcarController) endSession(state HandcarState, approved bool) (Handc
 	if err := c.flushSnapshot(&state); err != nil {
 		return state, err
 	}
+	var files map[string]string
+	if approved && (c.Emitter != nil || c.LibraryDir != "") && c.sawCurrentFiles(state) {
+		files = c.approvedFiles(state)
+	}
+	c.recordApprovals(files)
 	if c.Emitter != nil {
 		var err error
 		if approved {
-			var files map[string]string
-			if c.sawCurrentFiles(state) {
-				files = c.approvedFiles(state)
-			}
 			err = c.Emitter.EmitApproved(time.Now(), files)
 		} else {
 			err = c.Emitter.EmitEnd(time.Now(), false)
@@ -185,6 +188,26 @@ func (c *HandcarController) approvedFiles(state HandcarState) map[string]string 
 		files[p] = hex.EncodeToString(sum[:])
 	}
 	return files
+}
+
+// recordApprovals notes the approved files in the per-user library (#342), by
+// real absolute path and content hash: the only record exec --plan trusts. A
+// deleted file is not noted. A failed write is logged; the review still ends.
+func (c *HandcarController) recordApprovals(files map[string]string) {
+	if c.LibraryDir == "" || len(files) == 0 {
+		return
+	}
+	at := time.Now().UTC().Format(time.RFC3339Nano)
+	var approvals []library.Approval
+	for p, hash := range files {
+		if hash == ApprovedDeleted {
+			continue
+		}
+		approvals = append(approvals, library.Approval{Path: library.RealPath(filepath.Join(c.RepoPath, filepath.FromSlash(p))), Hash: hash, At: at})
+	}
+	if err := library.RecordApprovals(c.LibraryDir, approvals); err != nil {
+		slog.Warn("library: recording the approved files failed", "err", err)
+	}
 }
 
 // Quit gracefully shuts the HTTP server down. The actual shutdown is

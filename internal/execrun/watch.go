@@ -69,9 +69,34 @@ func newItems(r *Run, info PRInfo) []PRItem {
 		}
 	}
 	for _, name := range info.Failing {
-		it := PRItem{Key: r.Name + "check:" + name + "@" + info.Head, Author: name, Bot: !info.ByModel, Body: "The check " + name + " failed on this commit. Read its log with gh and fix the cause. Do not weaken the check."}
+		it := PRItem{Key: checkKey(r, name, info.Head), Author: name, Bot: !info.ByModel, Body: "The check " + name + " failed on this commit. Read its log with gh and fix the cause. Do not weaken the check."}
 		if !slices.Contains(r.Seen, it.Key) {
 			out = append(out, it)
+		}
+	}
+	return out
+}
+
+// checkKey is the key r.Seen holds for the check name failing on commit head.
+// It has no colon after a repository's name, unlike an item's key; runs in
+// progress hold keys in this form, so it stays.
+func checkKey(r *Run, name, head string) string {
+	return r.Name + "check:" + name + "@" + head
+}
+
+// leftChecks are the checks a round of fixes answered on r.Pushed and left as
+// they are: the agent changed no code for them (#396). They no longer hold
+// the merge review, which lists them.
+func leftChecks(r *Run) []string {
+	if r.Pushed == "" {
+		return nil
+	}
+	var out []string
+	for _, k := range r.Seen {
+		if name, ok := strings.CutPrefix(k, r.Name+"check:"); ok {
+			if name, ok = strings.CutSuffix(name, "@"+r.Pushed); ok {
+				out = append(out, name)
+			}
 		}
 	}
 	return out
@@ -264,8 +289,11 @@ func (d Deps) watch(ctx context.Context, r *Run) (Stage, error) {
 						done = true
 						return serr
 					}
-					// Only the next one to merge holds the merge up.
-					if first && (info.Pending || len(info.Failing) > 0) {
+					// Only the next one to merge holds the merge up: a check still
+					// running, or the wait for a release. newItems found nothing
+					// here, so every failed check is one a round answered and left
+					// as it is: the merge review lists it for the reviewer (#396).
+					if first && (info.Pending || r.WaitRelease != nil) {
 						ready = false
 					}
 					if first && r.MergeDeclined == r.Pushed {
@@ -705,15 +733,24 @@ func (r *Run) mergeName() string { return "merge" + r.suffix("-") + ".md" }
 // when the pull request cannot be read cheaply.
 func (d Deps) outstanding(ctx context.Context, r *Run) string {
 	r.MergeShown = nil
-	host := d.prHost(ctx, &r.RepoState)
-	if host == nil || byModel(host) {
-		return ""
-	}
-	info, err := host.PR(ctx, r.Worktree, r.PR)
-	if err != nil {
-		return ""
-	}
 	var lines []string
+	// Read from the run alone, so a host whose answers a model writes lists
+	// them too. A host read below drops a check that has passed since.
+	left := leftChecks(r)
+	host := d.prHost(ctx, &r.RepoState)
+	var info PRInfo
+	read := false
+	if host != nil && !byModel(host) {
+		var err error
+		info, err = host.PR(ctx, r.Worktree, r.PR)
+		read = err == nil
+	}
+	for _, name := range left {
+		if read && (info.Head != r.Pushed || !slices.Contains(info.Failing, name)) {
+			continue
+		}
+		lines = append(lines, "- "+codeSpan(name, 60)+": failed, and the code was left as it is.")
+	}
 	for _, it := range newItems(r, info) {
 		r.MergeShown = append(r.MergeShown, it.Key)
 		first, _, _ := strings.Cut(strings.TrimSpace(it.Body), "\n")

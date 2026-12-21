@@ -199,6 +199,13 @@ func runExec(args []string, stdout io.Writer) error {
 		return err
 	}
 	input := strings.TrimSpace(strings.Join(fs.Args(), " "))
+	// One word and a run id is a mistyped subcommand, not a task (#397):
+	// "exec status r-76fd" starts no run, wherever the flags are. A prompt such
+	// as "status page is slow" has more words, and still starts one.
+	if words := strings.Fields(input); len(words) == 2 && execrun.IsRunID(words[1]) && !strings.HasPrefix(words[0], "-") {
+		fmt.Fprint(stdout, execUsage)
+		return fmt.Errorf("exec %s is not a subcommand; no run was started", words[0])
+	}
 	switch {
 	case *resume != "" && input != "":
 		return errors.New("--resume continues an existing run; it takes no prompt")

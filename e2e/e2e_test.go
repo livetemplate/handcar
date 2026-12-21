@@ -726,8 +726,14 @@ func (p *runningPrereview) peekRow(line int) {
 	// Bounded: a badge that never appears must fail this test, not hang the suite.
 	ctx, cancel := context.WithTimeout(p.ctx, 20*time.Second)
 	defer cancel()
+	// The click finds and clicks the button in one step in the page. A
+	// chromedp.Click resolves a node id first, and a render that lands between
+	// that and the click (the file just changed) replaces the node: "Could not
+	// find node with given id".
+	marks := row + ` .line-marks`
 	if err := chromedp.Run(ctx,
-		chromedp.Click(row+` .line-marks`, chromedp.ByQuery),
+		chromedp.WaitVisible(marks, chromedp.ByQuery),
+		chromedp.Evaluate(fmt.Sprintf(`document.querySelector(%q).click()`, marks), nil),
 		chromedp.WaitVisible(row+`.row-toggled .inline-suggestion, `+row+`.row-toggled .inline-comment`, chromedp.ByQuery),
 	); err != nil {
 		var html string
