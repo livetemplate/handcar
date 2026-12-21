@@ -895,6 +895,15 @@ func (d Deps) briefQuestions(ctx context.Context, r *Run) ([]review.QuestionSet,
 // approval cannot count yet when a high card has no answer. An entry of the
 // digest is answered only when the reviewer pulled it out; unanswered, it stands.
 func (d Deps) briefAfterApproval(ctx context.Context, r *Run) (back []string, hold string) {
+	answer := func(id string) ([]string, string, error) { return d.Reviews.StepAnswer(r.ReviewStore, id, "judge") }
+	handled := func(id string) bool { return d.Reviews.Handled(r.ReviewStore, id) }
+	return d.judgeCards(ctx, r, r.Brief, answer, handled)
+}
+
+// judgeCards is briefAfterApproval for cards, with each card's answer read by
+// answer, by the card's id. handled reports whether the agent marked a card
+// done after its answer.
+func (d Deps) judgeCards(ctx context.Context, r *Run, cards []BriefCard, answer func(id string) ([]string, string, error), handled func(id string) bool) (back []string, hold string) {
 	open := 0
 	// What the work itself shows is not settled by the agent's word that it
 	// acted: the file must be back, or the promise kept.
@@ -921,13 +930,13 @@ func (d Deps) briefAfterApproval(ctx context.Context, r *Run) (back []string, ho
 	// judge reads c's answer: whether it lets c stand, or asks for a change.
 	var answers []paceAnswer // what was answered, for the pace
 	judge := func(c BriefCard, alone bool) (fine, changed bool) {
-		picked, typed, err := d.Reviews.StepAnswer(r.ReviewStore, c.ID, "judge")
+		picked, typed, err := answer(c.ID)
 		typed = strings.TrimSpace(typed)
 		change := typed != "" || (len(picked) > 0 && !slices.Contains(picked, briefFine))
 		switch {
 		case err != nil:
 			return false, false
-		case change && !stands(c) && d.Reviews.Handled(r.ReviewStore, c.ID):
+		case change && !stands(c) && handled(c.ID):
 			// The agent acted on it during the review, after the answer: no
 			// open request (#356). The timeline says so, since the agent's
 			// mark is what let the approval pass.
@@ -965,7 +974,7 @@ func (d Deps) briefAfterApproval(ctx context.Context, r *Run) (back []string, ho
 		}
 		return len(picked) > 0 && !change, change
 	}
-	for _, c := range r.Brief {
+	for _, c := range cards {
 		if c.File == "" {
 			continue
 		}
@@ -1006,32 +1015,130 @@ func diffPath(s, prefix string) string {
 }
 
 // briefFrom names everything the cards are made from: the work, the agent's
-// decisions, its plan, and what the goal protects.
+// decisions, its plan, and what the goal protects. briefTree reads the work
+// back.
 func (d Deps) briefFrom(r *Run, tree string, decisions []byte) string {
 	return fmt.Sprintf("%s:%s:%s", tree, hashBytes(decisions), hashBytes(fmt.Appendf(nil, "%s\x00%v", d.plan(r), r.Locked)))
 }
 
+// briefTree is the tree of the work that from, made by briefFrom, names.
+func briefTree(from string) string {
+	tree, _, _ := strings.Cut(from, ":")
+	return tree
+}
+
+// briefLate is what the decisions file or the plan gained while the review
+// was open, for code the reviewer approved as it is: the cards as they are
+// now, and the decisions they were made from. lateCards takes it up.
+type briefLate struct {
+	cards     []BriefCard
+	decisions []byte
+}
+
 // briefChanged reports whether the work, as approved, needs a card the review
 // did not carry: the agent can change the work while the review is open.
-func (d Deps) briefChanged(ctx context.Context, r *Run, tree string) (bool, error) {
+// code is true when the work's code changed too: the review opens again.
+// late is set when only the decisions or the plan changed.
+func (d Deps) briefChanged(ctx context.Context, r *Run, tree string) (code bool, late *briefLate, err error) {
 	decisions, _ := os.ReadFile(d.path(r, decisionsFile))
 	if !r.M4 || r.BriefFrom == d.briefFrom(r, tree, decisions) {
-		return false, nil // the cards were made from this very work
+		return false, nil, nil // the cards were made from this very work
 	}
 	cards, err := d.cardsFor(ctx, r, tree, string(decisions))
 	if err != nil {
-		return false, err
+		return false, nil, err
 	}
+	carried := r.carried()
+	// The digest's own id follows its entries; they are what counts.
+	if !slices.ContainsFunc(flat(cards), func(c BriefCard) bool { return c.Rule != digestRule && !carried[c.settled()] }) {
+		return false, nil, nil
+	}
+	if briefTree(r.BriefFrom) != tree {
+		return true, nil, nil
+	}
+	return false, &briefLate{cards, decisions}, nil
+}
+
+// carried is the answer key of every card r.Brief holds: a card handcar made
+// is carried for the content it was found in.
+func (r *Run) carried() map[string]bool {
 	carried := map[string]bool{}
-	// A card handcar made is carried for the content it was found in.
 	for _, c := range flat(r.Brief) {
 		carried[c.settled()] = true
 	}
-	// The digest's own id follows its entries; they are what counts.
-	for _, c := range flat(cards) {
-		if c.Rule != digestRule && !carried[c.settled()] {
-			return true, nil
+	return carried
+}
+
+// lateQuestionID starts the id of the question lateCards asks on the run's page.
+const lateQuestionID = "exec-late-"
+
+// lateCards takes up the cards that the decisions file or the plan gained
+// while the review was open, for code the reviewer approved as it is. Their
+// approval stands. A card this run stops for is asked alone, on the run's
+// page; any other is listed at the next review. It returns where the run goes
+// instead of on, or "".
+func (d Deps) lateCards(ctx context.Context, r *Run, tree string, late *briefLate) (Stage, error) {
+	if late == nil {
+		return "", nil
+	}
+	cards, carried := late.cards, r.carried()
+	var ask []BriefCard
+	for _, c := range cards {
+		if c.File != "" && !c.informs() && !carried[c.settled()] && !r.BriefSettled[c.settled()] {
+			ask = append(ask, c)
 		}
 	}
-	return false, nil
+	if len(ask) > 0 {
+		if d.Page == nil {
+			// No run page to ask on: the review that showed the code asks it.
+			fmt.Fprintln(d.Out, "BRIEF  A decision added during the review stops the run. The review opens again with it.")
+			return StageCodeReview, nil
+		}
+		// The answer is the reviewer's word on these cards alone. The review
+		// they approved stays the run's, for a resume and for what reads it
+		// later (the quiz).
+		a, err := d.askOnPage(ctx, r, lateQuestion(ask), true)
+		if err != nil {
+			return "", err
+		}
+		if a.Review {
+			// They want to see the code first: the review opens with the cards.
+			r.Brief, r.BriefFrom = cards, d.briefFrom(r, tree, late.decisions)
+			return StageCodeReview, nil
+		}
+		answer := func(id string) ([]string, string, error) { return a.Steps[id].Picked, a.Steps[id].Typed, nil }
+		if back, _ := d.judgeCards(ctx, r, ask, answer, func(string) bool { return false }); back != nil {
+			r.Notes = append([]string{"The reviewer asked for changes on a decision you added during the review:"}, back...)
+			fmt.Fprintf(d.Out, "BRIEF  %d change(s) asked; back to the build\n", len(back))
+			return StageBuild, nil
+		}
+		// The answers are kept in r.BriefSettled, which is what holds a card.
+	}
+	r.Brief, r.BriefFrom = cards, d.briefFrom(r, tree, late.decisions)
+	listed := 0
+	for _, e := range unsettledEntries(cards) {
+		if !carried[e.settled()] {
+			listed++
+		}
+	}
+	if listed > 0 {
+		fmt.Fprintf(d.Out, "BRIEF  %s added during the review %s listed at the next review.\n", decisionCount(listed), isAre(listed))
+	}
+	return "", nil
+}
+
+// lateQuestion is cards as one question on the run's page, a step per card.
+// Its id is made from theirs, so the same cards ask the same question.
+func lateQuestion(cards []BriefCard) review.QuestionSet {
+	var ids []string
+	q := review.QuestionSet{NoWork: true}
+	for _, c := range cards {
+		step := c.question().Steps[0]
+		step.ID = c.ID
+		step.Prompt = "Added after you opened the review, at " + c.where() + ". " + step.Prompt
+		q.Steps = append(q.Steps, step)
+		ids = append(ids, c.ID)
+	}
+	q.ID = lateQuestionID + hashBytes([]byte(strings.Join(ids, " ")))[:10]
+	return q
 }

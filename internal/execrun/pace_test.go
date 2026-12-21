@@ -238,7 +238,7 @@ func TestPace_SlowRunAsksKinds(t *testing.T) {
 		t.Fatalf("own %q", got)
 	}
 	// Everything but the public API, for the repository.
-	s.reviews.cards = map[string][]string{paceSlow + r.ID: {"A change a user sees", "Stored data and its format", "Architecture", paceKeep}}
+	s.reviews.cards = map[string][]string{paceSlow + r.ID: {"A change to what a user can do", "Stored data and its format", "Architecture", paceKeep}}
 	s.reviews.at = map[string]time.Time{paceSlow + r.ID: time.Now()}
 	for _, c := range r.Brief {
 		if c.Rule != digestRule {

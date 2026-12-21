@@ -14,19 +14,28 @@ import (
 // page's form does.
 func answerOnPage(t *testing.T, s *session, steps map[string]StepPick) <-chan error {
 	t.Helper()
-	done := make(chan error, 1)
+	done, _ := answerOnPageWith(t, s, func(step string) StepPick { return steps[step] })
+	return done
+}
+
+// answerOnPageWith is answerOnPage with each step's answer from pick. asked is
+// the question, once done gave its result.
+func answerOnPageWith(t *testing.T, s *session, pick func(step string) StepPick) (<-chan error, *review.QuestionSet) {
+	t.Helper()
+	done, asked := make(chan error, 1), &review.QuestionSet{}
 	go func() {
 		deadline := time.Now().Add(10 * time.Second)
 		for time.Now().Before(deadline) {
 			if q, ok := s.store.PendingQuestion(s.id); ok {
-				done <- s.store.AnswerQuestion(s.id, q.ID, func(step string) StepPick { return steps[step] })
+				*asked = q
+				done <- s.store.AnswerQuestion(s.id, q.ID, pick)
 				return
 			}
 			time.Sleep(5 * time.Millisecond)
 		}
 		done <- errors.New("the run never asked on its page")
 	}()
-	return done
+	return done, asked
 }
 
 // A pause with no work to show asks on the run's page: no review opens, the

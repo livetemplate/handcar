@@ -160,8 +160,8 @@ type RepoState struct {
 	MergeTree string `json:"merge_tree,omitempty"`
 	// SeenSend is the To be committed and pushed card of that approval.
 	SeenSend string `json:"seen_send,omitempty"`
-	// Draft says the pull request was opened as a draft, and is marked ready
-	// at the merge.
+	// Draft says an older handcar opened the pull request as a draft, which is
+	// still marked ready at the merge.
 	Draft bool `json:"draft,omitempty"`
 	// Reviewed is the last commit the reviewer approved; any after it were
 	// pushed for a bot, and the merge page shows them.

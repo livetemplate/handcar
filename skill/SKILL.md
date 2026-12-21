@@ -639,10 +639,11 @@ JSON
   option you would pick. The reviewer can always type their own answer, so don't add
   an "other" option.
 - **Say how much it matters** with `"level"`:
-  - `high`: a change to what a user of the product sees or can do, a public
-    API, stored data, the architecture or the scope.
-  - `medium` (the default): a choice between two designs inside the code.
-  - `low`: tests, wording, a refactor or tooling.
+  - `high`: a change to what a user of the product can do or to a flow they
+    follow, a public API, stored data, the architecture or the scope.
+  - `medium` (the default): a choice between two designs inside the code, or a
+    change to the text or the layout a user sees.
+  - `low`: tests, comments, a refactor or tooling.
 
   In a `handcar exec` run only a high question stops the reviewer. For a medium
   or low one, take the option you would recommend. Note it in the run's

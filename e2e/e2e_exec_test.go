@@ -104,6 +104,7 @@ func (e *execRun) exec(args ...string) string {
 // asking is an exec call that waits on a question on the run's page.
 type asking struct {
 	e    *execRun
+	cmd  *exec.Cmd
 	out  *bytesBuf
 	done chan error
 }
@@ -114,7 +115,7 @@ func (e *execRun) execAsking(args ...string) (*asking, string) {
 	e.t.Helper()
 	cmd := exec.Command(e.binary, append([]string{"exec"}, args...)...)
 	cmd.Env = e.env
-	a := &asking{e: e, out: newBytesBuf(), done: make(chan error, 1)}
+	a := &asking{e: e, cmd: cmd, out: newBytesBuf(), done: make(chan error, 1)}
 	cmd.Stdout, cmd.Stderr = a.out, a.out
 	if err := cmd.Start(); err != nil {
 		e.t.Fatal(err)
@@ -135,6 +136,15 @@ func (e *execRun) execAsking(args ...string) (*asking, string) {
 	}
 	e.t.Fatalf("handcar exec %v never asked on the run's page:\n%s", args, a.out)
 	return nil, ""
+}
+
+// kill stops the call while it waits, as a closed terminal does.
+func (a *asking) kill() {
+	a.e.t.Helper()
+	if err := a.cmd.Process.Kill(); err != nil {
+		a.e.t.Fatal(err)
+	}
+	<-a.done
 }
 
 // wait is what the call printed, once the answer let it finish.
