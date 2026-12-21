@@ -258,6 +258,10 @@ type Run struct {
 	Choices []PlanChoice `json:"choices,omitempty"`
 	// PlanPaths is the files and folders the approved plan names (scope.go).
 	PlanPaths []string `json:"plan_paths,omitempty"`
+	// PlanSteps is the steps of the approved plan's progress tracker, by
+	// their text (PlanItems). A step not among them was added after the
+	// approval. Nil for a run approved before this was kept.
+	PlanSteps []string `json:"plan_steps,omitempty"`
 	// Ask is the lowest level of card that stops the run (AskHigh when
 	// empty), and ReviewAt where it is reviewed; see goeson.go.
 	// CheckedTree is the tree of the work the checks last passed on.
@@ -856,6 +860,7 @@ func (m Machine) Drive(ctx context.Context, id string) (*Run, error) {
 		if !next.known() {
 			return r, fmt.Errorf("%s: action named an unknown next stage %q", r.Stage, next)
 		}
+		from := StepOf(r) // before a pause is cleared: it names the step it stopped
 		if r.Stage == StagePaused && next != StageGoalChange {
 			// The reviewer has ruled; the pause is over. A goal change keeps it
 			// until the new goal is approved: approved unchanged, it asks again.
@@ -867,7 +872,7 @@ func (m Machine) Drive(ctx context.Context, id string) (*Run, error) {
 			r.Redos = 0
 		}
 		if next != r.Stage {
-			m.Store.record(r.ID, Entry{Stage: next})
+			m.Store.record(r.ID, Entry{Stage: next, From: r.Stage, Back: moveBack(r, from, next)})
 		}
 		// The task that was handed out is settled: accepted, or to be redone.
 		r.Stage, r.Handed = next, false

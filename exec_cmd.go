@@ -58,8 +58,11 @@ that, also on next and resume.
 Each review's link is printed. When the review's address is this machine, exec
 also opens it in your browser; --no-open turns that off.
 
-Nothing is committed unless you choose it at the code review. Nothing is
-pushed until you approve a last review of the commits and the pull request text.
+Nothing is committed unless you choose it at the code review. With
+--review before-push, nothing is pushed until you approve a last review of the
+commits and the pull request text. With the default, --review before-merge,
+exec pushes the approved commit as a draft pull request with no last review.
+You see it all at the review before the merge.
 `
 
 // execSubcommands are the words that name a subcommand of exec.

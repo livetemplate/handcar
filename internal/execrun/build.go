@@ -181,6 +181,9 @@ func (d Deps) check(ctx context.Context, r *Run) (Stage, error) {
 		}
 		failures = append(failures, failure)
 	}
+	if steps := unexplainedSteps(d.plan(r), r.PlanSteps); steps != nil {
+		failures = append(failures, "These steps of the plan's Progress were added after the reviewer approved the plan, with no reason: `"+strings.Join(steps, "`, `")+"`. Give each its reason at its end, as `- [ ] <step> (added: <reason>)`, in "+d.path(r, planFile)+".")
+	}
 	links, err := d.localLinks(ctx, r)
 	if err != nil {
 		return "", err
@@ -788,4 +791,16 @@ func shellCmd(ctx context.Context, dir, command string) *exec.Cmd {
 	killsTree(cmd)
 	cmd.WaitDelay = 10 * time.Second
 	return cmd
+}
+
+// unexplainedSteps is the steps added to plan after the reviewer approved
+// the steps in approved, with no reason given.
+func unexplainedSteps(plan string, approved []string) []string {
+	var out []string
+	for _, it := range AddedSteps(plan, approved) {
+		if it.Added == "" {
+			out = append(out, it.Text)
+		}
+	}
+	return out
 }

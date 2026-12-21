@@ -333,7 +333,7 @@ func TestE2E_RunPageAskMe(t *testing.T) {
 		t.Fatalf("the choice waiting for the run: %+v %v", c, ok)
 	}
 	// Save for this repository shows that it took: the button gives way to a
-	// note, and it stays after the page reloads itself.
+	// note, and it stays after a reload.
 	const saveBtn = `.rp-pace .question-actions button`
 	tapIn(t, p, saveBtn, "Save for this repository", diag)
 	// The tap posts a form and the page navigates, so a poll can be cut off:

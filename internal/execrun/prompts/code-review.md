@@ -50,6 +50,11 @@ and a new text after their approval, before the merge.
 with the messages in {{.CommitMsg}} and pushes it, with no last review. A card
 on the review shows them those messages. When you change the work, keep each
 message true to it.
+{{else if .GoesOn}}Their approval is the Commit and push button. A later task asks you
+for the commit and the pull request text. handcar then pushes the branch and
+opens the pull request as a draft, with no last review. The reviewer sees the
+work again at the review before the merge, and their approval there marks the
+draft ready.
 {{else}}Their approval is the Commit button. Nothing is pushed then: a last review
 comes after your commit.
 {{end}}

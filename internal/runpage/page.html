@@ -3,13 +3,13 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-{{if not (or .FileName .Question)}}{{if .Waiting}}<meta http-equiv="refresh" content="5">{{else}}<meta http-equiv="refresh" content="5; url=/">{{end}}{{end}}
-<title>{{.Title}} · {{.Run.ID}}</title>
+<title>{{.Title}} · {{.RunID}}</title>
 <link rel="icon" href="/icon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="/pico.min.css">
 <link rel="stylesheet" href="/handcar.css">
 <link rel="stylesheet" href="/syntax.css">
-<style>
+{{if .Live}}<link rel="stylesheet" href="/_run/livetemplate.css">
+{{end}}<style>
 html,body{margin:0;padding:0}
 /* The review paints its layout, not the body; this page has no layout, so the
    themed wrapper is a box that fills the screen. */
@@ -61,34 +61,55 @@ header.bar.rp-bar{flex-wrap:nowrap}
 .rp-pace .question-actions{margin:.6rem 0 0}
 .rp-raised{margin:.8rem 0 0;padding:.6rem .8rem;border-left:3px solid var(--accent);background:color-mix(in srgb,var(--accent) 8%,var(--surface));border-radius:var(--radius-md)}
 .rp-raised p{margin:0}
+.rp-rounds{margin:0 0 1rem}
+.rp-round{margin:0 0 .6rem;padding:.5rem .7rem;border:1px solid var(--pr-comment-bd);border-radius:var(--radius-md)}
+.rp-round .h{display:flex;justify-content:space-between;gap:.5rem}
+.rp-round p{margin:.2rem 0 0}
+.rp-round .now{color:var(--accent)}
+.rp-round details{margin:.4rem 0 0}
+.rp-round details pre{margin:.3rem 0 0}
+.rp-steps ol{list-style:none;padding:0;margin:.4rem 0 0}
+.rp-steps li{display:flex;gap:.5rem;padding:.2rem 0}
+.rp-steps .ok .m{color:var(--pr-add)}
+.rp-steps .now .m,.rp-steps .now b{color:var(--accent)}
+.rp-steps .add{color:var(--accent);font-weight:600}
 .rp-raised .rp-undo{display:inline;width:auto;margin:0;padding:0;border:0;background:none;color:var(--accent);font:inherit;text-decoration:underline;cursor:pointer}
 </style>
 </head>
-<body>
+<body data-lvt-heartbeat-ms="10000">
 <div class="theme-root" data-scheme="{{.Theme.Scheme}}"{{with .Theme.Mode}} data-mode="{{.}}"{{end}}>
-<header class="bar rp-bar"><span class="rp-run">{{.Run.ID}} · branch {{.Run.Branch}}</span>
+{{with .Opening}}<meta http-equiv="refresh" content="0; url={{.}}">
+{{end}}<header class="bar rp-bar"><span class="rp-run">{{.RunID}} · branch {{.Branch}}</span>
 {{- if .CanTheme}}<div class="tb-group tb-prefs">
-<form method="POST" action="/_run/theme"><input type="hidden" name="back" value="{{.Back}}"><button type="submit" name="cycle" value="scheme" class="tb-btn" title="Color scheme: {{.Theme.SchemeLabel}}. Next: {{.Theme.NextSchemeLabel}}">{{block "iconPalette" .}}{{end}}<span class="tb-word">{{.Theme.SchemeLabel}}</span></button></form>
-<form method="POST" action="/_run/theme"><input type="hidden" name="back" value="{{.Back}}"><button type="submit" name="cycle" value="mode" class="tb-btn" title="Mode: {{.Theme.ModeLabel}}. Next: {{.Theme.NextModeLabel}}">{{if eq .Theme.Mode "light"}}{{block "iconThemeLight" .}}{{end}}{{else if eq .Theme.Mode "dark"}}{{block "iconThemeDark" .}}{{end}}{{else}}{{block "iconThemeSystem" .}}{{end}}{{end}}<span class="tb-word">{{.Theme.ModeLabel}}</span></button></form>
+<form method="POST" action="/_run/theme" lvt-form:no-intercept><input type="hidden" name="back" value="{{.Back}}"><button type="submit" name="cycle" value="scheme" class="tb-btn" title="Color scheme: {{.Theme.SchemeLabel}}. Next: {{.Theme.NextSchemeLabel}}">{{block "iconPalette" .}}{{end}}<span class="tb-word">{{.Theme.SchemeLabel}}</span></button></form>
+<form method="POST" action="/_run/theme" lvt-form:no-intercept><input type="hidden" name="back" value="{{.Back}}"><button type="submit" name="cycle" value="mode" class="tb-btn" title="Mode: {{.Theme.ModeLabel}}. Next: {{.Theme.NextModeLabel}}">{{if eq .Theme.Mode "light"}}{{block "iconThemeLight" .}}{{end}}{{else if eq .Theme.Mode "dark"}}{{block "iconThemeDark" .}}{{end}}{{else}}{{block "iconThemeSystem" .}}{{end}}{{end}}<span class="tb-word">{{.Theme.ModeLabel}}</span></button></form>
 </div>{{end}}</header>
 <main class="rp">
 {{if .FileName}}
-<p><a href="/_run/">‹ Timeline</a>{{if .Waiting}} · <a href="{{.Open}}">Back to the review</a>{{end}}</p>
+<p><a href="/_run/" lvt-nav:no-intercept>‹ Timeline</a>{{if .Waiting}} · <a href="{{.Open}}" lvt-nav:no-intercept>Back to the review</a>{{end}}</p>
 <h1>{{.FileName}}</h1>
 <article class="md-rendered">{{.FileHTML}}</article>
-{{if and .Waiting (eq .FileName "questions.md")}}<a role="button" class="contrast rp-go" href="{{.Open}}">Answer in the review</a>
+{{if and .Waiting (eq .FileName "questions.md")}}<a role="button" class="contrast rp-go" href="{{.Open}}" lvt-nav:no-intercept>Answer in the review</a>
 {{end}}{{else}}
 {{with .Status}}<div class="rp-status is-{{.Who}}" role="status"><b>{{.Head}}</b><small>{{.Detail}}</small></div>
-{{end}}{{if .PlanTotal}}<div class="rp-plan"><small>Plan: {{.PlanDone}} of {{.PlanTotal}} steps done</small><div class="rp-prog" role="progressbar" aria-label="The plan's progress" aria-valuemin="0" aria-valuemax="{{.PlanTotal}}" aria-valuenow="{{.PlanDone}}"><i style="width:{{.PlanPercent}}%"></i></div></div>
+{{end}}{{if .PlanTotal}}<details class="rp-plan rp-steps"><summary><small>Plan: {{.PlanDone}} of {{.PlanTotal}} steps done</small><div class="rp-prog" role="progressbar" aria-label="The plan's progress" aria-valuemin="0" aria-valuemax="{{.PlanTotal}}" aria-valuenow="{{.PlanDone}}"><i style="width:{{.PlanPercent}}%"></i></div></summary>
+<ol>{{range .PlanSteps}}<li class="{{.Class}}"><span class="m">{{.Mark}}</span><div>{{if .Added}}<span class="add" title="Added after you approved the plan">+</span> {{end}}{{if eq .Class "now"}}<b>{{.Text}}</b>{{else}}{{.Text}}{{end}}{{if .Added}}<br><small>added: {{.Reason}}</small>{{end}}</div></li>
+{{end}}</ol>
+</details>
 {{end}}<ol>
 {{range .Steps}}<li class="{{.Class}}"><span class="m">{{.Mark}}</span><div class="h"><b>{{.Name}}</b><small>{{.Note}}</small></div></li>
 {{end}}</ol>
-{{if .Waiting}}<a role="button" class="contrast rp-go" href="{{.Open}}">Open what is waiting</a>
-{{else if .Question}}{{with .Note}}<article class="md-rendered">{{.}}</article>
+{{if .Rounds}}<div class="rp-rounds">
+{{range .Rounds}}<div class="rp-round"><div class="h"><b>Round {{.N}}</b><small>{{.Total}}</small></div>
+<p><small>{{range $i, $s := .Steps}}{{if $i}} · {{end}}{{if .Now}}<span class="now">{{.Name}} {{.Time}}</span>{{else}}{{.Name}} {{.Time}}{{end}}{{end}}</small></p>
+{{if .Back}}<details><summary>{{.Back}}</summary><small>At {{.At}}.{{if .Detail}} The agent was told:{{end}}</small>{{with .Detail}}<pre>{{.}}</pre>{{end}}</details>{{end}}</div>
+{{end}}</div>
+{{end}}{{if .Waiting}}<a role="button" class="contrast rp-go" href="{{.Open}}" lvt-nav:no-intercept>Open what is waiting</a>
+{{else if .QuestionID}}{{with .Note}}<article class="md-rendered">{{.}}</article>
 {{end}}<div class="question-card">
 <header><span class="sg-label">{{block "iconQuiz" .}}{{end}} question</span>{{if gt (len .Ask) 1}} <small class="sg-group-tag">{{len .Ask}} questions</small>{{end}}</header>
-<form class="ask" method="POST" action="/_run/answer">
-<input type="hidden" name="id" value="{{.Question.ID}}">
+<form class="ask" method="POST" action="/_run/answer" data-key="ask-{{.QuestionID}}" lvt-ignore lvt-form:no-intercept>
+<input type="hidden" name="id" value="{{.QuestionID}}">
 {{range .Ask}}<p class="question-prompt">{{.Prompt}}{{if .Multi}} <small class="question-hint">Pick any.</small>{{end}}</p>
 <div class="question-options">
 {{$step := .}}{{range .Options}}<label class="question-option{{if .Recommended}} is-recommended{{end}}"><input type="{{if $step.Multi}}checkbox{{else}}radio{{end}}" name="s:{{$step.ID}}" value="{{.Label}}"><span class="question-box{{if not $step.Multi}} is-radio{{end}}" aria-hidden="true"></span><span class="question-option-label">{{.Label}}</span>{{if .Recommended}}<span class="question-rec">Recommended</span>{{end}}{{with .Detail}}<span class="question-option-detail">{{.}}</span>{{end}}</label>
@@ -99,27 +120,28 @@ header.bar.rp-bar{flex-wrap:nowrap}
 <small>Review the code opens this question beside the branch's code. Comments you leave there are the agent's instructions.</small>
 </form>
 </div>
-{{else if and (eq .Run.Stage "watch") (not .Run.PR)}}<p>No host: the branch is pushed, and the run waits for someone to put the change on {{or .Run.BaseBranch "its base branch"}}. The run never merges it.</p>
-{{else if eq .Run.Stage "done"}}{{with .Run.PR}}<p>The pull request is open: <a href="{{.}}" target="_blank" rel="noopener noreferrer">{{.}}</a></p>{{else}}<p>The change is sent.</p>{{end}}
-{{else if eq .Run.Stage "abandoned"}}<p>This run was abandoned. Its branch and worktree are kept.</p>
-{{else if eq .Run.Stage "paused"}}<p><small>The run is paused. {{.Run.PausedReason}} Its question opens on this page when the agent asks it.</small></p>
-{{else if .Run.WaitRelease}}<p><small>{{range $i, $n := .Run.WaitRelease.Merged}}{{if $i}} and {{end}}{{$n}}{{end}} is merged and not released yet. When a release tag holds the change, the run goes on by itself. This page reloads itself.</small></p>
-{{else}}<p><small>Nothing needs you. This page reloads itself.</small></p>{{end}}
+{{else if and (eq .Stage "watch") (not .PR)}}<p>No host: the branch is pushed, and the run waits for someone to put the change on {{or .BaseBranch "its base branch"}}. The run never merges it.</p>
+{{else if eq .Stage "done"}}{{with .PR}}<p>The pull request is open: <a href="{{.}}" target="_blank" rel="noopener noreferrer">{{.}}</a></p>{{else}}<p>The change is sent.</p>{{end}}
+{{else if eq .Stage "abandoned"}}<p>This run was abandoned. Its branch and worktree are kept.</p>
+{{else if eq .Stage "paused"}}<p><small>The run is paused. {{.PausedReason}} Its question opens on this page when the agent asks it.</small></p>
+{{else if .WaitMerged}}<p><small>{{range $i, $n := .WaitMerged}}{{if $i}} and {{end}}{{$n}}{{end}} is merged and not released yet. When a release tag holds the change, the run goes on by itself. This page updates by itself.</small></p>
+{{else}}<p><small>Nothing needs you.{{if .Draft}} The pull request is a draft. It is marked ready when you approve the merge.{{end}} This page updates by itself.</small></p>{{end}}
 {{with .Last}}<p><small>Latest</small><br>{{.}}</p>{{end}}
 {{if .Pace}}<div class="question-card rp-pace">
 <header><span class="sg-label">Ask me</span> <small class="sg-group-tag">what stops this run for you</small></header>
-<form class="rp-ask" method="POST" action="/_run/ask">
+<form class="rp-ask" method="POST" action="/_run/ask" lvt-form:no-intercept>
 <div class="question-options">
 {{range .Pace}}<button type="submit" name="level" value="{{.Level}}" class="question-option{{if .On}} is-on{{end}}"{{if .On}} aria-pressed="true"{{end}}><span class="question-box is-radio" aria-hidden="true"></span><span class="question-option-label">{{.Label}}</span><span class="question-option-detail">{{.Note}}</span></button>
 {{end}}</div>
 </form>
-<form class="rp-ask" method="POST" action="/_run/ask">{{range .Pace}}{{if .On}}<input type="hidden" name="level" value="{{.Level}}"><input type="hidden" name="keep" value="1">{{if $.PaceNote}}<p class="rp-saved"><small>{{$.PaceNote}}</small></p>{{else}}<div class="question-actions"><button type="submit" class="secondary outline">Save "{{.Label}}" for this repository</button></div>{{end}}{{end}}{{end}}</form>
-{{with .Raised}}<form class="rp-raised" method="POST" action="/_run/ask"><p>{{.}} <button type="submit" name="undo" value="1" class="rp-undo">Undo</button></p></form>
+<form class="rp-ask" method="POST" action="/_run/ask" lvt-form:no-intercept>{{range .Pace}}{{if .On}}<input type="hidden" name="level" value="{{.Level}}"><input type="hidden" name="keep" value="1">{{if $.PaceNote}}<p class="rp-saved"><small>{{$.PaceNote}}</small></p>{{else}}<div class="question-actions"><button type="submit" class="secondary outline">Save "{{.Label}}" for this repository</button></div>{{end}}{{end}}{{end}}</form>
+{{with .Raised}}<form class="rp-raised" method="POST" action="/_run/ask" lvt-form:no-intercept><p>{{.}} <button type="submit" name="undo" value="1" class="rp-undo">Undo</button></p></form>
 {{end}}</div>
 {{end}}
-<nav><a href="/_run/goal">Goal</a><a href="/_run/plan">Plan</a><a href="/_run/decisions">Decisions</a></nav>
+<nav><a href="/_run/goal" lvt-nav:no-intercept>Goal</a><a href="/_run/plan" lvt-nav:no-intercept>Plan</a><a href="/_run/decisions" lvt-nav:no-intercept>Decisions</a></nav>
 {{end}}
 </main>
 </div>
-</body>
+{{if .Live}}<script defer src="/_run/livetemplate-client.js"></script>
+{{end}}</body>
 </html>

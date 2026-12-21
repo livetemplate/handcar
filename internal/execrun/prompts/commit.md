@@ -24,7 +24,11 @@ the title and the description:
 {{.}}
 {{end}}
 {{template "writing.md" .}}
-handcar makes no commit itself. It checks that the last commit holds exactly
+{{if .GoesOn}}handcar makes no commit itself. It checks that the last commit holds exactly
+what the reviewer approved, then pushes the branch and opens the pull request
+as a draft, with no last review. The reviewer reads your commits and this text
+at the review before the merge, and their approval there marks the draft
+ready. Do not push or open a pull request yourself.{{else}}handcar makes no commit itself. It checks that the last commit holds exactly
 what the reviewer approved, then shows the reviewer your commits and this text
 in a last review. Only their approval there pushes the branch and opens the
-pull request. Do not push or open a pull request yourself.
+pull request. Do not push or open a pull request yourself.{{end}}

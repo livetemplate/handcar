@@ -9,10 +9,12 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/livetemplate/handcar/internal/assets"
 	"github.com/livetemplate/handcar/internal/execrun"
 	"github.com/livetemplate/handcar/internal/execrun/execruntest"
 	rq "github.com/livetemplate/handcar/internal/review"
@@ -51,7 +53,7 @@ func newPage(t *testing.T) *page {
 	if err != nil {
 		t.Fatal(err)
 	}
-	srv := httptest.NewServer(Server{Store: store, ID: r.ID, Token: "secret", Files: http.NotFoundHandler(), Prefs: filepath.Join(t.TempDir(), "ui-prefs.json")})
+	srv := httptest.NewServer(&Server{Store: store, ID: r.ID, Token: "secret", Files: http.NotFoundHandler(), Prefs: filepath.Join(t.TempDir(), "ui-prefs.json")})
 	t.Cleanup(srv.Close)
 	jar, _ := cookiejar.New(nil)
 	return &page{t: t, store: store, id: r.ID, url: srv.URL, c: &http.Client{Jar: jar}}
@@ -276,7 +278,7 @@ func TestRunPage_ChecksAfterApprovalAreTheCommit(t *testing.T) {
 func TestRunPage_StylesheetsFollowTheReview(t *testing.T) {
 	p := newPage(t)
 	own := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { _, _ = io.WriteString(w, "own "+r.URL.Path) })
-	srv := httptest.NewServer(Server{Store: p.store, ID: p.id, Token: "secret", Files: own})
+	srv := httptest.NewServer(&Server{Store: p.store, ID: p.id, Token: "secret", Files: own})
 	t.Cleanup(srv.Close)
 	p.url = srv.URL
 	p.do("GET", "/?token=secret", "")
@@ -566,5 +568,94 @@ func TestRunPage_AskMe(t *testing.T) {
 	}
 	if _, _, body = p.do("GET", "/_run/", ""); strings.Contains(body, `action="/_run/ask"`) {
 		t.Error("a finished run still offers the setting")
+	}
+}
+
+// upgrade asks for the timeline's socket, with origin as its Origin, and
+// returns the status code.
+func (p *page) upgrade(origin string) int {
+	p.t.Helper()
+	req, _ := http.NewRequest("GET", p.url+"/_run/", nil)
+	for k, v := range map[string]string{"Connection": "Upgrade", "Upgrade": "websocket", "Sec-WebSocket-Version": "13", "Sec-WebSocket-Key": "dGhlIHNhbXBsZSBub25jZQ=="} {
+		req.Header.Set(k, v)
+	}
+	if origin != "" {
+		req.Header.Set("Origin", origin)
+	}
+	res, err := p.c.Do(req)
+	if err != nil {
+		p.t.Fatal(err)
+	}
+	res.Body.Close()
+	return res.StatusCode
+}
+
+// The timeline's socket opens only for a holder of the run's token, from a
+// page of this server.
+func TestRunPage_SocketGate(t *testing.T) {
+	p := newPage(t)
+	if code := p.upgrade(p.url); code != http.StatusForbidden {
+		t.Errorf("a socket with no token: %d", code)
+	}
+	if code, _, _ := p.do("GET", "/?token=secret", ""); code != 200 {
+		t.Fatalf("the timeline: %d", code)
+	}
+	for _, origin := range []string{"", "http://evil.example", "null"} {
+		if code := p.upgrade(origin); code != http.StatusForbidden {
+			t.Errorf("a socket from origin %q: %d", origin, code)
+		}
+	}
+	if code := p.upgrade(p.url); code != http.StatusSwitchingProtocols {
+		t.Errorf("the page's own socket: %d", code)
+	}
+	// Neither the page nor its socket sets livetemplate's group cookie: the
+	// forwarded review keys its own sessions by it.
+	u, _ := url.Parse(p.url)
+	for _, c := range p.c.Jar.Cookies(u) {
+		if c.Name == "livetemplate-id" {
+			t.Errorf("the run page set %s", c)
+		}
+	}
+}
+
+var scriptTag = regexp.MustCompile(`(?is)<script\b[^>]*>`)
+
+// The page runs the livetemplate client and nothing else: no script of its
+// own, no handler in an attribute, and no reload on a timer.
+func TestRunPage_OnlyClientScript(t *testing.T) {
+	p := newPage(t)
+	_, _, body := p.do("GET", "/?token=secret", "")
+	tags := scriptTag.FindAllString(body, -1)
+	if len(tags) != 1 || !strings.Contains(tags[0], `src="`+clientPath+`"`) || strings.Count(body, "</script>") != 1 || !strings.Contains(body, "<script defer src=\""+clientPath+"\"></script>") {
+		t.Errorf("the scripts: %v", tags)
+	}
+	if regexp.MustCompile(`(?i)\son[a-z]+=`).MatchString(body) || strings.Contains(body, "javascript:") {
+		t.Errorf("the page has script in an attribute:\n%s", body)
+	}
+	if strings.Contains(body, `http-equiv="refresh"`) || strings.Contains(body, "reloads itself") {
+		t.Errorf("the page still reloads itself:\n%s", body)
+	}
+	if code, _, js := p.do("GET", clientPath, ""); code != 200 || js != string(assets.ClientJS()) {
+		t.Errorf("the client: %d, %d bytes", code, len(js))
+	}
+}
+
+// A review the run page forwards keeps its own client and its own page: the
+// run page's client is under /_run/ alone.
+func TestRunPage_ReviewKeepsItsClient(t *testing.T) {
+	p := newPage(t)
+	one := newStop(t, "one")
+	p.stopsAt(execrun.StageCodeReview, one, "t1")
+	_, path, body := p.do("GET", "/?token=secret", "")
+	if !strings.HasPrefix(path, "/s/") || body != "one /" {
+		t.Fatalf("the review: %s %q", path, body)
+	}
+	for _, at := range []string{"/livetemplate-client.js", path + "livetemplate-client.js", "/livetemplate.css"} {
+		if _, _, got := p.do("GET", at, ""); !strings.HasPrefix(got, "one /livetemplate") {
+			t.Errorf("%s is not the review's own: %.80q", at, got)
+		}
+	}
+	if _, _, js := p.do("GET", clientPath, ""); js != string(assets.ClientJS()) {
+		t.Errorf("the run page's client is not under %s", clientPath)
 	}
 }

@@ -3,6 +3,7 @@ package execrun
 import (
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 )
@@ -78,6 +79,32 @@ var planStep = regexp.MustCompile(`^\s*[-*] \[([ xX])\] `)
 // PlanProgress counts the steps of a plan's progress tracker: its task-list
 // lines, and how many of them are ticked. Lines in a code block are not steps.
 func PlanProgress(plan string) (done, total int) {
+	for _, it := range PlanItems(plan) {
+		total++
+		if it.Done {
+			done++
+		}
+	}
+	return done, total
+}
+
+// PlanItem is one step of a plan's progress tracker.
+type PlanItem struct {
+	// Text is the step without its box and without the reason it was added.
+	Text string
+	Done bool
+	// Added is the reason the agent gave for a step it added after the
+	// approval, written at the end of the step as "(added: <reason>)".
+	Added string
+}
+
+// addedStep is the reason at the end of a step the agent added.
+var addedStep = regexp.MustCompile(`\s*\(added:\s*([^)]*)\)\s*$`)
+
+// PlanItems is the steps of a plan's progress tracker, in order. Lines in a
+// code block are not steps.
+func PlanItems(plan string) []PlanItem {
+	var out []PlanItem
 	fenced := false
 	for line := range strings.Lines(plan) {
 		if t := strings.TrimSpace(line); strings.HasPrefix(t, "```") || strings.HasPrefix(t, "~~~") {
@@ -87,12 +114,41 @@ func PlanProgress(plan string) (done, total int) {
 		if fenced {
 			continue
 		}
-		if m := planStep.FindStringSubmatch(line); m != nil {
-			total++
-			if m[1] != " " {
-				done++
-			}
+		m := planStep.FindStringSubmatchIndex(line)
+		if m == nil {
+			continue
+		}
+		it := PlanItem{Text: strings.TrimSpace(line[m[1]:]), Done: line[m[2]:m[3]] != " "}
+		if a := addedStep.FindStringSubmatchIndex(it.Text); a != nil {
+			it.Added = strings.TrimSpace(it.Text[a[2]:a[3]])
+			it.Text = strings.TrimSpace(it.Text[:a[0]])
+		}
+		out = append(out, it)
+	}
+	return out
+}
+
+// planStepTexts is the text of each step of plan's progress tracker.
+func planStepTexts(plan string) []string {
+	var out []string
+	for _, it := range PlanItems(plan) {
+		out = append(out, it.Text)
+	}
+	return out
+}
+
+// AddedSteps is the steps of plan that are not among approved, the steps of
+// the plan the reviewer approved. None when approved is nil: the run kept no
+// list.
+func AddedSteps(plan string, approved []string) []PlanItem {
+	if approved == nil {
+		return nil
+	}
+	var out []PlanItem
+	for _, it := range PlanItems(plan) {
+		if !slices.Contains(approved, it.Text) {
+			out = append(out, it)
 		}
 	}
-	return done, total
+	return out
 }
