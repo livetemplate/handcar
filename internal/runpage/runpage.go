@@ -31,6 +31,7 @@ import (
 	"time"
 
 	"github.com/livetemplate/handcar/gitdiff"
+	"github.com/livetemplate/handcar/internal/assets"
 	"github.com/livetemplate/handcar/internal/execrun"
 	"github.com/livetemplate/handcar/internal/library"
 	"github.com/livetemplate/handcar/internal/proxy"
@@ -85,16 +86,35 @@ type Server struct {
 	// each load, so it looks like their reviews, and its two theme buttons
 	// write it. Empty means the default theme and no buttons.
 	Prefs string
+
+	once    sync.Once // makes live
+	live    *live
+	liveErr error
 }
 
-var icons sync.Once
+var (
+	icons     sync.Once
+	iconsText string
+)
 
 // UseIcons gives the page the review's icons: text holds their templates, by
 // the names the review uses. Call it before the first page is served; without
 // it the page's buttons show their words alone.
 func UseIcons(text string) (err error) {
-	icons.Do(func() { _, err = pageTemplate.Parse(text) })
+	icons.Do(func() {
+		if _, err = pageTemplate.Parse(text); err == nil {
+			iconsText = text
+		}
+	})
 	return err
+}
+
+// iconText is the icons' templates, or a comment when there are none.
+func iconText() string {
+	if iconsText == "" {
+		return "{{/* no icons */}}"
+	}
+	return iconsText
 }
 
 // review is the review that is waiting, if one is.
@@ -109,7 +129,7 @@ func digest(s string) string {
 	return hex.EncodeToString(sum[:6])
 }
 
-func (s Server) current(r *execrun.Run) (review, bool) {
+func (s *Server) current(r *execrun.Run) (review, bool) {
 	if !r.Stage.Review() || r.ReviewLink == "" {
 		return review{}, false
 	}
@@ -130,7 +150,7 @@ func (s Server) current(r *execrun.Run) (review, bool) {
 	return review{id: digest(token), host: u.Host, token: token}, true
 }
 
-func (s Server) cookie() string { return "handcar-run-" + digest(s.Token) }
+func (s *Server) cookie() string { return "handcar-run-" + digest(s.Token) }
 
 func equal(a, b string) bool { return subtle.ConstantTimeCompare([]byte(a), []byte(b)) == 1 }
 
@@ -147,7 +167,7 @@ func sameOrigin(r *http.Request) bool {
 	return err == nil && strings.EqualFold(u.Host, r.Host)
 }
 
-func (s Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Referrer-Policy", "same-origin")
 	reading := r.Method == http.MethodGet || r.Method == http.MethodHead
 	upgrade := r.Header.Get("Upgrade") != ""
@@ -190,6 +210,24 @@ func (s Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	switch {
+	case path == clientPath && reading:
+		serveAsset(w, "application/javascript", assets.ClientJS())
+	case path == clientCSSPath && reading:
+		serveAsset(w, "text/css", assets.ClientCSS())
+	case path == "/_run/" && reading:
+		// The timeline: a live page, its socket included.
+		h, err := s.liveHandler()
+		if err != nil {
+			http.Error(w, "The run's page could not be shown: "+err.Error(), http.StatusInternalServerError)
+			return
+		}
+		if !upgrade {
+			// The socket's upgrade takes the raw connection; a page's
+			// response must not set livetemplate's group cookie, which the
+			// forwarded review reads as its own.
+			w = &noGroupCookie{ResponseWriter: w}
+		}
+		h.ServeHTTP(w, r)
 	case path == answerPath && r.Method == http.MethodPost:
 		s.answer(w, r, run, now, live)
 	case path == themePath && r.Method == http.MethodPost:
@@ -211,7 +249,7 @@ func (s Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			http.Redirect(w, r, "/s/"+now.id+"/", http.StatusSeeOther)
 			return
 		}
-		s.page(w, run, "", now, false, "")
+		http.Redirect(w, r, "/_run/?"+followParam+"=1", http.StatusSeeOther)
 	case strings.HasPrefix(path, "/s/"):
 		id, rest, _ := strings.Cut(strings.TrimPrefix(path, "/s/"), "/")
 		if !live || id != now.id {
@@ -234,9 +272,21 @@ func (s Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// The livetemplate client and its stylesheet, under /_run/ so they never
+// stand for a forwarded review's own files.
+const (
+	clientPath    = "/_run/livetemplate-client.js"
+	clientCSSPath = "/_run/livetemplate.css"
+)
+
+func serveAsset(w http.ResponseWriter, kind string, data []byte) {
+	w.Header().Set("Content-Type", kind)
+	_, _ = w.Write(data)
+}
+
 // forward passes the request to the review, which knows it by its own token
 // and its own origin: this server has checked both.
-func (s Server) forward(w http.ResponseWriter, r *http.Request, to review, path string) {
+func (s *Server) forward(w http.ResponseWriter, r *http.Request, to review, path string) {
 	target := &url.URL{Scheme: "http", Host: to.host}
 	rp := &httputil.ReverseProxy{Rewrite: func(p *httputil.ProxyRequest) {
 		p.SetURL(target)
@@ -263,38 +313,52 @@ var pageTemplate = template.Must(template.New("run").Parse(pageHTML))
 // askStep is one step of a question, with the option the agent recommends
 // marked.
 type askStep struct {
-	rq.QuestionStep
-	Options []askOption
+	ID, Prompt string
+	Multi      bool
+	Options    []askOption
 }
 
 type askOption struct {
-	rq.QuestionOption
-	Recommended bool
+	Label, Detail string
+	Recommended   bool
 }
 
 type stepView struct {
 	Name, Class, Mark, Note string
 }
 
+// view is what the page draws. It holds plain values only: the live page
+// compares two views to know whether to push.
 type view struct {
-	// Question is what the run asks on this page, when it waits on an answer
-	// here; Problem is what was wrong with the answer just sent.
-	Question *rq.QuestionSet
-	Problem  string
-	// Ask is Question's steps as the card draws them.
+	// Live is set on the timeline at /_run/, which livetemplate keeps up to
+	// date. Opening is the review the live page opens by itself, once.
+	// Follow: the page was reached by the run's address (followParam).
+	Live, Follow bool
+	Opening      string
+	// QuestionID names the question the run asks on this page, when it waits
+	// on an answer here; Problem is what was wrong with the answer just sent.
+	QuestionID string
+	Problem    string
+	// Ask is the question's steps as the card draws them.
 	Ask      []askStep
 	Theme    rq.ThemeChoice
 	CanTheme bool
 	Back     string // this page's path, where a theme button returns
-	Run      *execrun.Run
-	Title    string
-	Steps    []stepView
-	Last     string
-	Waiting  bool
-	Open     string
-	FileName string
-	FileHTML template.HTML // the file, rendered as Markdown
-	Note     template.HTML // what the reviewer reads to answer the question
+	// The run: its id, branch and stage, and what the stage's text needs.
+	RunID, Branch, Stage, PR, BaseBranch, PausedReason string
+	// Draft: the pull request is a draft, marked ready at the merge.
+	Draft bool
+	// WaitMerged names the repositories merged and not released yet; nil
+	// when the run does not wait for a release.
+	WaitMerged []string
+	Title      string
+	Steps      []stepView
+	Last       string
+	Waiting    bool
+	Open       string
+	FileName   string
+	FileHTML   template.HTML // the file, rendered as Markdown
+	Note       template.HTML // what the reviewer reads to answer the question
 	// Pace is the levels that can stop the run, with the one in force; nil
 	// once the run has ended. Raised is why handcar asks more for this run.
 	Pace   []paceView
@@ -304,8 +368,12 @@ type view struct {
 	// Status says who the run waits on; nil once it has ended.
 	Status *execrun.Status
 	// PlanDone of PlanTotal steps of the plan's progress tracker are ticked;
-	// PlanTotal is 0 for a plan with no tracker.
+	// PlanTotal is 0 for a plan with no tracker. PlanSteps is the steps.
 	PlanDone, PlanTotal, PlanPercent int
+	PlanSteps                        []planStepView
+	// Rounds is the run's rounds: a new one starts each time the work goes
+	// back a step.
+	Rounds []roundView
 }
 
 // paceView is one level of the Ask me card.
@@ -324,15 +392,37 @@ var stageNotes = map[execrun.Stage]string{
 
 var runFiles = map[string]string{"goal": "goal.md", "plan": "plan.md", "decisions": "decisions.md", "questions": "questions.md"}
 
-func (s Server) page(w http.ResponseWriter, run *execrun.Run, name string, now review, live bool, problem string) {
-	v := view{Run: run, Title: s.title(run), Waiting: live, Problem: problem}
+// page draws the page of run's file name, or the timeline for "" when it
+// cannot be live: an answer that was refused shows why.
+func (s *Server) page(w http.ResponseWriter, run *execrun.Run, name string, now review, live bool, problem string) {
+	// Rendered whole first: a page that fails partway says so, not a blank 200.
+	var page bytes.Buffer
+	if err := pageTemplate.Execute(&page, s.view(run, name, now, live, problem)); err != nil {
+		http.Error(w, "The run's page could not be shown: "+err.Error(), http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	if problem != "" {
+		w.WriteHeader(http.StatusBadRequest)
+	}
+	_, _ = page.WriteTo(w)
+}
+
+// view is what the page of run's file name shows, or the timeline's for "".
+func (s *Server) view(run *execrun.Run, name string, now review, live bool, problem string) view {
+	v := view{Title: s.title(run), Waiting: live, Problem: problem,
+		RunID: run.ID, Branch: run.Branch, Stage: string(run.Stage), PR: run.PR, BaseBranch: run.BaseBranch, PausedReason: run.PausedReason}
+	if run.WaitRelease != nil {
+		v.WaitMerged = append([]string{}, run.WaitRelease.Merged...)
+	}
 	if !live && name == "" {
 		if q, ok := s.Store.PendingQuestion(run.ID); ok {
-			v.Question = &q
+			v.QuestionID = q.ID
 			for _, st := range q.Steps {
-				as := askStep{QuestionStep: st}
+				as := askStep{ID: st.ID, Prompt: st.Prompt, Multi: st.Multi}
 				for i, o := range st.Options {
-					as.Options = append(as.Options, askOption{o, st.Recommended != nil && *st.Recommended == i})
+					as.Options = append(as.Options, askOption{o.Label, o.Detail, st.Recommended != nil && *st.Recommended == i})
 				}
 				v.Ask = append(v.Ask, as)
 			}
@@ -399,14 +489,17 @@ func (s Server) page(w http.ResponseWriter, run *execrun.Run, name string, now r
 		since = timeline[len(timeline)-1].At
 	}
 	if v.FileName == "" { // the timeline shows them, a file's page does not
-		if st, ok := run.Status(live || v.Question != nil, execrun.Steps[at].Name, since, time.Now()); ok {
+		if st, ok := run.Status(live || v.QuestionID != "", execrun.Steps[at].Name, since, time.Now()); ok {
 			v.Status = &st
 		}
 		if plan, err := os.ReadFile(filepath.Join(s.Store.Dir(run.ID), runFiles["plan"])); err == nil {
 			if v.PlanDone, v.PlanTotal = execrun.PlanProgress(string(plan)); v.PlanTotal > 0 {
 				v.PlanPercent = v.PlanDone * 100 / v.PlanTotal
 			}
+			v.PlanSteps = planSteps(run, string(plan))
 		}
+		v.Rounds = rounds(run, timeline, live, time.Now())
+		v.Draft = draftPR(run)
 	}
 	if !run.Stage.Closed() {
 		now := s.Store.AskNow(run)
@@ -423,18 +516,7 @@ func (s Server) page(w http.ResponseWriter, run *execrun.Run, name string, now r
 		}
 	}
 	v.Theme, v.CanTheme, v.Back = rq.ThemeChoiceAt(s.Prefs), s.Prefs != "", "/_run/"+name
-	// Rendered whole first: a page that fails partway says so, not a blank 200.
-	var page bytes.Buffer
-	if err := pageTemplate.Execute(&page, v); err != nil {
-		http.Error(w, "The run's page could not be shown: "+err.Error(), http.StatusInternalServerError)
-		return
-	}
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	w.Header().Set("Cache-Control", "no-store")
-	if problem != "" {
-		w.WriteHeader(http.StatusBadRequest)
-	}
-	_, _ = page.WriteTo(w)
+	return v
 }
 
 // themePath takes a tap on one of the page's two theme buttons.
@@ -442,7 +524,7 @@ const themePath = "/_run/theme"
 
 // theme moves the reviewer's saved scheme or mode one step on, as the same
 // button does in a review, and returns to the page the button was on.
-func (s Server) theme(w http.ResponseWriter, r *http.Request) {
+func (s *Server) theme(w http.ResponseWriter, r *http.Request) {
 	if err := r.ParseForm(); err != nil || s.Prefs == "" {
 		http.Error(w, "The theme could not be changed.", http.StatusBadRequest)
 		return
@@ -464,7 +546,7 @@ const pacePath = "/_run/ask"
 // pace records which decisions stop the run from its next question on: a
 // level, kept for the repository when the form says so, or the undo of a
 // slow-down handcar made. The run takes it up; this server changes no run.
-func (s Server) pace(w http.ResponseWriter, r *http.Request, run *execrun.Run) {
+func (s *Server) pace(w http.ResponseWriter, r *http.Request, run *execrun.Run) {
 	if err := r.ParseForm(); err != nil {
 		http.Error(w, "The choice could not be read.", http.StatusBadRequest)
 		return
@@ -478,7 +560,7 @@ func (s Server) pace(w http.ResponseWriter, r *http.Request, run *execrun.Run) {
 		http.Error(w, "The choice could not be kept: "+err.Error(), http.StatusBadRequest)
 		return
 	}
-	http.Redirect(w, r, "/_run/", http.StatusSeeOther)
+	http.Redirect(w, r, "/_run/?"+followParam+"=1", http.StatusSeeOther)
 }
 
 // answerPath takes the answer to the question the run asks on its page.
@@ -488,7 +570,7 @@ const answerPath = "/_run/answer"
 // option for each step (field "s:<step>") or text typed instead ("t:<step>").
 // The form names its question, and an answer to any other is refused, as a
 // page from an earlier step is.
-func (s Server) answer(w http.ResponseWriter, r *http.Request, run *execrun.Run, now review, live bool) {
+func (s *Server) answer(w http.ResponseWriter, r *http.Request, run *execrun.Run, now review, live bool) {
 	if err := r.ParseForm(); err != nil {
 		http.Error(w, "The answer could not be read.", http.StatusBadRequest)
 		return
@@ -508,7 +590,7 @@ func (s Server) answer(w http.ResponseWriter, r *http.Request, run *execrun.Run,
 	case err != nil:
 		s.page(w, run, "", now, live, err.Error())
 	default:
-		http.Redirect(w, r, "/_run/", http.StatusSeeOther)
+		http.Redirect(w, r, "/_run/?"+followParam+"=1", http.StatusSeeOther)
 	}
 }
 
@@ -534,7 +616,7 @@ func stepTimes(timeline []execrun.Entry) []time.Time {
 	commit := execrun.StepOf(&execrun.Run{Stage: execrun.StageCommit})
 	var prev execrun.Stage
 	for _, e := range timeline {
-		i := stepIndex(e.Stage)
+		i := execrun.StepIndex(e.Stage)
 		if i < 0 {
 			continue
 		}
@@ -548,17 +630,6 @@ func stepTimes(timeline []execrun.Entry) []time.Time {
 	return times
 }
 
-// stepIndex is the index in execrun.Steps of the step that holds stage, or -1
-// for a stage that belongs to no one step, such as a pause.
-func stepIndex(stage execrun.Stage) int {
-	for i, step := range execrun.Steps {
-		if slices.Contains(step.Stages, stage) {
-			return i
-		}
-	}
-	return -1
-}
-
 // clock is t as the page shows it: the time, with the date when it is not
 // today.
 func clock(t, now time.Time) string {
@@ -570,7 +641,7 @@ func clock(t, now time.Time) string {
 }
 
 // title is the task in a line: the issue's heading, else the prompt.
-func (s Server) title(run *execrun.Run) string {
+func (s *Server) title(run *execrun.Run) string {
 	data, err := os.ReadFile(filepath.Join(s.Store.Dir(run.ID), "input.md"))
 	if err != nil {
 		return run.Input

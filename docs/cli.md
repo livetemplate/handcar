@@ -895,8 +895,19 @@ stop, and it works the same from your phone.
   timeline. On a phone the step is first in the ⋯ menu. **End session** is in
   the Queue menu.
 - When nothing waits, it shows the run's timeline, with the goal, the plan and
-  the agent's decisions. Each step shows when it started. The timeline reloads
-  itself and moves to the next review when there is one.
+  the agent's decisions. Each step shows when it started. The timeline updates
+  by itself on each device where it is open. It does not reload. When the next
+  review is ready, the page opens it. If your browser does not, tap **Open what
+  is waiting**.
+- A new round starts each time the work goes back a step, for example when
+  the checks fail. Each round shows the time spent on each step. Tap the
+  reason to see what the agent was told. A run from before this change shows
+  "reason not recorded".
+- Tap the plan's count to see its steps. A tick marks a step the agent marked
+  done, and a dot marks the step it works on now. A **+** marks a step the
+  agent added after you approved the plan, with its reason.
+- When the run pushed a draft pull request with no review, the timeline says
+  so. The draft is marked ready when you approve the merge.
 - A question with nothing new to review is asked on the timeline itself (see
   *Paused*). **Review the code** opens the same question beside the branch's
   code, where your comments are the agent's instructions.
@@ -1005,8 +1016,8 @@ so its own command limit does not cut a long check off.
 
    When the work has no change to show, for example when everything was
    pushed before a round limit, no review opens. The question is on the run's
-   page, under the timeline, with a box to type what the agent should do. The
-   page stops reloading while it asks, and `exec` waits for your answer.
+   page, under the timeline, with a box to type what the agent should do. What
+   you type stays when the page updates, and `exec` waits for your answer.
 
 **Changing the goal.** An approved goal can be changed, only by your approval.
 The agent proposes with `handcar exec goal`: during the build or the code

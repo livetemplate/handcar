@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -18,6 +19,77 @@ type Entry struct {
 	At    time.Time `json:"at"`
 	Stage Stage     `json:"stage,omitempty"`
 	Note  string    `json:"note,omitempty"`
+	// From is the stage the run left for Stage. Back says why, when that
+	// was a move back to an earlier step. An entry saved before these existed
+	// has neither: its reason was not recorded.
+	From Stage `json:"from,omitempty"`
+	Back *Back `json:"back,omitempty"`
+}
+
+// Back is why the work went back a step: a short reason, and what the agent
+// was told, such as the reviewer's comments or the checks' output.
+type Back struct {
+	Why    string `json:"why"`
+	Detail string `json:"detail,omitempty"`
+}
+
+// maxBackDetail is how much of what the agent was told a Back keeps.
+const maxBackDetail = 4000
+
+// backWhy is the reason the work leaves each step for an earlier one, by the
+// step it leaves.
+var backWhy = map[string]string{
+	"Checks":       "the checks failed",
+	"Code review":  "you asked for changes at the code review",
+	"Commit":       "the commit did not hold the approved work",
+	"Last review":  "the work changed after the last review",
+	"Pull request": "comments on the pull request",
+	"Merge":        "you asked for changes before the merge",
+}
+
+// moveBack is why run r, at its stage, goes back to an earlier step with
+// next; nil when next is not earlier. The checks that follow an approval are
+// the commit's, not a move back.
+func moveBack(r *Run, from int, next Stage) *Back {
+	to := StepOf(&Run{Stage: next, PausedAt: r.PausedAt, ChangeFrom: r.ChangeFrom})
+	if to >= from || next == StageCheck && (r.Stage == StageCodeReview || r.Stage == StageMerge) {
+		return nil
+	}
+	b := &Back{Why: backWhy[Steps[from].Name], Detail: strings.Join(r.Notes, "\n")}
+	switch {
+	case r.Stage == StageGoalChange:
+		b.Why = "the goal changed"
+	case r.Stage == StagePaused:
+		b.Why = "you answered the pause"
+	case b.Why == "":
+		b.Why = "the work went back to " + Steps[to].Name
+	}
+	if len(b.Detail) > maxBackDetail {
+		b.Detail = strings.ToValidUTF8(b.Detail[:maxBackDetail], "") + "…"
+	}
+	return b
+}
+
+// IsBack reports whether timeline entry e moved the work back a step. prev is
+// the stage before it: an entry saved before From and Back existed is read by
+// its steps alone.
+func IsBack(e Entry, prev Stage) bool {
+	if e.From != "" {
+		return e.Back != nil
+	}
+	from, to := StepIndex(prev), StepIndex(e.Stage)
+	return from >= 0 && to >= 0 && to < from && !(prev == StageCodeReview && e.Stage == StageCheck)
+}
+
+// StepIndex is the index in Steps of the step that holds stage, or -1 for a
+// stage of no one step, such as a pause.
+func StepIndex(stage Stage) int {
+	for i, step := range Steps {
+		if slices.Contains(step.Stages, stage) {
+			return i
+		}
+	}
+	return -1
 }
 
 // record adds e to run id's history. The history is for showing, never for

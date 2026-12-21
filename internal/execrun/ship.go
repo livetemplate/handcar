@@ -146,7 +146,7 @@ func (d Deps) openWorkReview(ctx context.Context, r *Run, dir string, also ...re
 	}
 	return d.review(ctx, r, o, nil, "code-review",
 		map[string]string{"Dir": dir, "Copy": copied, "GoalPath": d.path(r, goalFile), "DecisionsPath": d.path(r, decisionsFile), "Cmd": Command, "Run": r.ID,
-			"HouseChecks": d.houseChecks(r), "CommitMsg": d.commitMsgs(r), "Merge": merge, "Extra": ""},
+			"HouseChecks": d.houseChecks(r), "CommitMsg": d.commitMsgs(r), "GoesOn": yes(r.goesOn()), "Merge": merge, "Extra": ""},
 		map[string]string{"Where": dir, "Copy": copied, "Code": d.path(r, goalFile), "Run": r.ID}, false, quizPage)
 }
 

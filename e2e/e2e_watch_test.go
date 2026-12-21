@@ -316,13 +316,13 @@ func TestE2E_ExecRoundLimit(t *testing.T) {
 	if got := e.listed(); got.MaxRounds != "0" {
 		t.Errorf("the run's limit = %q", got.MaxRounds)
 	}
-	// The timeline reloads itself again, and says what the answer did.
+	// The timeline is live again, and says what the answer did.
 	var body string
 	if err := chromedp.Run(p.ctx, chromedp.Navigate(url), chromedp.WaitVisible(`main.rp ol`, chromedp.ByQuery), chromedp.Text(`body`, &body, chromedp.ByQuery)); err != nil || !strings.Contains(body, "with no round limit") {
 		t.Errorf("the answer was not acknowledged on the page: %v %q%s", err, body, diag())
 	}
-	if n := evalInt(t, p, `document.querySelectorAll('meta[http-equiv="refresh"]').length`); n != 1 {
-		t.Errorf("the timeline no longer reloads itself after the answer%s", diag())
+	if n := evalInt(t, p, `document.querySelectorAll('meta[http-equiv="refresh"]').length * 10 + document.querySelectorAll('script[src="/_run/livetemplate-client.js"]').length`); n != 1 {
+		t.Errorf("after the answer the timeline is not live, or reloads on a timer (%d)%s", n, diag())
 	}
 }
 

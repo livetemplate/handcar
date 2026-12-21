@@ -287,6 +287,8 @@ func (d Deps) draft(ctx context.Context, r *Run, name, promptName string, kind T
 		"SendRules": r.rulesFor(whenSend),
 		// A base merge in progress, which the commit task finishes.
 		"Merge": r.mergeNote(),
+		// The run pushes with no last review (the commit task).
+		"GoesOn": yes(r.goesOn()),
 	})
 	maps.Copy(fill, d.writingFill(name))
 	if r.M4 && promptName == "plan-draft" {
@@ -643,7 +645,7 @@ func (d Deps) approvePlanAndGoal(ctx context.Context, r *Run) (Stage, error) {
 	if !showedKept {
 		d.keepAnswers(ctx, r, g, asked)
 	}
-	r.PlanPaths = planPaths(plan)
+	r.PlanPaths, r.PlanSteps = planPaths(plan), planStepTexts(plan)
 	r.keepGuards(plan)
 	r.freshDrafts()
 	d.keepChoices(r, plan)
@@ -798,7 +800,7 @@ func (d Deps) planReview(ctx context.Context, r *Run) (Stage, error) {
 	if err != nil {
 		return "", err
 	}
-	r.PlanPaths = planPaths(withoutBanner(plan))
+	r.PlanPaths, r.PlanSteps = planPaths(withoutBanner(plan)), planStepTexts(withoutBanner(plan))
 	r.keepGuards(plan)
 	r.freshDrafts()
 	fmt.Fprintln(d.Out, "PLAN   approved")
@@ -1086,4 +1088,12 @@ func (d Deps) printLinks(rv Review) {
 		return
 	}
 	fmt.Fprintf(d.Out, "STORE  %s\n", rv.Store)
+}
+
+// yes is "yes" for true and "" for false, for a prompt's fill.
+func yes(b bool) string {
+	if b {
+		return "yes"
+	}
+	return ""
 }

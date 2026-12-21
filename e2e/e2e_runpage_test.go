@@ -184,7 +184,7 @@ func TestE2E_RunPage(t *testing.T) {
 		t.Errorf("the address changed between stops: %s then %s", address, got)
 	}
 	store := e.field(out, "STORE")
-	// The timeline page reloads itself into the review that now waits.
+	// The timeline opens the review that now waits by itself.
 	see("the next stop, without a click", `header.bar .next-step-go[aria-label="Commit"]`)
 	if got := evalStr(t, p, `(document.querySelector('.more-menu a.menu-run') || {textContent: ''}).textContent`); !strings.Contains(got, "step 4 of 8") || !strings.Contains(got, "Review the code") {
 		t.Errorf("the ⋯ menu's run entry = %q, want step 4 of 8 and Review the code%s", got, full())
