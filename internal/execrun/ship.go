@@ -286,13 +286,15 @@ func treeIn(ctx context.Context, dir, index string) (string, error) {
 		if _, err := gitEnv(ctx, dir, env, "read-tree", "HEAD"); err != nil {
 			return "", err
 		}
-		// A review's store is never the work, committed or not. A kept index
-		// never takes it back: the add below leaves it out.
-		if _, err := gitEnv(ctx, dir, env, "rm", "-r", "-q", "--cached", "--ignore-unmatch", "--", names.StoreDir, names.OldStoreDir); err != nil {
-			return "", err
-		}
 	}
-	if _, err := gitEnv(ctx, dir, env, "add", "-A", "--", ".", ":(exclude)"+names.StoreDir, ":(exclude)"+names.OldStoreDir); err != nil {
+	// No exclude pathspec here: git exits 1 when one names a folder that is
+	// there and that .gitignore matches, as a review's store usually is.
+	if _, err := gitEnv(ctx, dir, env, "add", "-A", "--", "."); err != nil {
+		return "", err
+	}
+	// A review's store is never the work, committed or not: take it out after
+	// the add, which puts it in when .gitignore does not match it.
+	if _, err := gitEnv(ctx, dir, env, "rm", "-r", "-q", "--cached", "--ignore-unmatch", "--", names.StoreDir, names.OldStoreDir); err != nil {
 		return "", err
 	}
 	return gitEnv(ctx, dir, env, "write-tree")
