@@ -100,7 +100,7 @@ func followEvents(path string, since int, w io.Writer, poll time.Duration, stamp
 	if err != nil {
 		return err
 	}
-	defer f.Close()
+	defer func() { f.Close() }() // the file open at the end: a relaunch replaces it
 	if stamp == nil {
 		stamp = func(string, int) {}
 	}
@@ -116,9 +116,13 @@ func followEvents(path string, since int, w io.Writer, poll time.Duration, stamp
 			maxSeq = ev.Seq
 		}
 	}
-	if maxSeq >= 0 && maxSeq < since {
-		fmt.Fprintln(os.Stderr, "handcar watch: event log reset (new session) — resuming from seq 0")
+	// restart drops the cursor: the log is a new session's, from seq 0.
+	restart := func(how string) {
+		fmt.Fprintf(os.Stderr, "handcar watch: event log %s (new session) — resuming from seq 0\n", how)
 		since = -1
+	}
+	if maxSeq >= 0 && maxSeq < since {
+		restart("reset")
 	}
 	// Deliver the catch-up batch; when already caught up, block — heartbeating
 	// "waiting" — until the next event(s) land, then deliver those and return.
@@ -137,8 +141,53 @@ func followEvents(path string, since int, w io.Writer, poll time.Duration, stamp
 			beat = time.Now()
 		}
 		time.Sleep(poll)
+		// A relaunch deletes the log and starts a new one: a watch from before
+		// it reads the new file from its start.
+		if replaced(path, f) {
+			nf, err := os.Open(path)
+			if err != nil {
+				continue // gone, and not made again yet
+			}
+			f.Close()
+			f, r, partial = nf, bufio.NewReader(nf), nil
+			restart("replaced")
+		}
+		// A log cut short in place is read again from its start.
+		if fi, err := f.Stat(); err == nil {
+			if off, err := f.Seek(0, io.SeekCurrent); err == nil && fi.Size() < off {
+				if _, err := f.Seek(0, io.SeekStart); err == nil {
+					r.Reset(f)
+					partial = nil
+				}
+			}
+		}
 		lines, partial = readComplete(r, partial)
+		// A log reset in place starts its seq again below the cursor.
+		if first, ok := firstSeq(lines); ok && first <= since && since >= 0 {
+			restart("reset")
+		}
 	}
+}
+
+// replaced reports whether path no longer names the open file f: deleted,
+// or deleted and made again.
+func replaced(path string, f *os.File) bool {
+	now, err := os.Stat(path)
+	if err != nil {
+		return errors.Is(err, os.ErrNotExist)
+	}
+	open, err := f.Stat()
+	return err == nil && !os.SameFile(now, open)
+}
+
+// firstSeq is the seq of the first event among lines.
+func firstSeq(lines [][]byte) (int, bool) {
+	for _, ln := range lines {
+		if ev, ok := peekEvent(ln); ok {
+			return ev.Seq, true
+		}
+	}
+	return 0, false
 }
 
 // emitBatch writes each line whose seq exceeds the cursor, returning the highest

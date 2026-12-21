@@ -247,7 +247,7 @@ func TestE2E_SlowRunAsksHighKinds(t *testing.T) {
 	waitJSDiag(t, p, `!!document.querySelector(`+jsQuote(paceSlowCard)+`)`, "the question about kinds", diag)
 	phoneWidth(t, p, diag)
 	text := evalStr(t, p, `document.querySelector(`+jsQuote(paceSlowCard)+`).innerText`)
-	for _, want := range []string{"This run is slowing down: 4 stops so far.", "What should stop a run for you?", "A change a user sees", "Stored data and its format", "Public API", "Asked twice in this run. You took the answer as it was twice.", "Architecture", "Always asked, whatever you tick: a skipped test"} {
+	for _, want := range []string{"This run is slowing down: 4 stops so far.", "What should stop a run for you?", "A change to what a user can do", "Stored data and its format", "Public API", "Asked twice in this run. You took the answer as it was twice.", "Architecture", "Always asked, whatever you tick: a skipped test"} {
 		if !strings.Contains(text, want) {
 			t.Errorf("the question has no %q:\n%s%s", want, text, diag())
 		}
@@ -266,7 +266,7 @@ func TestE2E_SlowRunAsksHighKinds(t *testing.T) {
 	picked := func(n int) string {
 		return fmt.Sprintf(`document.querySelectorAll(%s).length >= %d`, jsQuote(paceSlowCard+" .question-option.is-picked"), n)
 	}
-	tapUntil(t, p, opt(1), picked(1), "A change a user sees", diag)
+	tapUntil(t, p, opt(1), picked(1), "A change to what a user can do", diag)
 	tapUntil(t, p, opt(2), picked(2), "Stored data and its format", diag)
 	tapUntil(t, p, opt(4), picked(3), "Architecture", diag)
 	tapUntil(t, p, paceSlowCard+` .question-steps form:nth-of-type(2) button[name='questionStepTo']`,
@@ -276,7 +276,7 @@ func TestE2E_SlowRunAsksHighKinds(t *testing.T) {
 	tapUntil(t, p, submit, `!!document.querySelector(`+jsQuote(paceSlowCard+".is-sent")+`)`, "submit the kinds", diag)
 	fineAll(t, p, 1, diag)
 	out = w.pushRound(p, diag)
-	if !strings.Contains(out, "PACE   You chose what stops a run: a change a user sees, stored data and its format, architecture.") {
+	if !strings.Contains(out, "PACE   You chose what stops a run: a change to what a user can do, stored data and its format, architecture.") {
 		t.Fatalf("the kinds were not taken:\n%s", out)
 	}
 	if kinds, _ := w.kept()["kinds"].([]any); len(kinds) != 3 {

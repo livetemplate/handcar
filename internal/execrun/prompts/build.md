@@ -86,15 +86,20 @@ line of under 200 characters, in this form:
   - [level] What you built; not what you did not build (what it takes to redo). path:line
 
 The level says how much the reviewer needs to see it:
-  - high: it changes what a user of the product sees or can do, a public API,
-    stored data, the architecture, or the scope of the work.
-  - medium: a choice between two designs inside the code.
-  - low: tests, wording, a refactor, tooling.
+  - high: it changes what a user of the product can do or a flow they follow,
+    a public API, stored data, the architecture, or the scope of the work.
+  - medium: a choice between two designs inside the code, or a change to the
+    text or the layout a user sees.
+  - low: tests, comments, a refactor, tooling.
 After "high", say which kind it is. The reviewer chooses which kinds stop a
-run. Write "[high user]" for what a user sees or can do, and "[high api]" for
-a public API. Write "[high data]" for stored data, and "[high design]" for
-the architecture.
-When in doubt, take the higher one. handcar raises a level where the change
+run. Write "[high user]" for a change to what a user can do or to a flow, and
+"[high api]" for a public API. Write "[high data]" for stored data, and
+"[high design]" for the architecture.
+For example:
+  - [high user] Sign-in asks for a code by email; not a password only. login.go:12
+  - [medium] The page says "Saved" after a save; not "Done". page.html:40
+  - [low] Renamed a test helper; not kept the old name. login_test.go:8
+handcar raises a level where the change
 itself calls for it; it never lowers one.
 
 The reviewer is stopped for each high line: it gets a card on the line it

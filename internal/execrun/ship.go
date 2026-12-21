@@ -156,12 +156,15 @@ func (d Deps) briefVerdict(ctx context.Context, r *Run, tree string) (Stage, err
 	// The cards were made when the review opened; the work may have changed
 	// since. A card the approved work needs and the review did not carry
 	// opens the review again, with it.
-	if changed, err := d.briefChanged(ctx, r, tree); err != nil {
+	code, late, err := d.briefChanged(ctx, r, tree)
+	if err != nil {
 		return "", err
-	} else if changed {
+	} else if code {
 		fmt.Fprintf(d.Out, "BRIEF  The work changed during the review, and it has new lines for you to judge.\n")
 		return StageCodeReview, nil
 	}
+	// The cards the review carried are answered first: a late card does not
+	// take the reviewer's answers to them away.
 	if back, hold := d.briefAfterApproval(ctx, r); back != nil {
 		r.Notes = append([]string{"The reviewer asked for changes on the decisions brief:"}, back...)
 		fmt.Fprintf(d.Out, "BRIEF  %d change(s) asked; back to the build\n", len(back))
@@ -169,6 +172,9 @@ func (d Deps) briefVerdict(ctx context.Context, r *Run, tree string) (Stage, err
 	} else if hold != "" {
 		fmt.Fprintf(d.Out, "BRIEF  %s\n", hold)
 		return StageCodeReview, nil
+	}
+	if next, err := d.lateCards(ctx, r, tree, late); err != nil || next != "" {
+		return next, err
 	}
 	return "", acceptLocked(ctx, r, tree)
 }
@@ -580,7 +586,7 @@ func (d Deps) pushDoc(ctx context.Context, r *Run, text string) (string, error) 
 // lastBanner puts the last review's banner above the pull request text.
 func lastBanner(r *Run, text string) string {
 	return withBanner("Last review: before anything is pushed",
-		"You are reviewing what run "+r.ID+" will send. **"+nextStepAt(r, StagePushReview)+"** "+r.sendWordsOr()+", with the text below. Nothing is sent any other way."+r.quizNote()+r.ticketNoteLine()+r.stillFound(), text)
+		"You are reviewing what run "+r.ID+" will send. **"+nextStepAt(r, StagePushReview)+"** "+r.sendWordsOr()+", with the text below. Nothing is sent any other way."+r.quizNote()+r.ticketNoteLine()+r.stillFound()+r.unsettledList(), text)
 }
 
 // maxPushDiffLines is how much of the change the last review shows. The
@@ -736,8 +742,8 @@ func (d Deps) pushReview(ctx context.Context, r *Run) (Stage, error) {
 				}
 				approvedText = doc
 			} else if unseen {
-				// Pushed with no review, as a draft: the text is read at the
-				// review before the merge.
+				// Pushed with no review: the text is read at the review
+				// before the merge.
 				approvedText, unread = doc, true
 			}
 		}
@@ -832,7 +838,7 @@ func (d Deps) pushReview(ctx context.Context, r *Run) (Stage, error) {
 	url := r.PR
 	if url == "" {
 		var err error
-		if url, err = d.openWithHost(ctx, r, target, title, body, r.goesOn()); err != nil {
+		if url, err = d.openWithHost(ctx, r, target, title, body); err != nil {
 			return "", &StopError{Reason: fmt.Sprintf("The branch is pushed, but the pull request could not be opened: %v. Once that works, run `%s`.", err, r.resume)}
 		}
 		r.PR = url

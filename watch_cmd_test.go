@@ -395,3 +395,77 @@ func TestCursorStamper_WritesSidecar(t *testing.T) {
 		t.Errorf("sidecar = %+v", c)
 	}
 }
+
+// TestFollowEvents_LogReplacedWhileWaiting: a relaunch deletes the log and
+// writes a new one while a watch from before it blocks. The watch reads the
+// new log from its start, though its seq restarts below the cursor.
+func TestFollowEvents_LogReplacedWhileWaiting(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "events.jsonl")
+	writeFile(t, path, strings.Join([]string{
+		`{"event":"ready","seq":0}`,
+		`{"event":"snapshot","seq":1}`,
+		`{"event":"comment","seq":2}`,
+		"",
+	}, "\n"))
+
+	var buf syncBuf
+	done := make(chan error, 1)
+	go func() { done <- followEvents(path, 2, &buf, testPoll, nil) }()
+
+	time.Sleep(10 * testPoll) // caught up: the watch blocks
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(4 * testPoll) // the log is gone for a moment
+	writeFile(t, path, strings.Join([]string{
+		`{"event":"ready","seq":0}`,
+		`{"event":"snapshot","seq":1}`,
+		"",
+	}, "\n"))
+
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("followEvents: %v", err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("the watch kept reading the deleted log")
+	}
+	if got := buf.String(); !strings.Contains(got, `"seq":0`) || !strings.Contains(got, `"seq":1`) || strings.Contains(got, `"comment"`) {
+		t.Errorf("want the new log's events, and only those; got:\n%s", got)
+	}
+}
+
+// TestFollowEvents_ResetInsideTheLoop: while the watch blocks, the same file
+// gets an event whose seq is below the cursor. That is a new session: the
+// watch delivers it.
+func TestFollowEvents_ResetInsideTheLoop(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "events.jsonl")
+	writeFile(t, path, `{"event":"ready","seq":0}`+"\n"+`{"event":"snapshot","seq":1}`+"\n")
+
+	var buf syncBuf
+	done := make(chan error, 1)
+	go func() { done <- followEvents(path, 1, &buf, testPoll, nil) }()
+
+	time.Sleep(10 * testPoll)
+	f, err := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0o644)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.WriteString(`{"event":"ready","seq":0}` + "\n"); err != nil {
+		t.Fatal(err)
+	}
+	f.Close()
+
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("followEvents: %v", err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("an event below the cursor was filtered away")
+	}
+	if got := buf.String(); strings.Count(got, `"seq":0`) != 1 || strings.Contains(got, `"seq":1`) {
+		t.Errorf("want only the new session's ready; got:\n%s", got)
+	}
+}

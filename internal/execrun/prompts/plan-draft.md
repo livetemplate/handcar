@@ -82,9 +82,10 @@ reviewer confirms the list when they approve the plan.
 
 Give two to four options, each a few words, and at most six choices. The
 level is:
-  - high: a change to what a user of the product sees or can do, a public
-    API, stored data, the architecture or the scope;
-  - medium: a choice between two designs inside the code.
+  - high: a change to what a user of the product can do or to a flow they
+    follow, a public API, stored data, the architecture or the scope;
+  - medium: a choice between two designs inside the code, or a change to the
+    text or the layout a user sees.
 List only choices you can see from here and that change what you build. The
 reviewer answers them with the plan, and you are told the answers when you
 build. Leave the part out when there are none.

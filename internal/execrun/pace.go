@@ -54,7 +54,7 @@ type HighKind struct{ ID, Label string }
 
 // HighKinds are the kinds, in the order the question lists them.
 var HighKinds = []HighKind{
-	{"user", "A change a user sees"},
+	{"user", "A change to what a user can do"},
 	{"data", "Stored data and its format"},
 	{"api", "Public API"},
 	{"design", "Architecture"},

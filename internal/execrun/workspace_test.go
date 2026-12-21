@@ -639,7 +639,7 @@ func TestMultiRepo_CheckFailsAfterAMerge(t *testing.T) {
 }
 
 // A run of two repositories that is reviewed before the merge: both are pushed
-// as draft pull requests with no review, one review of both opens before the
+// and their pull requests opened ready with no review, one review of both opens before the
 // first merge, and the second merge follows with no page of its own.
 func TestMultiRepo_GoesOnToOneReviewBeforeTheFirstMerge(t *testing.T) {
 	s, r, remotes := toTwoCodeReviews(t)
@@ -657,8 +657,8 @@ func TestMultiRepo_GoesOnToOneReviewBeforeTheFirstMerge(t *testing.T) {
 		s.write("pr-"+st.Name+".md", "Change "+st.Name+"\n\nWhy.\n")
 	}
 	out, r, err := s.call(true)
-	if !errors.Is(err, ErrHandedOff) || r.Stage != StageWatch || s.forge.drafts != 2 || s.reviews.opens != opens {
-		t.Fatalf("push: stage %q drafts %d reviews %d (were %d) err %v\n%s", r.Stage, s.forge.drafts, s.reviews.opens, opens, err, out)
+	if !errors.Is(err, ErrHandedOff) || r.Stage != StageWatch || len(s.forge.prs) != 2 || s.reviews.opens != opens {
+		t.Fatalf("push: stage %q pull requests %d reviews %d (were %d) err %v\n%s", r.Stage, len(s.forge.prs), s.reviews.opens, opens, err, out)
 	}
 	infos := map[string]PRInfo{}
 	for i, st := range r.Repos() {
@@ -680,7 +680,7 @@ func TestMultiRepo_GoesOnToOneReviewBeforeTheFirstMerge(t *testing.T) {
 	}
 	s.approve()
 	out, r, _ = s.call(true)
-	if r.Stage != StageWatch || !r.Repos()[0].Merged || r.Repos()[1].Merged || s.forge.readied != 1 {
+	if r.Stage != StageWatch || !r.Repos()[0].Merged || r.Repos()[1].Merged || s.forge.readied != 0 {
 		t.Fatalf("first merge: stage %q readied %d\n%s", r.Stage, s.forge.readied, out)
 	}
 	out, r, _ = s.call(true)

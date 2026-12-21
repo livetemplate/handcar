@@ -560,9 +560,9 @@ func TestBrief_PlacelessHighIsShown(t *testing.T) {
 	s.reviews.cards = map[string][]string{r.Brief[0].ID: {briefFine}}
 	s.write(decisionsFile, "- [high] Dropped the old sign-in page; not kept it.\n- [low] Renamed a helper.\n")
 	s.approve()
-	_, r, _ = s.call(true)
-	if r.Stage != StageCodeReview || len(flat(r.Brief)) != 3 {
-		t.Fatalf("the new decision did not reopen the review: stage %q brief %+v", r.Stage, r.Brief)
+	out, r, _ := s.call(true)
+	if r.Stage == StageCodeReview || len(flat(r.Brief)) != 3 || !strings.Contains(out, "BRIEF  1 decision added during the review is listed at the next review.") {
+		t.Fatalf("the new low decision was not listed, or reopened the review: stage %q brief %+v\n%s", r.Stage, r.Brief, out)
 	}
 }
 
@@ -674,5 +674,113 @@ func TestBrief_AnsweredCardsTakeNoPlace(t *testing.T) {
 		if c.Rule == "more" || c.Rule == digestRule {
 			t.Errorf("a card that lists others: %+v", c)
 		}
+	}
+}
+
+// toLateReview opens a code review with one answered high card on the same
+// tree, then the agent adds the line late to the decisions file while the
+// review is open. The reviewer approves.
+func toLateReview(t *testing.T, ask, late string) (*session, *Run) {
+	t.Helper()
+	s, r := toBuild(t, buildGoal)
+	s.page = true
+	if ask != "" {
+		r.Ask = ask
+		if err := s.store.Save(r); err != nil {
+			t.Fatal(err)
+		}
+	}
+	work(t, r, "done.txt", "ok\n")
+	work(t, r, "login.go", "package login\n\nvar retries = 1\n")
+	s.write(decisionsFile, "- [high user] One retry; not two. login.go:3\n")
+	if _, r, _ = s.call(true); r.Stage != StageCodeReview || len(r.Brief) != 1 {
+		t.Fatalf("stage %q brief %+v", r.Stage, r.Brief)
+	}
+	s.reviews.cards = map[string][]string{r.Brief[0].ID: {briefFine}}
+	s.write(decisionsFile, "- [high user] One retry; not two. login.go:3\n"+late+"\n")
+	s.approve()
+	return s, r
+}
+
+// A decision added during the review, on code the reviewer approved, keeps
+// their approval: it is asked alone on the run's page, and one answer moves
+// the run on. No review opens again.
+func TestBrief_LateDecisionKeepsTheApproval(t *testing.T) {
+	s, approved := toLateReview(t, "", "- [high user] The retry shows a toast; not a banner. login.go:1")
+	opens := s.reviews.opens
+	// While the question waits, the run on disk keeps the approved review: a
+	// resume reads the approval from it again.
+	var kept string
+	answered, q := answerOnPageWith(t, s, func(string) StepPick {
+		if r, err := s.store.Load(s.id); err == nil && kept == "" {
+			kept = r.ReviewStore
+		}
+		return StepPick{Picked: []string{briefFine}}
+	})
+	out, r, err := s.call(true)
+	if aerr := <-answered; aerr != nil {
+		t.Fatalf("%v\n%s", aerr, out)
+	}
+	if r.Stage == StageCodeReview || r.Stage == StageBuild || s.reviews.opens != opens {
+		t.Fatalf("stage %q err %v, %d review(s) opened again\n%s", r.Stage, err, s.reviews.opens-opens, out)
+	}
+	if !strings.Contains(out, "ASK    on the run's page") || strings.Contains(out, "The work changed during the review") {
+		t.Errorf("the late decision was not asked on the page:\n%s", out)
+	}
+	if r.briefHolds() || len(r.Brief) != 2 {
+		t.Errorf("the answered late card still holds the run: %+v", r.Brief)
+	}
+	if len(q.Steps) != 1 || !strings.Contains(q.Steps[0].Prompt, "Added after you opened the review, at login.go:1") {
+		t.Errorf("the page question = %+v", q)
+	}
+	if kept != approved.ReviewStore || slices.Contains(s.stopped, approved.ReviewStore) || r.ReviewStore != approved.ReviewStore {
+		t.Errorf("the approved review %q was not kept while the question waited: on disk %q, stopped %v", approved.ReviewStore, kept, s.stopped)
+	}
+}
+
+// A late low line stops nothing. A run reviewed before the merge counts it
+// for that review; a run reviewed before each push lists it at the last review.
+func TestBrief_LateLowLineIsListed(t *testing.T) {
+	for _, at := range []string{ReviewBeforeMerge, ReviewBeforePush} {
+		t.Run(at, func(t *testing.T) {
+			s, r := toLateReview(t, "", "- [low] Named the counter retries. login.go:3")
+			r.ReviewAt = at
+			if err := s.store.Save(r); err != nil {
+				t.Fatal(err)
+			}
+			s.approve()
+			opens := s.reviews.opens
+			out, r, _ := s.call(true)
+			if r.Stage == StageCodeReview || s.reviews.opens != opens || strings.Contains(out, "ASK ") {
+				t.Fatalf("a late low line stopped the run: stage %q\n%s", r.Stage, out)
+			}
+			if !strings.Contains(out, "BRIEF  1 decision added during the review is listed at the next review.") {
+				t.Errorf("not said:\n%s", out)
+			}
+			switch at {
+			case ReviewBeforeMerge:
+				if r.unsettled() != 1 || !strings.Contains(r.unsettledNote(), "1 decision made without you is listed") {
+					t.Errorf("the review before the merge does not count it: %d %q", r.unsettled(), r.unsettledNote())
+				}
+			case ReviewBeforePush:
+				if got := lastBanner(r, "x"); !strings.Contains(got, "Named the counter retries.") {
+					t.Errorf("the last review does not list it:\n%s", got)
+				}
+			}
+		})
+	}
+}
+
+// A run that asks medium decisions asks a late medium line on the page, and
+// what the reviewer types there sends the work back with their words.
+func TestBrief_LateMediumStopsAtMedium(t *testing.T) {
+	s, _ := toLateReview(t, AskMedium, "- [medium] A map for the counts; not a slice. login.go:1")
+	answered, _ := answerOnPageWith(t, s, func(string) StepPick { return StepPick{Typed: "use a slice"} })
+	out, r, _ := s.call(true)
+	if aerr := <-answered; aerr != nil {
+		t.Fatalf("%v\n%s", aerr, out)
+	}
+	if r.Stage != StageBuild || !strings.Contains(out, "They said: use a slice") {
+		t.Fatalf("stage %q\n%s", r.Stage, out)
 	}
 }

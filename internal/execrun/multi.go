@@ -323,7 +323,7 @@ func repoHeading(name string) string { return "# Repository: " + name + " (headi
 
 func multiBanner(r *Run, text string) string {
 	return withBanner("Last review: before anything is pushed",
-		"You are reviewing what run "+r.ID+" will send, repository by repository. **"+nextStepAt(r, StagePushReview)+"** sends each the way you confirmed ("+r.SendWords+"); a pull request carries the others' links added to its text. Nothing is pushed any other way."+r.quizNote()+r.ticketNoteLine()+r.stillFound(), text)
+		"You are reviewing what run "+r.ID+" will send, repository by repository. **"+nextStepAt(r, StagePushReview)+"** sends each the way you confirmed ("+r.SendWords+"); a pull request carries the others' links added to its text. Nothing is pushed any other way."+r.quizNote()+r.ticketNoteLine()+r.stillFound()+r.unsettledList(), text)
 }
 
 // shipping is the repositories with a commit waiting to be pushed.
@@ -560,7 +560,7 @@ func (d Deps) lastReviews(ctx context.Context, r *Run) (Stage, error) {
 				return &StopError{Reason: fmt.Sprintf("%s could not be pushed: %v. The others that were pushed stay. Run `%s` once it can.", r.Name, err, r.resume)}
 			}
 			if r.PR == "" {
-				url, err := d.openWithHost(ctx, r, target, texts[i].title, texts[i].body, r.goesOn())
+				url, err := d.openWithHost(ctx, r, target, texts[i].title, texts[i].body)
 				if err != nil {
 					return &StopError{Reason: fmt.Sprintf("%s is pushed, but its pull request could not be opened: %v. Run `%s` once it can.", r.Name, err, r.resume)}
 				}

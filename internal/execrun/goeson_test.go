@@ -23,9 +23,9 @@ func toGoesOn(t *testing.T) (*session, *Run, string) {
 	return s, r, origin(t, r)
 }
 
-// toDraft takes that run to its draft pull request, with no review opened
-// on the way.
-func toDraft(t *testing.T) (*session, *Run, string) {
+// toOpenPR takes that run to its pull request, opened ready, with no review
+// opened on the way.
+func toOpenPR(t *testing.T) (*session, *Run, string) {
 	t.Helper()
 	s, r, bare := toGoesOn(t)
 	opens := s.reviews.opens
@@ -43,19 +43,19 @@ func toDraft(t *testing.T) (*session, *Run, string) {
 	if !errors.Is(err, ErrHandedOff) || r.Stage != StageWatch || r.PR == "" || s.reviews.opens != opens {
 		t.Fatalf("stage %q err %v opens %d\n%s", r.Stage, err, s.reviews.opens-opens, out)
 	}
-	if !r.Draft || s.forge.drafts != 1 || r.Reviewed != r.Base || remoteHead(t, bare, r) != r.Pushed {
-		t.Fatalf("draft %v (%d) reviewed %q base %q", r.Draft, s.forge.drafts, r.Reviewed, r.Base)
+	if r.Draft || len(s.forge.prs) != 1 || r.Reviewed != r.Base || remoteHead(t, bare, r) != r.Pushed {
+		t.Fatalf("draft %v (%d pull requests) reviewed %q base %q", r.Draft, len(s.forge.prs), r.Reviewed, r.Base)
 	}
 	s.forge.info = PRInfo{State: "OPEN", Head: r.Pushed}
 	return s, r, bare
 }
 
-// A run with no high card pushes a draft pull request with no review, and
-// stops once: at the review before the merge, which shows the whole change,
-// the decision made without the reviewer, and the pull request text. Their
-// approval there marks the draft ready and merges it.
+// A run with no high card pushes and opens a ready pull request with no
+// review, and stops once: at the review before the merge, which shows the
+// whole change, the decision made without the reviewer, and the pull request
+// text. Their approval there merges it.
 func TestGoesOn_OneReviewBeforeTheMerge(t *testing.T) {
-	s, r, _ := toDraft(t)
+	s, r, _ := toOpenPR(t)
 	opens := s.reviews.opens
 	out, r, err := s.call(true)
 	if !errors.Is(err, ErrHandedOff) || r.Stage != StageMerge || s.reviews.opens != opens+1 || len(s.forge.merged) != 0 {
@@ -86,7 +86,7 @@ func TestGoesOn_OneReviewBeforeTheMerge(t *testing.T) {
 	pushed := r.Pushed
 	s.approve()
 	out, r, err = s.call(true)
-	if err != nil || r.Stage != StageDone || len(s.forge.merged) != 1 || !strings.HasPrefix(s.forge.merged[0], pushed) || s.forge.readied != 1 {
+	if err != nil || r.Stage != StageDone || len(s.forge.merged) != 1 || !strings.HasPrefix(s.forge.merged[0], pushed) || s.forge.readied != 0 {
 		t.Fatalf("stage %q err %v merged %v readied %d\n%s", r.Stage, err, s.forge.merged, s.forge.readied, out)
 	}
 }
@@ -154,7 +154,7 @@ func TestWatch_GuardedPathStops(t *testing.T) {
 // nothing. A round with a reply is reviewed first: nothing the agent wrote in
 // answer to someone else is posted unread.
 func TestGoesOn_AReplyIsReviewedBeforeItIsPosted(t *testing.T) {
-	s, r, bare := toDraft(t)
+	s, r, bare := toOpenPR(t)
 	first := r.Pushed
 	s.forge.info.Items = []PRItem{{Key: "p1", Author: "dana", Body: "Close the login too."}}
 	out, r, err := s.call(true)
@@ -190,7 +190,7 @@ func TestGoesOn_AReplyIsReviewedBeforeItIsPosted(t *testing.T) {
 // The reply that is posted is the one the review showed. One the agent
 // rewrote during the review opens the review again, with the new reply.
 func TestGoesOn_AReplyChangedAfterTheApprovalIsNotPosted(t *testing.T) {
-	s, r, _ := toDraft(t)
+	s, r, _ := toOpenPR(t)
 	first := r.Pushed
 	s.forge.info.Items = []PRItem{{Key: "p1", Author: "dana", Body: "Close the login too."}}
 	if out, r, err := s.call(true); !errors.Is(err, ErrHandedOff) || r.Stage != StageFix {
@@ -337,5 +337,32 @@ func TestWatch_UnchangedStopIsSkipped(t *testing.T) {
 	}
 	if out, r, err = s.call(false); !errors.Is(err, ErrHandedOff) || r.Stage != StageCodeReview || s.reviews.opens != opens+1 {
 		t.Fatalf("changed work: stage %q err %v\n%s", r.Stage, err, out)
+	}
+}
+
+// With one review before the merge, the pull request opens ready, not as a
+// draft: the merge review comes next.
+func TestOpenPR_GoesOnOpensReady(t *testing.T) {
+	_, r, _ := toOpenPR(t) // it fails unless the pull request opened ready
+	if r.Draft {
+		t.Fatal("the run counts its pull request as a draft")
+	}
+}
+
+// A draft an older handcar opened is still marked ready at the merge, before
+// it is merged.
+func TestMerge_OldDraftIsMarkedReady(t *testing.T) {
+	s, r, _ := toOpenPR(t)
+	r.Draft = true
+	if err := s.store.Save(r); err != nil {
+		t.Fatal(err)
+	}
+	if _, r, _ = s.call(true); r.Stage != StageMerge {
+		t.Fatalf("stage %q", r.Stage)
+	}
+	s.approve()
+	out, r, err := s.call(true)
+	if err != nil || r.Stage != StageDone || len(s.forge.merged) != 1 || s.forge.readied != 1 || r.Draft {
+		t.Fatalf("stage %q err %v merged %v readied %d draft %v\n%s", r.Stage, err, s.forge.merged, s.forge.readied, r.Draft, out)
 	}
 }

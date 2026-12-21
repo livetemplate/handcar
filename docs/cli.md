@@ -433,8 +433,8 @@ review the way your team sends changes.
 
 **When the run stops for you.** A run stops three times: at the goal, at a
 decision marked high, and at one review before the merge. Between them it goes
-on by itself. It commits the work once the goal's commands pass, opens a draft
-pull request, and fixes what bots, checks and people say on it. See
+on by itself. It commits the work once the goal's commands pass, opens a pull
+request, and fixes what bots, checks and people say on it. See
 [When you review](#when-you-review).
 
 **A folder with no git repository.** A run needs one. From an agent session,
@@ -590,10 +590,10 @@ The code review stops you only for what matters. Every decision has a level:
 |---|---|---|
 | high | handcar, from the change | a CI or hook file, a skipped test, a removed assertion, a lint check turned off |
 | high | handcar, from the run | work outside the plan's files: more than a fifth of the changed lines, and at least ten |
-| high | the agent | a change to what a user of the product sees or can do, a public API, stored data, the architecture, the scope |
+| high | the agent | a change to what a user of the product can do or to a flow, a public API, stored data, the architecture, the scope |
 | medium | handcar, from the change | a new dependency, a deleted file |
-| medium | the agent | a choice between two designs inside the code |
-| low | the agent | tests, wording, a refactor, tooling |
+| medium | the agent | a choice between two designs inside the code, a change to the text or the layout a user sees |
+| low | the agent | tests, comments, a refactor, tooling |
 
 The agent can raise a level and cannot lower one: a decision it calls low, on
 a line where handcar found something high, is high.
@@ -625,7 +625,8 @@ The agent writes its decisions in the run's decisions file, one line each:
 - [low] The tag accepts spaces and any order; not only persist,sync. state.go:366
 ```
 
-A high decision names its kind: `user` for a change a user sees, `data` for
+A high decision names its kind: `user` for a change to what a user can do or
+to a flow, `data` for
 stored data and its format, `api` for a public API, `design` for the
 architecture. You can choose which kinds stop a run: see
 [Change what stops a run](#change-what-stops-a-run).
@@ -686,20 +687,21 @@ with no release, the run pauses and asks.
 |---|---|---|
 | Code review before the first commit | Only for a card you must answer | Always |
 | Last review before the first push | No | Yes |
-| The pull request opens as | A draft | Ready for review |
+| The pull request opens as | Ready for review | Ready for review |
 | A person's comment | Fixed and pushed; a reply is reviewed first | A code review first |
 | Review before the merge | The whole unseen change, with a quiz | The pull request text |
 
-**Before the merge.** The run pushes without you, so nothing reaches the base
-branch before you have seen it. The review before the merge is the code review
-page. It shows every change since your last approval. A card,
+**Before the merge.** The run pushes without you and opens the pull request
+ready for review. Because GitHub notifies the team's reviewers at once, a
+person can merge it there before you have seen it. The review before the merge
+is the code review page. It shows every change since your last approval. A card,
 **To be merged**, holds the pull request text and each commit pushed without
 your review, and what is not dealt with yet on the pull request. The
 decisions the agent made without asking are listed on the page, and each can
 be pulled out or reversed. The agent writes a quiz, and
 **Merge** waits for your answers. If you ask for a change, the agent makes it,
-the checks run, and the review opens again. On **Merge**, `exec` marks the
-draft ready and merges it.
+the checks run, and the review opens again. On **Merge**, `exec` merges it. A
+pull request that an older handcar opened as a draft is marked ready first.
 
 **What still stops a run that goes on.** The code review opens before the
 first commit when:
@@ -743,7 +745,7 @@ to the code review and the work is exactly what you approved there, the review
 does not open again. The run's page says so.
 
 **A run across several repositories has one review, before the first merge.**
-Each repository is pushed as a draft pull request with no stop, and the rounds
+Each repository is pushed and its pull request opened with no stop, and the rounds
 on them are too. Before the first merge, one page shows every repository: the
 change, the decisions and each pull request's text. **Merge** approves each
 merge, and they follow in the plan's order with no page of their own. A push
@@ -752,9 +754,7 @@ has a question of its own, such as **Release it**, still opens its page.
 
 **Runs that keep a review before each push.** A run started with `--no-watch`
 and a run sent by your team's own commands review before each push, whatever
-`--review` says. A draft
-pull request needs a host that has drafts: the gh CLI has them, and with
-another host the pull request opens ready for review.
+`--review` says.
 
 ### After the pull request
 
@@ -906,7 +906,7 @@ stop, and it works the same from your phone.
 - Tap the plan's count to see its steps. A tick marks a step the agent marked
   done, and a dot marks the step it works on now. A **+** marks a step the
   agent added after you approved the plan, with its reason.
-- When the run pushed a draft pull request with no review, the timeline says
+- When an older handcar opened the pull request as a draft, the timeline says
   so. The draft is marked ready when you approve the merge.
 - A question with nothing new to review is asked on the timeline itself (see
   *Paused*). **Review the code** opens the same question beside the branch's

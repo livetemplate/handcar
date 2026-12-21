@@ -61,8 +61,9 @@ also opens it in your browser; --no-open turns that off.
 Nothing is committed unless you choose it at the code review. With
 --review before-push, nothing is pushed until you approve a last review of the
 commits and the pull request text. With the default, --review before-merge,
-exec pushes the approved commit as a draft pull request with no last review.
-You see it all at the review before the merge.
+exec pushes the approved commit and opens a ready pull request, with no last
+review. You see it all at the review before the merge. A person can merge a
+ready pull request on GitHub before that review.
 `
 
 // execSubcommands are the words that name a subcommand of exec.
@@ -174,7 +175,7 @@ func runExec(args []string, stdout io.Writer) error {
 	maxRounds := fs.String("max-rounds", "", "rounds of fixes on the pull request before the run asks you; 0 for no limit (default 5)")
 	noWatch := fs.Bool("no-watch", false, "end the run at the open pull request")
 	ask := fs.String("ask", "", "which decisions stop the run for you: high (default: only what changes the product, its data or its design), medium (design choices inside the code too), or all")
-	reviewAt := fs.String("review", "", "when you review the work: before-merge (default: the run pushes a draft pull request and works its rounds without you, and you review once before the merge) or before-push (also before each push)")
+	reviewAt := fs.String("review", "", "when you review the work: before-merge (default: the run opens a ready pull request and works its rounds without you, and you review once before the merge) or before-push (also before each push)")
 	noOpen := fs.Bool("no-open", false, "do not open a review in this machine's browser")
 	host := fs.String("host", "", "address the run's reviews bind on, as for `handcar --host` (default: handcar chooses)")
 	adoptDir := fs.String("adopt", "", "take over the work in progress in this folder: a git worktree is used as the run's own, and a checkout's uncommitted changes are copied into the run's worktree")

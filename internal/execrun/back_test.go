@@ -130,7 +130,7 @@ func TestPrompts_SayWhatThePushDoes(t *testing.T) {
 			return m
 		}
 		on, off := prompt(name, fill("yes")), prompt(name, fill(""))
-		if !strings.Contains(on, "as a draft, with no last review") || strings.Contains(on, "a last review\ncomes after") || strings.Contains(on, "in a last review") {
+		if !strings.Contains(on, "ready for review, with no last review") || strings.Contains(on, "draft") || strings.Contains(on, "a last review\ncomes after") || strings.Contains(on, "in a last review") {
 			t.Errorf("%s, going on:\n%s", name, on)
 		}
 		if strings.Contains(off, "as a draft") || !strings.Contains(off, "last review") {

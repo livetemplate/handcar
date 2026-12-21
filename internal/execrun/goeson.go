@@ -13,8 +13,8 @@ import (
 
 // When a run asks for the reviewer, and what stops it.
 //
-// A run reviewed before the merge pushes its work with no review, as a draft
-// pull request, and works the rounds on it the same way. It stops only for a
+// A run reviewed before the merge pushes its work with no review, opens a
+// ready pull request, and works the rounds on it the same way. It stops only for a
 // card the reviewer must answer. Everything pushed that way is shown at one
 // review before the merge: the change since the reviewer's last approval, the
 // decisions made without them, and the pull request text.
@@ -123,18 +123,26 @@ func (d Deps) reply(r *Run) string {
 	return strings.TrimSpace(string(reply))
 }
 
-// unsettled counts the digest entries the reviewer has not let stand.
-func (r *Run) unsettled() int {
-	n := 0
-	for _, c := range r.Brief {
+// unsettledEntries is the digest entries of cards the reviewer has not let
+// stand.
+func unsettledEntries(cards []BriefCard) []BriefCard {
+	var out []BriefCard
+	for _, c := range cards {
 		for _, e := range c.Entries {
 			if !e.Settled {
-				n++
+				out = append(out, e)
 			}
 		}
 	}
-	return n
+	return out
 }
+
+// unsettled counts the digest entries the reviewer has not let stand.
+func (r *Run) unsettled() int { return len(unsettledEntries(r.Brief)) }
+
+// decisionCount is "1 decision" or "n decisions"; isAre is the verb for n.
+func decisionCount(n int) string { return fmt.Sprintf("%d decision%s", n, library.Plural(n)) }
+func isAre(n int) string         { return map[bool]string{true: "is", false: "are"}[n == 1] }
 
 // unsettledNote says how many decisions wait for the review before the merge,
 // or "".
@@ -143,7 +151,20 @@ func (r *Run) unsettledNote() string {
 	if n == 0 {
 		return ""
 	}
-	return fmt.Sprintf(" %d decision%s made without you %s listed at the review before the merge.", n, library.Plural(n), map[bool]string{true: "is", false: "are"}[n == 1])
+	return " " + decisionCount(n) + " made without you " + isAre(n) + " listed at the review before the merge."
+}
+
+// unsettledList is the last review's line for the decisions the reviewer has
+// not let stand yet, such as one added after the code review opened, or "".
+func (r *Run) unsettledList() string {
+	var lines []string
+	for _, e := range unsettledEntries(r.Brief) {
+		lines = append(lines, inertSpan(strings.TrimPrefix(e.listed(), "• ")))
+	}
+	if len(lines) == 0 {
+		return ""
+	}
+	return " Decided without you, and not let stand yet: " + strings.Join(lines, "; ") + "."
 }
 
 // goOn takes the work as it is, with no review: the same approval the
@@ -162,10 +183,12 @@ func (d Deps) goOn(ctx context.Context, r *Run) (Stage, error) {
 	}
 	// The cards were made from the work a moment ago. Work that changed since
 	// in a way that needs another card is looked at again, not taken as it is.
-	if changed, err := d.briefChanged(ctx, r, tree); err != nil {
+	if code, late, err := d.briefChanged(ctx, r, tree); err != nil {
 		return "", err
-	} else if changed {
+	} else if code {
 		return StageCodeReview, nil
+	} else if next, err := d.lateCards(ctx, r, tree, late); err != nil || next != "" {
+		return next, err
 	}
 	ship, err := d.shipAllowed(r, nil)
 	if ship == "" {
@@ -305,18 +328,28 @@ func (d Deps) goOnAll(ctx context.Context, r *Run, view RepoState, names []strin
 	}
 	// As in goOn: work that changed since the cards were made, in a way that
 	// needs another card, is looked at and not taken as it is.
-	changed := false
+	next = ""
 	if err := r.viewing(view, func() error {
 		tree, err := workTree(ctx, d.path(r, "approval.index"), r)
-		if err == nil {
-			changed, err = d.briefChanged(ctx, r, tree)
+		if err != nil {
+			return err
 		}
-		if err == nil && !changed {
-			err = acceptLocked(ctx, r, tree)
+		code, late, err := d.briefChanged(ctx, r, tree)
+		switch {
+		case err != nil:
+			return err
+		case code:
+			next = StageCodeReview
+		default:
+			if next, err = d.lateCards(ctx, r, tree, late); err == nil && next == "" {
+				err = acceptLocked(ctx, r, tree)
+			}
 		}
 		return err
-	}); err != nil || changed {
+	}); err != nil || next == StageCodeReview {
 		return "", false, err
+	} else if next != "" {
+		return next, true, nil
 	}
 	trees := map[string]string{}
 	var notes []string

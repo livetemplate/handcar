@@ -118,7 +118,7 @@ type fakeForge struct {
 	comments, edits []string
 	merged          []string
 	reruns          []string
-	drafts, readied int
+	readied         int
 	// reads counts the reads of the pull request. Its checks still run for
 	// the first pendingReads of them, and late is said on it from read lateAt.
 	reads, pendingReads, lateAt int
@@ -174,11 +174,6 @@ func (*fakeForge) Issue(context.Context, string) (string, string, error) {
 func (f *fakeForge) OpenPR(_ context.Context, _, _, branch, title, body string) (string, error) {
 	f.prs = append(f.prs, branch+"\x00"+title+"\x00"+body)
 	return "https://github.com/acme/app/pull/431", nil
-}
-
-func (f *fakeForge) OpenDraftPR(ctx context.Context, dir, remote, branch, title, body string) (string, error) {
-	f.drafts++
-	return f.OpenPR(ctx, dir, remote, branch, title, body)
 }
 
 func (f *fakeForge) ReadyPR(context.Context, string, string) error {
@@ -649,6 +644,12 @@ func TestPromptsRender(t *testing.T) {
 	// A review task shows the address itself and keeps the session free.
 	if p := prompt("review", data); !strings.Contains(p, "on a line of its own") || !strings.Contains(p, "background command") {
 		t.Errorf("the review task lost the link or background-watch instruction:\n%s", p)
+	}
+	// A watch after a relaunch starts from the new log's beginning.
+	for _, name := range []string{"review", "code-review", "paused"} {
+		if p := prompt(name, draftFill(map[string]string{"What": "w", "Output": "o", "Link": "l", "Store": "s", "Extra": "", "Reason": "r", "Cmd": "handcar", "Run": "r-1", "Dir": "d", "Copy": "", "GoalPath": "g", "DecisionsPath": "x", "HouseChecks": "", "CommitMsg": "", "GoesOn": "", "Merge": ""})); !strings.Contains(p, "`--since -1`") {
+			t.Errorf("%s does not say how to watch after a relaunch:\n%s", name, p)
+		}
 	}
 }
 

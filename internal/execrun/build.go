@@ -513,7 +513,7 @@ func (d Deps) pausedOn(ctx context.Context, r *Run, onPage bool) (Stage, error) 
 	var answer func(step string) ([]string, string, error)
 	open := d.workReview(r)
 	if onPage {
-		a, err := d.askOnPage(ctx, r, *ask)
+		a, err := d.askOnPage(ctx, r, *ask, false)
 		if err != nil {
 			return "", err
 		}

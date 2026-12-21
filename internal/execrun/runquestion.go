@@ -103,7 +103,11 @@ func (s Store) AnswerQuestion(id, qid string, pick func(step string) StepPick) e
 // askOnPage puts q on the run's page and waits for the answer. A question
 // already waiting there keeps its id, so an answer given while exec was not
 // running still counts when it comes back.
-func (d Deps) askOnPage(ctx context.Context, r *Run, q review.QuestionSet) (PageAnswer, error) {
+//
+// keep keeps the run's review: it was approved, and the question is about
+// that approval. A resume reads the approval from it again, so the reviewer
+// is not asked to approve the same code twice.
+func (d Deps) askOnPage(ctx context.Context, r *Run, q review.QuestionSet, keep bool) (PageAnswer, error) {
 	if old := d.Store.question(r.ID); old.ID != "" && sameSteps(old, q) {
 		q.ID = old.ID
 	}
@@ -114,15 +118,19 @@ func (d Deps) askOnPage(ctx context.Context, r *Run, q review.QuestionSet) (Page
 		return PageAnswer{}, err
 	}
 	// The run page reads the question from the run's folder, and shows no
-	// review: an earlier stop's is closed.
-	if r.ReviewStore != "" {
+	// review: an earlier stop's is closed. An approved one is not live, so
+	// the page shows the question beside it.
+	if r.ReviewStore != "" && !keep {
 		d.stopReview(r.ReviewStore)
 	}
 	page, err := d.Page(r)
 	if err != nil {
 		return PageAnswer{}, err
 	}
-	r.ReviewStore, r.ReviewLink, r.AskedQuestion, r.ShownLink = "", "", "", page.Link()
+	if !keep {
+		r.ReviewStore, r.ReviewLink, r.AskedQuestion = "", "", ""
+	}
+	r.ShownLink = page.Link()
 	if err := d.Store.Save(r); err != nil {
 		return PageAnswer{}, err
 	}

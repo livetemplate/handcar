@@ -21,8 +21,8 @@ that file now, in the same form, and tell the reviewer to refresh.
 unfixed to the decisions file as a line, with its level.
 
 {{end}}A comment, or a finding from a check or a review tool, can raise a new choice
-later. If it changes what a user of the product sees or can do, a public API,
-stored data, the architecture or the scope, ask it with `handcar ask` as the
+later. If it changes what a user of the product can do or a flow they follow,
+a public API, stored data, the architecture or the scope, ask it with `handcar ask` as the
 handcar skill says, with `"level": "high"`. Otherwise take the option you
 would recommend, and add a line for it to the decisions file.
 
@@ -31,6 +31,7 @@ goal is wrong. Then propose a new goal that fits, and run the command at the
 end of this task:
   {{.Cmd}} exec goal {{.Run}} --file <the whole new goal> --reason "<which line is in the way, and why>"
 
+{{template "relaunch.md"}}
 Then work the review as the handcar skill says, with
   --out "{{.Store}}"
 until its end event. Make the changes their comments ask for in {{.Dir}},
@@ -52,9 +53,9 @@ on the review shows them those messages. When you change the work, keep each
 message true to it.
 {{else if .GoesOn}}Their approval is the Commit and push button. A later task asks you
 for the commit and the pull request text. handcar then pushes the branch and
-opens the pull request as a draft, with no last review. The reviewer sees the
-work again at the review before the merge, and their approval there marks the
-draft ready.
+opens the pull request, ready for review, with no last review. The reviewer
+sees the work again at the review before the merge, and their approval there
+merges it.
 {{else}}Their approval is the Commit button. Nothing is pushed then: a last review
 comes after your commit.
 {{end}}

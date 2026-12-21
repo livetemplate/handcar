@@ -10,7 +10,7 @@ terminal shows only the text, and the reviewer cannot open that.
 Then work the review as the handcar skill says, with
   --out "{{.Store}}"
 until its end event. Edit {{.Output}} as their comments ask.
-{{with .Extra}}
+{{template "relaunch.md"}}{{with .Extra}}
 {{.}}
 {{end}}
 Run each `handcar watch` as a background command, not in the foreground, and

@@ -18,8 +18,8 @@ const mergeQuiz = `{"id":"merge","questions":[{"id":"why","file":"why.go","kind"
 // TestE2E_ExecStopsThreeTimes: a run reviewed before the merge, the default.
 // It has one high decision, a bot's comment and a person's comment. It stops
 // three times: at the goal, at the high question, and at the review before
-// the merge. Everything else goes on by itself: the draft pull request, and
-// both rounds of fixes.
+// the merge. Everything else goes on by itself: the pull request, opened
+// ready, and both rounds of fixes.
 //
 // TestE2E_ExecMergeDigest is the last stop of the same run: that review
 // shows the change pushed without the reviewer, lists both pushes on a card
@@ -64,13 +64,13 @@ func stopsThreeTimes(t *testing.T) {
 	runCmd(t, r.Worktree, "git", "commit", "-q", "-m", "Retry the login once")
 	mustWrite(t, runDir(), "pr.md", "Retry the login once\n\nA failed login now retries.\n")
 
-	// No last review: the draft pull request opens and the run watches it.
+	// No last review: the pull request opens ready, and the run watches it.
 	out = e.exec("next", e.id)
 	if !strings.Contains(out, "DO     watch") || strings.Contains(out, "READY ") {
 		t.Fatalf("the push stopped for a review:\n%s", out)
 	}
-	if c, _ := os.ReadFile(calls); !strings.Contains(string(c), "pr create") || !strings.Contains(string(c), "--draft") {
-		t.Fatalf("no draft pull request:\n%s", c)
+	if c, _ := os.ReadFile(calls); !strings.Contains(string(c), "pr create") || strings.Contains(string(c), "--draft") {
+		t.Fatalf("no pull request, or a draft one:\n%s", c)
 	}
 
 	// A bot's comment: fixed and pushed with no stop.
@@ -162,9 +162,8 @@ func stopsThreeTimes(t *testing.T) {
 		t.Fatalf("after the approval:\n%s%s", out, diag())
 	}
 	c, _ := os.ReadFile(calls)
-	ready, merge := strings.Index(string(c), "pr ready"), strings.Index(string(c), "pr merge")
-	if ready < 0 || merge < ready {
-		t.Errorf("the draft was not marked ready before the merge:\n%s", c)
+	if !strings.Contains(string(c), "pr merge") || strings.Contains(string(c), "pr ready") {
+		t.Errorf("not merged, or marked ready though it was no draft:\n%s", c)
 	}
 	if got := e.listed(); got.Stage != execrun.StageDone {
 		t.Errorf("run = %+v", got)

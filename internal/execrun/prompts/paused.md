@@ -18,3 +18,5 @@ it, run the command below. Do not wait for the review's end event, and do not
 reply to the question or mark it done. If they leave comments on the work,
 those are their instructions: note them. The run hands you the work again
 when they answer.
+
+{{template "relaunch.md"}}
