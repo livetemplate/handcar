@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/livetemplate/handcar/gitdiff"
+	"github.com/livetemplate/handcar/internal/library"
 )
 
 func sha(s string) string {
@@ -43,6 +44,40 @@ func TestApproveAndEnd_RecordsWhatWasApproved(t *testing.T) {
 	evs = decodeEvents(t, buf2.Bytes())
 	if end := evs[len(evs)-1]; end.ApprovedFiles != nil {
 		t.Errorf("a plain end names approved files: %v", end.ApprovedFiles)
+	}
+}
+
+// TestApproveAndEnd_RecordsApprovalsInLibrary: #342. An approval is noted in
+// the per-user library by real absolute path and content hash, private to the
+// user; a deleted file and a plain end note nothing.
+func TestApproveAndEnd_RecordsApprovalsInLibrary(t *testing.T) {
+	c, _, _ := newStreamController(t)
+	c.RepoPath, c.LibraryDir = t.TempDir(), filepath.Join(t.TempDir(), "library")
+	if err := os.WriteFile(filepath.Join(c.RepoPath, "plan.md"), []byte("# Plan\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.EndSession(HandcarState{SingleFile: "plan.md"}, regionCtx("endSession", nil)); err != nil {
+		t.Fatal(err)
+	}
+	approvals := filepath.Join(c.LibraryDir, library.ApprovalsFile)
+	if _, err := os.Stat(approvals); !os.IsNotExist(err) {
+		t.Fatalf("a plain end noted an approval: %v", err)
+	}
+	c.recordApprovals(map[string]string{"gone.md": ApprovedDeleted})
+	if _, err := os.Stat(approvals); !os.IsNotExist(err) {
+		t.Fatalf("a deleted file was noted: %v", err)
+	}
+	c2, _, _ := newStreamController(t)
+	c2.RepoPath, c2.LibraryDir = c.RepoPath, c.LibraryDir
+	if _, err := c2.ApproveAndEnd(HandcarState{SingleFile: "plan.md", NextStep: "Start building"}, regionCtx("approveAndEnd", nil)); err != nil {
+		t.Fatal(err)
+	}
+	real, _ := filepath.EvalSymlinks(filepath.Join(c.RepoPath, "plan.md"))
+	if _, ok := library.ApprovedAt(c.LibraryDir, real, sha("# Plan\n")); !ok {
+		t.Error("the approval was not noted in the library")
+	}
+	if info, err := os.Stat(approvals); err != nil || info.Mode().Perm() != 0o600 {
+		t.Errorf("approvals file: %v %v, want mode 0600", info, err)
 	}
 }
 

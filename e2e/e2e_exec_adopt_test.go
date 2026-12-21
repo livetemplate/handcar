@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/chromedp/chromedp"
+	"github.com/livetemplate/handcar/internal/library"
 )
 
 // TestE2E_ExecAdoptedPlan: one-off work upgraded to a run with a plan the
@@ -24,12 +25,16 @@ func TestE2E_ExecAdoptedPlan(t *testing.T) {
 	dir := t.TempDir()
 	file := filepath.Join(dir, "PLAN-login.md")
 	mustWrite(t, dir, "PLAN-login.md", plan)
+	// The approval, as the reviewer's own review notes it: in the private
+	// library folder, by real path and content hash (#342).
 	sum := sha256.Sum256([]byte(plan))
-	store := filepath.Join(dir, ".handcar", "files", "PLAN-login.md-1")
-	if err := os.MkdirAll(store, 0o755); err != nil {
+	real, err := filepath.EvalSymlinks(file)
+	if err != nil {
 		t.Fatal(err)
 	}
-	mustWrite(t, store, "events.jsonl", `{"event":"end","seq":2,"ts":"2026-12-14T09:00:00Z","approved":true,"approved_files":{"PLAN-login.md":"`+hex.EncodeToString(sum[:])+`"}}`+"\n")
+	if err := library.RecordApprovals(libraryDirFor(e.repo), []library.Approval{{Path: real, Hash: hex.EncodeToString(sum[:]), At: "2026-12-14T09:00:00Z"}}); err != nil {
+		t.Fatal(err)
+	}
 
 	// The agent's edits so far, uncommitted in the checkout.
 	mustWrite(t, e.repo, "a.txt", "one\nby hand\n")

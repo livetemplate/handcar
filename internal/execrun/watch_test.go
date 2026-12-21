@@ -299,6 +299,54 @@ func TestMerge_WhatThePageListedDoesNotStopIt(t *testing.T) {
 	}
 }
 
+// TestWatch_UnhandledFailingCheckHoldsMerge: #396. A failed check holds the
+// merge review until a round of fixes answers it. A round that leaves the code
+// as it is lets the run go on to the merge review, which lists the check. A
+// new commit with the same check failing starts a new round.
+func TestWatch_UnhandledFailingCheckHoldsMerge(t *testing.T) {
+	s, r, _ := toWatch(t)
+	s.forge.info.Failing = []string{"macos"}
+	// Not answered yet: a round starts, and the merge review waits.
+	if _, r, _ = s.call(true); r.Stage != StageFix || !r.BotRound {
+		t.Fatalf("an unanswered failed check: stage %q, want a round of fixes", r.Stage)
+	}
+	// The agent changes nothing: back to watch, and on to the merge review.
+	out, r, _ := s.call(true)
+	if r.Stage != StageWatch || !strings.Contains(out, "nothing to change") {
+		t.Fatalf("the round that changed nothing: stage %q\n%s", r.Stage, out)
+	}
+	if out, r, _ = s.call(true); r.Stage != StageMerge || r.Rounds != 1 {
+		t.Fatalf("a check the round left alone held the merge: stage %q rounds %d\n%s", r.Stage, r.Rounds, out)
+	}
+	if page := s.read(mergeFile); !strings.Contains(page, "`macos`: failed, and the code was left as it is.") {
+		t.Errorf("the merge page does not list the check:\n%s", page)
+	}
+	if left := unshown(r, s.forge.info); len(left) != 0 {
+		t.Errorf("the merge would refuse a check the page listed: %v", left)
+	}
+
+	// A check another round has not seen on this commit still holds it.
+	r.Stage = StageWatch
+	if err := s.store.Save(r); err != nil {
+		t.Fatal(err)
+	}
+	s.forge.info.Failing = []string{"macos", "lint"}
+	if _, r, _ = s.call(true); r.Stage != StageFix || r.Rounds != 2 {
+		t.Fatalf("a new failed check: stage %q rounds %d, want a round", r.Stage, r.Rounds)
+	}
+
+	// After a new commit, the same check failing starts a new round.
+	s, r, _ = toWatch(t)
+	r.Seen = []string{checkKey(r, "macos", "0123abcd")}
+	if err := s.store.Save(r); err != nil {
+		t.Fatal(err)
+	}
+	s.forge.info.Failing = []string{"macos"}
+	if _, r, _ = s.call(true); r.Stage != StageFix {
+		t.Fatalf("a check answered on an older commit: stage %q, want a round", r.Stage)
+	}
+}
+
 // A worktree holding a file that is in no commit is kept.
 func TestMerge_KeepsAWorktreeWithOtherFiles(t *testing.T) {
 	s, r, _ := toWatch(t)

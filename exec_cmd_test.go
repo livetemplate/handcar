@@ -160,6 +160,33 @@ func TestExecCmd_PromptStartingWithASubcommandWord(t *testing.T) {
 	}
 }
 
+// TestExec_WordPromptStartsRun: #397. A word that is not a subcommand, then a
+// run id, starts no run; a prompt that starts with that word still does.
+func TestExec_WordPromptStartsRun(t *testing.T) {
+	repo := execRepo(t)
+	for _, args := range [][]string{{"status", "r-76fd"}, {"status", "r-76fd", "--no-open"}, {"--repo", repo, "revert", "r-76fd"}, {"--no-open", "status r-76fd"}} {
+		var out bytes.Buffer
+		if err := runExec(args, &out); err == nil || !strings.Contains(err.Error(), "is not a subcommand; no run was started") || !strings.Contains(out.String(), "handcar exec next <run-id>") {
+			t.Errorf("exec %v: err = %v\n%s", args, err, out.String())
+		}
+	}
+	if got := strings.TrimSpace(execOut(t, "list", "--json")); got != "[]" {
+		t.Fatalf("a mistyped subcommand started a run: %s", got)
+	}
+	execOut(t, "--repo", repo, "status", "page", "is", "slow")
+	if r := onlyRun(t); r.Input != "status page is slow" {
+		t.Errorf("input = %q", r.Input)
+	}
+	execOut(t, "--repo", repo, "status page is slow")
+	var runs []*execrun.Run
+	if err := json.Unmarshal([]byte(execOut(t, "list", "--json")), &runs); err != nil {
+		t.Fatal(err)
+	}
+	if len(runs) != 2 || runs[0].Input != runs[1].Input {
+		t.Errorf("the quoted prompt started no run of its own: %d runs", len(runs))
+	}
+}
+
 // A run another process is driving is not abandoned under it; the error says
 // what to do.
 func TestExecCmd_AbandonOfALiveRun(t *testing.T) {

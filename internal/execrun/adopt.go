@@ -1,10 +1,7 @@
 package execrun
 
 import (
-	"bufio"
-	"bytes"
 	"context"
-	"encoding/json"
 	"fmt"
 	"io"
 	"io/fs"
@@ -14,8 +11,6 @@ import (
 	"time"
 
 	"github.com/livetemplate/handcar/internal/library"
-	"github.com/livetemplate/handcar/internal/names"
-	"github.com/livetemplate/handcar/internal/review"
 )
 
 // ReadoptHint is the command that makes a detached run's work a run again.
@@ -54,12 +49,7 @@ func FindAdoptable(ctx context.Context, dir string) (Adoptable, error) {
 	return Adoptable{Repo: repo, Dir: top, Worktree: top != repo}, nil
 }
 
-func realPath(p string) string {
-	if r, err := filepath.EvalSymlinks(p); err == nil {
-		return r
-	}
-	return p
-}
+func realPath(p string) string { return library.RealPath(p) }
 
 // adopt gives the run r the work at r.Adopt: its worktree, or a new one
 // holding a copy of the checkout's uncommitted changes.
@@ -204,7 +194,7 @@ func (d Deps) seedPlan(r *Run) error {
 	if err != nil {
 		return fmt.Errorf("the plan to start from: %w", err)
 	}
-	if at, ok := planApproval(r.SeedPlan, data); ok {
+	if at, ok := planApproval(d.Library, r.SeedPlan, data); ok {
 		r.SeedApproved = at.UTC().Format(time.DateOnly)
 	}
 	return library.WriteFileAtomic(d.path(r, planFile), data, 0o600)
@@ -219,84 +209,12 @@ func (r *Run) seedNote() string {
 	return " You approved the plan in a review on " + r.SeedApproved + ", and it is unchanged since; only the parts a run adds are new."
 }
 
-// planApproval reports when a handcar review last approved the file at the
-// absolute path file with content data. It reads the end events of the
-// review stores in the file's folder and the folders above it, up to the top
-// of its repository; outside a repository, only its own folder. A store git
-// tracks, or one anyone can write to, is not the user's own record, so it is
-// skipped: a planted log must not claim an approval.
-func planApproval(file string, data []byte) (time.Time, bool) {
-	hash, base := hashBytes(data), filepath.Base(file)
-	ctx := context.Background()
-	top, err := RepoRoot(ctx, filepath.Dir(file))
-	if err != nil {
-		top = filepath.Dir(file)
-	}
-	top = realPath(top)
-	var last time.Time
-	for dir := realPath(filepath.Dir(file)); ; dir = filepath.Dir(dir) {
-		for _, store := range []string{names.StoreDir, names.OldStoreDir} {
-			root := filepath.Join(dir, store)
-			if !ownStore(ctx, root) {
-				continue
-			}
-			logs, _ := filepath.Glob(filepath.Join(root, library.TargetsDir, "*", review.EventsFileName))
-			for _, log := range append(logs, filepath.Join(root, review.EventsFileName)) {
-				if at, ok := approvedIn(log, base, hash); ok && at.After(last) {
-					last = at
-				}
-			}
-		}
-		if dir == top || dir == filepath.Dir(dir) {
-			break
-		}
-	}
-	return last, !last.IsZero()
-}
-
-// ownStore reports whether root is a review store this user's handcar wrote:
-// a folder no one else can write to, with nothing in it tracked by git.
-func ownStore(ctx context.Context, root string) bool {
-	info, err := os.Lstat(root)
-	if err != nil || !info.IsDir() || info.Mode().Perm()&0o002 != 0 {
-		return false
-	}
-	tracked, err := git(ctx, filepath.Dir(root), "ls-files", "--", filepath.Base(root))
-	// Outside a repository git fails, and nothing can be tracked.
-	return err != nil || tracked == ""
-}
-
-// approvedIn reports the last end event in the event log at path that
-// approved a file named base with content hash.
-func approvedIn(path, base, hash string) (time.Time, bool) {
-	f, err := os.Open(path)
-	if err != nil {
-		return time.Time{}, false
-	}
-	defer f.Close()
-	var last time.Time
-	marker := []byte(`"approved_files"`)
-	sc := bufio.NewScanner(f)
-	sc.Buffer(nil, 16<<20)
-	for sc.Scan() {
-		if !bytes.Contains(sc.Bytes(), marker) {
-			continue
-		}
-		var ev review.StreamEvent
-		if json.Unmarshal(sc.Bytes(), &ev) != nil || ev.Event != "end" || !ev.Approved {
-			continue
-		}
-		at, err := time.Parse(time.RFC3339, ev.Ts)
-		if err != nil {
-			continue
-		}
-		for name, h := range ev.ApprovedFiles {
-			if filepath.Base(name) == base && h == hash {
-				last = at
-			}
-		}
-	}
-	return last, !last.IsZero()
+// planApproval reports when one of your own handcar reviews last approved
+// the file at the absolute path file with content data. It reads only the
+// approvals your reviews recorded in the library folder lib (#342): a review
+// store beside the plan can be copied in, and so claims nothing.
+func planApproval(lib, file string, data []byte) (time.Time, bool) {
+	return library.ApprovedAt(lib, realPath(file), hashBytes(data))
 }
 
 // CheckAdopt refuses to adopt dir when an open run already works there.
