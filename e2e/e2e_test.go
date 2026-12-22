@@ -520,6 +520,19 @@ func bootChromeAgainstRepoStdout(t *testing.T, repo string, viewportW, viewportH
 	}
 }
 
+// pageLive is true once the livetemplate client has drawn its first update.
+// The server sends the wrapper with data-lvt-loading; the client then
+// disables every form control until its socket brings the first update, and
+// only then drops the attribute. A tap before that hits a disabled button and
+// sends nothing. Visible is not enough: the buttons show before they work.
+const pageLive = `!document.querySelector('[data-lvt-id][data-lvt-loading]')`
+
+// waitLive waits until the page takes taps, failing with the diagnostics.
+func waitLive(t *testing.T, p *runningPrereview, what string, diag func() string) {
+	t.Helper()
+	waitJSTrueDiag(t, p.ctx, pageLive, 30*time.Second, what+": the page goes live", diag)
+}
+
 // waitReady navigates the chromedp browser to the handcar URL after
 // forcing a desktop viewport via DevTools emulation (headless chromium
 // otherwise pins the viewport to 800x600 regardless of --window-size).
