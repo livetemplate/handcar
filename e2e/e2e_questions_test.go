@@ -53,11 +53,11 @@ func waitQuestions(t *testing.T, p *runningPrereview, what string, ok func([]rev
 	t.Fatalf("%s: the agent's questions never matched; last: %s%s", what, got, diag())
 }
 
-// tapIn clicks sel, failing with the diagnostics.
+// tapIn clicks sel once the page is live, failing with the diagnostics.
 func tapIn(t *testing.T, p *runningPrereview, sel, what string, diag func() string) {
 	t.Helper()
+	waitLive(t, p, what, diag)
 	if err := chromedp.Run(p.ctx,
-		// A control the page has not enabled yet is not matched until it is.
 		chromedp.WaitVisible(sel, chromedp.ByQuery),
 		chromedp.Evaluate(`document.querySelector(`+jsQuote(sel)+`).scrollIntoView({block: 'center'}), true`, nil),
 		chromedp.Click(sel, chromedp.ByQuery),

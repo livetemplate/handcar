@@ -205,6 +205,7 @@ func endSessionWith(t *testing.T, p *runningPrereview, button string, diag func(
 		tapNextStep(t, p, true, diag)
 		return
 	}
+	waitLive(t, p, "End session with "+button, diag)
 	if err := chromedp.Run(p.ctx,
 		chromedp.Click(`.queue-dropdown .queue-trigger`, chromedp.ByQuery),
 		chromedp.WaitVisible(`.queue-panel button[commandfor='confirm-end-session']`, chromedp.ByQuery),
