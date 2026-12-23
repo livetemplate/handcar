@@ -1596,6 +1596,12 @@ func TestE2E_EditSurvivesReconnect(t *testing.T) {
 		chromedp.WaitVisible(`.composer textarea`, chromedp.ByQuery),
 		chromedp.Navigate(p.url),
 		chromedp.WaitVisible(`.composer textarea`, chromedp.ByQuery),
+	); err != nil {
+		t.Fatalf("edit + reconnect: %v\nstderr: %s", err, p.stderr.String())
+	}
+	// The page shows before its socket is up, and Save is disabled until then.
+	waitLive(t, p, "the reconnect", func() string { return "\nstderr: " + p.stderr.String() })
+	if err := chromedp.Run(p.ctx,
 		// After Navigate the composer is re-rendered at its persisted
 		// line, but the browser scrolled to top — the composer may be
 		// below the fold. Scroll it into view + small settle delay so
@@ -1611,7 +1617,7 @@ func TestE2E_EditSurvivesReconnect(t *testing.T) {
 		chromedp.Click(`button[name='addComment']`, chromedp.ByQuery),
 		chromedp.Sleep(400*time.Millisecond),
 	); err != nil {
-		t.Fatalf("edit + reconnect + save: %v\nstderr: %s", err, p.stderr.String())
+		t.Fatalf("save after the reconnect: %v\nstderr: %s", err, p.stderr.String())
 	}
 
 	rowsAfter := p.readCSV()
