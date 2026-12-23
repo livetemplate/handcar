@@ -121,10 +121,11 @@ func TestE2E_ExecDigest(t *testing.T) {
 	if out := e.exec("next", e.id); strings.Contains(out, "BRIEF ") || !strings.Contains(out, "CODE   approved") {
 		t.Fatalf("after answering:\n%s", out)
 	}
-	// The 20 decisions, and the answered card for the skipped tests: a later
-	// round does not stop the run for a card already answered.
-	if r := e.listed(); len(r.BriefSettled) != 21 {
-		t.Errorf("%d entries settled, want 21: %v", len(r.BriefSettled), r.BriefSettled)
+	// The 20 decisions, the answered card for the skipped tests, and each of the
+	// 12 tests on it: a later round does not stop the run for one already
+	// answered.
+	if r := e.listed(); len(r.BriefSettled) != 33 {
+		t.Errorf("%d entries settled, want 33: %v", len(r.BriefSettled), r.BriefSettled)
 	}
 }
 
