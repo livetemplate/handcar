@@ -289,13 +289,16 @@ func testBlocks(content []byte, lines []string) [][2]int {
 		}
 		out[len(out)-1][1], empty = i+1, false
 	}
-	// A test starts with its name, after any decorator.
+	// A test starts with its name, after any decorator, and holds no other line at
+	// the margin: one of those can be about the whole file.
 	return slices.DeleteFunc(out, func(b [2]int) bool {
 		first := b[0] - 1
 		for first < b[1]-1 && strings.HasPrefix(lines[first], "@") {
 			first++
 		}
-		return !testRE.MatchString(lines[first])
+		return !testRE.MatchString(lines[first]) || slices.ContainsFunc(lines[first+1:b[1]], func(l string) bool {
+			return strings.TrimSpace(l) != "" && l[0] != ' ' && l[0] != '\t' && !goesOnRE.MatchString(l)
+		})
 	})
 }
 

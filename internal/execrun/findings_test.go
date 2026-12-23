@@ -188,18 +188,20 @@ func TestAround(t *testing.T) {
 		}
 	}
 	for name, got := range map[string]string{
-		"Go that does not parse":  at("a_test.go", "package a\n\nfunc {\n\tt.Skip()\n", "t.Skip"),
-		"a line in no function":   at("a_test.go", "package a\n\n// t.Skip()\n\nfunc a() {}\n", "t.Skip"),
-		"text over several lines": at("test_a.py", "def test_a():\n    x = \"\"\"\n\nb\n\"\"\"\n    skip()\n", "skip()"),
-		"a helper":                at("a_test.go", "package a\n\nfunc setup(t *testing.T) {\n\tt.Skip()\n}\n", "t.Skip"),
-		"TestMain":                at("a_test.go", "package a\n\nfunc TestMain(m *testing.M) {\n\tt.Skip()\n}\n", "t.Skip"),
-		"a whole Python module":   at("test_a.py", "import a\n\npytestmark = pytest.mark.skip()\n\ndef test_a():\n    a()\n", "skip()"),
-		"a Python fixture":        at("test_a.py", "@fixture\ndef each():\n    skip()\n\ndef test_a():\n    a()\n", "skip()"),
-		"a whole JavaScript file": at("a.test.js", "it('a', () => {\n  /* eslint-disable */\n  skip()\n})\n", "skip()"),
-		"a file of no tests":      at("a.js", "function a() {\n  skip()\n}\n", "skip()"),
-		"no content":              around("a_test.go", nil, 1, 1),
-		"no line":                 around("a_test.go", []byte(goTest), 0, 0),
-		"a line past the end":     around("a_test.go", []byte(goTest), 99, 99),
+		"Go that does not parse":       at("a_test.go", "package a\n\nfunc {\n\tt.Skip()\n", "t.Skip"),
+		"a line in no function":        at("a_test.go", "package a\n\n// t.Skip()\n\nfunc a() {}\n", "t.Skip"),
+		"text over several lines":      at("test_a.py", "def test_a():\n    x = \"\"\"\n\nb\n\"\"\"\n    skip()\n", "skip()"),
+		"a helper":                     at("a_test.go", "package a\n\nfunc setup(t *testing.T) {\n\tt.Skip()\n}\n", "t.Skip"),
+		"TestMain":                     at("a_test.go", "package a\n\nfunc TestMain(m *testing.M) {\n\tt.Skip()\n}\n", "t.Skip"),
+		"a whole Python module":        at("test_a.py", "import a\n\npytestmark = pytest.mark.skip()\n\ndef test_a():\n    a()\n", "skip()"),
+		"a module's skip below a test": at("test_a.py", "def test_a():\n    a()\npytestmark = pytest.mark.skip()\n", "skip()"),
+		"a hook below a test":          at("a.test.js", "it('a', () => {\n  a()\n})\nbeforeEach(() => {\n  skip()\n})\n", "skip()"),
+		"a Python fixture":             at("test_a.py", "@fixture\ndef each():\n    skip()\n\ndef test_a():\n    a()\n", "skip()"),
+		"a whole JavaScript file":      at("a.test.js", "it('a', () => {\n  /* eslint-disable */\n  skip()\n})\n", "skip()"),
+		"a file of no tests":           at("a.js", "function a() {\n  skip()\n}\n", "skip()"),
+		"no content":                   around("a_test.go", nil, 1, 1),
+		"no line":                      around("a_test.go", []byte(goTest), 0, 0),
+		"a line past the end":          around("a_test.go", []byte(goTest), 99, 99),
 	} {
 		if got != "" {
 			t.Errorf("%s: %q", name, got)
