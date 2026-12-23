@@ -30,7 +30,7 @@ below, and has no open design. Do not make a number lower to fit.{{end}}
   - "api": a public API.
   - "data": stored data.
   - "security": sign-in, permissions, secrets, or how commands are run.
-  - "dependency": a new dependency.
+  - "dependency": a new dependency, a new version of one, or a lock file.
 - "design_open": true if there are two real designs to choose from.
 - "unsure": true if you cannot tell the size, or any part above.
 - "why": what the work does, in one short sentence.

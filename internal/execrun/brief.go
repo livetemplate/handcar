@@ -166,8 +166,8 @@ const (
 )
 
 // briefFindings is what exec's rules find in the diff between the commit from
-// and the work's tree in the repository r is on.
-func briefFindings(ctx context.Context, r *Run, from, tree string) ([]BriefCard, error) {
+// and the work's tree in the repository r is on. checks are the goal's commands.
+func briefFindings(ctx context.Context, r *Run, from, tree string, checks ...string) ([]BriefCard, error) {
 	var cards []BriefCard
 	var within string // the function or section git names for the hunk
 	// in is what tells a finding's line from another with the same text: where
@@ -188,6 +188,11 @@ func briefFindings(ctx context.Context, r *Run, from, tree string) ([]BriefCard,
 	if err != nil {
 		return nil, err
 	}
+	runs := readChecks(ctx, r.Worktree, []string{from, tree}, changes, checks)
+	// whole adds a card about c as a whole, for the content c now has.
+	whole := func(rule string, c fileChange, text string) {
+		cards = append(cards, BriefCard{Rule: rule, Level: medium, File: c.path, Text: text, In: c.new})
+	}
 	for _, c := range changes {
 		path := c.path
 		if zeroBlob(c.new) {
@@ -203,6 +208,10 @@ func briefFindings(ctx context.Context, r *Run, from, tree string) ([]BriefCard,
 			add("CI or hook change", high, path, 0, "", "The work changes a CI or hook file.", "")
 		} else if in == ".gitattributes" || strings.HasSuffix(in, "/.gitattributes") {
 			add("CI or hook change", high, path, 0, "", "The work changes how git reads this repository's files.", "")
+		} else if isLockFile(in) {
+			whole(dependencyRule, c, "The work changes which packages this file locks.")
+		} else if changesCheck(ctx, r.Worktree, c, in, runs) {
+			whole(checkDefRule, c, "The work can change what a check or an install runs.")
 		}
 	}
 	var file string
@@ -825,7 +834,8 @@ func (c BriefCard) deletedTest() bool {
 // cardsFor is the cards for the work at tree and the agent's decisions: what
 // the rules find in the diff, the scope card, and each decision.
 func (d Deps) cardsFor(ctx context.Context, r *Run, tree, decisions string) ([]BriefCard, error) {
-	found, err := briefFindings(ctx, r, r.from(), tree)
+	goal, _ := os.ReadFile(d.path(r, goalFile)) // no goal has no commands
+	found, err := briefFindings(ctx, r, r.from(), tree, ParseGoal(string(goal)).Checks()...)
 	if err != nil {
 		return nil, err
 	}
@@ -849,7 +859,7 @@ func (d Deps) cardsFor(ctx context.Context, r *Run, tree, decisions string) ([]B
 			continue // a promise is ruled on once, whatever else the work changes
 		}
 		c.Seen = tree
-		if c.File != "" && (c.Line > 0 || c.Rule == protectedRule || c.Rule == removedAssertRule) && c.Of == "" {
+		if c.File != "" && (c.Line > 0 || c.Rule == protectedRule || c.Rule == removedAssertRule || c.Rule == checkDefRule || c.Rule == dependencyRule) && c.Of == "" {
 			if blob, err := git(ctx, r.Worktree, "rev-parse", "--verify", "--quiet", tree+":"+c.File); err == nil && blob != "" {
 				c.Seen = blob
 			}

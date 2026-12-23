@@ -524,7 +524,7 @@ handcar compares them with these limits:
 | Fixes, each a separate problem | 2 at most |
 | Code files | 5 at most |
 | Changed lines of code | 300 at most |
-| New dependency | None |
+| New or changed dependency, a lock file included | None |
 | Changes user behavior, a public API, stored data or security | No |
 
 If the agent is not sure, the change is large. A run started with `--no-watch` or
@@ -556,12 +556,14 @@ Merge it | Not yet | Change something | Show me the change
 
 **The push question.** The agent asks before the push only when the change is
 risky. A change is risky when it changes a CI file, weakens or deletes a test, or
-turns off a lint rule. It is also risky when no command checks it. The agent also
+turns off a lint rule. It is also risky when it changes what a check or an install
+runs, for example the Makefile or the scripts in `package.json`, or when no command
+checks it. The agent also
 asks before it posts a reply on the pull request.
 
 **A change that grows.** handcar counts the finished change before the push and
 before the merge. Moved lines do not count, and neither do up to 1,000 lines of
-tests and docs. If the change is over a limit or adds a dependency, it becomes
+tests and docs. If the change is over a limit or changes a dependency, it becomes
 large and you review the code. No goal or plan page opens then.
 
 **Set the size yourself.** Your word beats the limits. Say it to your agent, or
@@ -670,7 +672,7 @@ The code review stops you only for what matters. Every decision has a level:
 | high | handcar, from the change | a CI or hook file, a skipped test, a removed assertion, a lint check turned off |
 | high | handcar, from the run | work outside the plan's files: more than a fifth of the changed lines, and at least ten |
 | high | the agent | a change to what a user of the product can do or to a flow, a public API, stored data, the architecture, the scope |
-| medium | handcar, from the change | a new dependency, a deleted file |
+| medium | handcar, from the change | a new dependency, a changed lock file, a change to what a check or an install runs, a deleted file |
 | medium | the agent | a choice between two designs inside the code, a change to the text or the layout a user sees |
 | low | the agent | tests, comments, a refactor, tooling |
 

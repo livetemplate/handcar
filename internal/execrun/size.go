@@ -93,7 +93,7 @@ var touchWords = map[string]string{
 	"api":        "it changes a public API",
 	"data":       "it changes stored data",
 	"security":   "it touches security",
-	"dependency": "it adds a dependency",
+	"dependency": "it adds or changes a dependency",
 }
 
 // sizeFacts is the size file as the agent writes it. A fact it left out is
@@ -588,6 +588,10 @@ var (
 	checkWords = []string{"test", "check", "lint", "vet", "build", "e2e"}
 	actWords   = []string{"install", "release", "deploy", "publish", "push", "clean"}
 
+	// freeEnv are the variables that may stand before any known command, with
+	// a value the repository's files hold.
+	freeEnv = []string{"GOWORK", "CGO_ENABLED"}
+
 	shellOperators = ";&|<>$`\n\r"
 	// envWordRE is a plain NAME=value word: nothing in it for a shell to read.
 	envWordRE = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*=[A-Za-z0-9_./,:@%+=-]*$`)
@@ -599,7 +603,7 @@ var (
 
 // knownCommands is what the repository's files hold at the run's base commit.
 type knownCommands struct {
-	commands map[string]bool // whole commands, without their NAME=value words
+	commands map[string]bool // whole commands, with and without their NAME=value words
 	words    map[string]bool // every word, to find a NAME=value one
 	targets  map[string]bool // the Makefile's
 	scripts  map[string]bool // package.json's
@@ -623,8 +627,9 @@ func commandsAt(ctx context.Context, repo, base string) knownCommands {
 	}
 	add := func(line string) {
 		line = strings.TrimSpace(lineNoteRE.ReplaceAllString(line, ""))
-		if _, cmd := splitEnv(strings.TrimPrefix(line, "$ ")); cmd != "" {
+		if env, cmd := splitEnv(strings.TrimPrefix(line, "$ ")); cmd != "" {
 			k.commands[cmd] = true
+			k.commands[withEnv(env, cmd)] = true
 		}
 	}
 	for _, line := range wholeLines(read("Makefile")) {
@@ -709,6 +714,11 @@ func splitEnv(cmd string) (env []string, rest string) {
 	}
 }
 
+// withEnv is splitEnv's opposite, with one space between the words.
+func withEnv(env []string, cmd string) string {
+	return strings.Join(append(slices.Clone(env), cmd), " ")
+}
+
 // refuses is why cmd cannot run for a goal no person approved, or "". kept is
 // the commands the user let run in this repository before.
 func (k knownCommands) refuses(cmd string, kept []string) string {
@@ -719,9 +729,13 @@ func (k knownCommands) refuses(cmd string, kept []string) string {
 		return ""
 	}
 	env, rest := splitEnv(cmd)
-	for _, w := range env {
-		if !k.words[w] {
-			return w + " is not in the repository's files"
+	// A NAME=value word can change what a command runs, as PATH does. So it
+	// goes with the command the files have it on, and a harmless one with any.
+	if !k.commands[withEnv(env, rest)] {
+		for _, w := range env {
+			if name, _, _ := strings.Cut(w, "="); !k.words[w] || !slices.Contains(freeEnv, name) {
+				return w + " is not on this command in the repository's files"
+			}
 		}
 	}
 	if slices.Contains(kept, rest) {
@@ -842,8 +856,8 @@ func (r *Run) codeSeen() {
 }
 
 // openRisks is each card of a small change that its user must rule on before
-// the push: one that stops any run, and a new dependency or a deleted test,
-// which are otherwise only listed. Call briefQuestions first.
+// the push: one that stops any run, and a new dependency, a changed check or a
+// deleted test, which are otherwise only listed. Call briefQuestions first.
 func (r *Run) openRisks() []BriefCard {
 	var out []BriefCard
 	for _, c := range r.Brief {
@@ -851,7 +865,7 @@ func (r *Run) openRisks() []BriefCard {
 			out = append(out, c)
 		}
 		for _, e := range c.Entries {
-			if (e.Rule == dependencyRule || e.deletedTest()) && !r.BriefSettled[e.settled()] {
+			if (e.Rule == dependencyRule || e.Rule == checkDefRule || e.deletedTest()) && !r.BriefSettled[e.settled()] {
 				out = append(out, e)
 			}
 		}
