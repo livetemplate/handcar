@@ -27,7 +27,7 @@ var (
 	// checkFiles set what a build tool or a test runner does, whole files at a
 	// time, and checkConfigs are the names of those that come with any
 	// extension.
-	checkFiles = []string{"makefile", "gnumakefile", "pytest.ini", "tox.ini", "setup.cfg", "setup.py", "noxfile.py", "build.rs",
+	checkFiles = []string{"makefile", "gnumakefile", "pytest.ini", "tox.ini", "setup.cfg", "setup.py", "pyproject.toml", "noxfile.py", "build.rs",
 		"mypy.ini", ".flake8", "ruff.toml", ".ruff.toml", ".rubocop.yml", "phpunit.xml", "biome.json",
 		".npmrc", ".yarnrc", ".yarnrc.yml", ".pnpmfile.cjs", "pnpm-workspace.yaml"}
 	checkConfigs = []string{"jest.config", "vitest.config", "vitest.workspace", "playwright.config", "cypress.config", "karma.conf", ".mocharc", ".golangci",
@@ -36,13 +36,6 @@ var (
 	// something: the scripts, those of an install included, and the settings
 	// of a test runner.
 	checkKeys = []string{"scripts", "jest", "vitest", "mocha", "ava", "eslintConfig", "packageManager"}
-	// quietTableRE is the header of a pyproject.toml's table that only lists
-	// packages, which have a rule of their own (addsDependency), or addresses.
-	// In a table of mixedTableRE only the quietKeys are such.
-	quietTableRE = regexp.MustCompile(`^\[(project\.(urls|optional-dependencies)|dependency-groups|tool\.poetry\.(dependencies|dev-dependencies|urls|extras|group\.[\w-]+\.dependencies))\]\s*(#.*)?$`)
-	mixedTableRE = regexp.MustCompile(`^\[(project|tool\.poetry)\]\s*(#.*)?$`)
-	quietKeys    = []string{"name", "version", "description", "readme", "license", "authors", "maintainers", "keywords", "classifiers",
-		"homepage", "repository", "documentation", "requires-python", "dependencies"}
 )
 
 func isLockFile(file string) bool {
@@ -54,8 +47,8 @@ func inTestdata(file string) bool {
 }
 
 // changesCheck reports whether the change c, to the file at the path in inside
-// its repository, can change what a check command does. runs is
-// what the checks name.
+// its repository, can change what a check command does. runs is what the checks
+// name.
 func changesCheck(ctx context.Context, dir string, c fileChange, in string, runs checkRuns) bool {
 	base := strings.ToLower(path.Base(in))
 	switch {
@@ -66,16 +59,14 @@ func changesCheck(ctx context.Context, dir string, c fileChange, in string, runs
 		slices.ContainsFunc(checkConfigs, func(name string) bool { return base == name || strings.HasPrefix(base, name+".") }):
 		return true
 	case base == "package.json", base == "composer.json":
-		return !sameParts(ctx, dir, c, jsonParts)
-	case base == "pyproject.toml":
-		return !sameParts(ctx, dir, c, tomlParts)
+		return !sameParts(ctx, dir, c)
 	}
 	return runs.name(c.path)
 }
 
 // sameParts reports whether both sides of c have the same parts. A side that
 // cannot be read is not the same as anything.
-func sameParts(ctx context.Context, dir string, c fileChange, parts func([]byte) (string, bool)) bool {
+func sameParts(ctx context.Context, dir string, c fileChange) bool {
 	side := func(blob string) (string, bool) {
 		if zeroBlob(blob) {
 			return "", true
@@ -84,7 +75,7 @@ func sameParts(ctx context.Context, dir string, c fileChange, parts func([]byte)
 		if err != nil {
 			return "", false
 		}
-		return parts(data)
+		return jsonParts(data)
 	}
 	was, ok := side(c.old)
 	now, ok2 := side(c.new)
@@ -109,39 +100,13 @@ func jsonParts(data []byte) (string, bool) {
 	return out.String(), true
 }
 
-// tomlParts is a TOML manifest without the lines known to set nothing that a
-// check runs: a setting can be written in too many ways to look for it by name.
-// It is false for text over several lines, which can hold what reads as a
-// header.
-func tomlParts(data []byte) (string, bool) {
-	text := string(data)
-	if strings.Contains(text, `"""`) || strings.Contains(text, "'''") {
-		return "", false
-	}
-	var out []string
-	mixed, quiet := false, false
-	for _, l := range strings.Split(text, "\n") {
-		l = strings.TrimSpace(l)
-		if strings.HasPrefix(l, "[") { // a header of any form, or an array's line
-			mixed, quiet = mixedTableRE.MatchString(l), quietTableRE.MatchString(l)
-		} else if p := tomlPairRE.FindStringSubmatch(l); mixed && p != nil {
-			quiet = slices.Contains(quietKeys, p[1]) // for the lines its value goes on for too
-		}
-		if !quiet && l != "" && !strings.HasPrefix(l, "#") {
-			out = append(out, l)
-		}
-	}
-	return strings.Join(out, "\n"), true
-}
-
 // checkRuns is what the checks name, by the folder of the file that says so:
 // the words of each command a check runs.
 type checkRuns map[string][]string
 
 var (
 	// textExts are the endings of documents, which a check reads and does not
-	// run, and shellExts those of
-	// files that a pattern in a command runs.
+	// run, and shellExts those of files that a pattern in a command runs.
 	textExts  = []string{".md", ".rst", ".adoc"}
 	shellExts = []string{".sh", ".bash", ".zsh", ".bats"}
 
