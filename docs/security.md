@@ -18,20 +18,21 @@ Line references are to v0.29.1.
 |---|---|---|
 | The browser that opened the printed link | Yes | Nothing |
 | Your coding agent, and any process running as your user | Yes | Nothing. It can read the review store, `server.pid`, and wherever the agent wrote the server's output. |
-| Other web pages in your browser | No | The origin check on WebSocket and HTTP actions (livetemplate v0.25.8 and later, set up at `server.go:138`), and a `SameSite=Strict` cookie (`token.go:93`). |
-| Other users on the machine, and others on your private network | No | The launch token (`token.go:81`). handcar binds to `127.0.0.1` unless your SSH session came in over a VPN (`internal/netaddr/netaddr.go:371`). |
+| Other web pages in your browser | No | The origin check on WebSocket and HTTP actions (livetemplate v0.25.8 and later, set up at `server.go:138`), and a `SameSite=Strict` cookie (`internal/openlink/openlink.go:52`). |
+| Other users on the machine, and others on your private network | No | The launch token (`token.go:80`). handcar binds to `127.0.0.1` unless your SSH session came in over a VPN (`internal/netaddr/netaddr.go:371`). |
 | The files under review | No | Repo files are served with `Content-Security-Policy: sandbox` and `nosniff` (`server.go:666`). Dot files and file types off the allowlist are refused, by both the requested name and the file it resolves to (`server.go:676`, `server.go:683`). Reads stay inside the review root (`gitdiff/pathguard.go:20`). git treats every path as a literal name (`gitdiff/gitdiff.go:402`). The HTML preview runs in a sandboxed iframe with no access to handcar's origin. |
 | The site behind `--external` | No | The proxy drops handcar's cookies before forwarding (`internal/proxy/proxy.go:70`), and the proxy port needs the token (`server.go:512`). |
 | GitHub, for updates | Partly | The download is checked against the release's `checksums.txt` (`internal/update/update.go:468`). It is not signed. |
 
 ## The printed link
 
-The link handcar prints carries a token: 32 random bytes, new for each launch, in `?token=` (`token.go:41`).
+The link handcar prints carries a token: 32 random bytes, new for each launch, in `?token=` (`token.go:42`).
 
-- **Opening the link sets a cookie.** The server answers with a 303 that sets a cookie and drops the token from the address bar (`token.go:81`). The cookie is `HttpOnly` and `SameSite=Strict`. Its name is `handcar-` plus a hash of the token, so two reviews on one host keep separate cookies.
+- **Opening the link sets a cookie.** The server answers with a 303 that sets a cookie and drops the token from the address bar (`internal/openlink/openlink.go:37`). The cookie is `HttpOnly` and `SameSite=Strict`. Its name is `handcar-` plus a hash of the token, so two reviews on one host keep separate cookies.
+- **A link tapped in another app opens too.** The browser then keeps the `Strict` cookie back until a page of handcar's own starts the next request. So handcar answers with a small page that moves on by itself. Only a request that holds a second key gets that page. The right link leads to that key, and another site cannot know it.
 - **Everything else needs the cookie.** A request without it gets 403. Only the built-in assets and `/_server-pid` are open (`server.go:362`). Tokens are compared in constant time.
-- **The token stays out of logs and headers.** Every response sets `Referrer-Policy: no-referrer` (`token.go:128`). When the server's output goes to a file, handcar makes that file readable by you only (`token.go:140`).
-- **The HTML preview uses a separate key.** The sandboxed preview iframe gets no cookie, so it loads repo files through `/_files/<key>/`, a second per-launch key that only reads repo files (`token.go:110`). A root-absolute CSS `url(/…)` inside a previewed file isn't rewritten to use the key, so it doesn't load.
+- **The token stays out of logs and headers.** The review's pages set `Referrer-Policy: same-origin` (`token.go:116`), so another site never gets their address. When the server's output goes to a file, handcar makes that file readable by you only (`token.go:128`).
+- **The HTML preview uses a separate key.** The sandboxed preview iframe gets no cookie, so it loads repo files through `/_files/<key>/`, a second per-launch key that only reads repo files (`token.go:95`). A root-absolute CSS `url(/…)` inside a previewed file isn't rewritten to use the key, so it doesn't load.
 - **Markdown shows raw HTML through an allowlist.** A Markdown file's raw HTML renders the way GitHub's preview does. Elements on an allowlist stay (`gitdiff/rawhtml.go:34`), and scripts, styles, iframes, forms, svg and media are dropped with their contents (`gitdiff/rawhtml.go:59`). Attributes are allowlisted too, so no `on*`, `style`, `class` or `id` gets through. A link keeps its `href` only if it is relative, http(s) or mailto, and an image only if it is a repo file.
 - **The library review has its own link.** "Edit library" and a row's "Edit" start a child server with its own token and send you to it (`library_http.go:202`).
 - **A restart makes a new token.** Tabs from the old server get 403 until you open the new link.
@@ -87,7 +88,7 @@ handcar never opens a browser. It runs a shell only for the site commands above,
 | `.claude/settings.json` under the same home | One `PostToolUse` hook that runs `handcar check --hook`. The rest of the file keeps its values and order; the previous bytes go to `settings.json.handcar-bak`. Only when `.claude/` exists. | Same as the memory files |
 | Your cache folder's `handcar/` | `update-check.json`, and a marker for the one-time "updates are off" notice | At launch and on `--update` |
 | The handcar binary | Replaced by a verified download, through temporary files in the binary's folder; deleted by `--uninstall`. Neither happens for Homebrew or Scoop installs. | `--update`, an automatic update, or `--uninstall` |
-| The file the server's output goes to | Made readable by you only, because the output carries the link (`token.go:140`). A pipe or terminal is left alone. | At launch |
+| The file the server's output goes to | Made readable by you only, because the output carries the link (`token.go:128`). A pipe or terminal is left alone. | At launch |
 | The system temp folder | The page templates, in a folder only you can read, removed at exit | At launch |
 
 Two side effects come from other programs. `git status --porcelain` may refresh `.git/index`, which is git's normal behaviour. Vale and command checks can write whatever their own configuration tells them to.
