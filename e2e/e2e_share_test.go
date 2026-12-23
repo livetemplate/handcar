@@ -251,6 +251,17 @@ func TestE2E_ShareLiveSite(t *testing.T) {
 	waitFor(owner, `(document.querySelector('.ext-sidebar.is-open .ext-anno.is-focused')?.textContent || '').includes('a box from Sara')`, "and its comment beside it")
 	shareShot(t, owner, "share-live-marker.png")
 
+	// The page of a box opens inside the site as the owner: a page of the site
+	// does, and a script or another host does not.
+	focus := func(url string) chromedp.Action {
+		return chromedp.Evaluate(`document.querySelector('.ext-frame').contentWindow.postMessage({__handcarFocus: true, url: `+jsStr(url)+`, y: 0}, '*')`, nil)
+	}
+	run(owner, "open bad pages", focus("javascript:void fetch('/ran-as-owner')"), focus("//127.0.0.1:1/"), chromedp.Sleep(500*time.Millisecond), focus("/page2"))
+	waitFor(owner, `document.querySelector('.ext-page')?.textContent === '/page2'`, "a page of the site opens")
+	if n := app.hitCount("/ran-as-owner"); n != 0 {
+		t.Errorf("a script stored as a page ran in the owner's site%s", diag())
+	}
+
 	run(sara, "a phone", chromedp.EmulateViewport(390, 844), chromedp.Sleep(300*time.Millisecond))
 	shareShot(t, sara, "share-live-phone-guest.png")
 	run(owner, "a phone", chromedp.EmulateViewport(390, 844), chromedp.Sleep(300*time.Millisecond))

@@ -390,3 +390,17 @@ func TestShare_LateSiteUsesTheGuestsAddress(t *testing.T) {
 		t.Errorf("the site is at %q", state.ProxyBaseURL)
 	}
 }
+
+// The page of a guest's box is opened in the owner's browser, inside the site,
+// so only a page of the site can be stored.
+func TestShare_BoxOpensOnlyThisSite(t *testing.T) {
+	for url, ok := range map[string]bool{"/": true, "/a/b?q=1&r=http://x": true, "/café": true, "/x:y": true,
+		"javascript:alert(1)": false, "http://evil.example/": false, "//evil.example/": false, "/\\evil.example/": false,
+		"/\t/evil.example": false, "page": false} {
+		c := &HandcarController{ExternalMode: true}
+		state, _ := c.SetProxyURL(HandcarState{Person: "Sara"}, actionBy("Sara", map[string]interface{}{"url": url}))
+		if got := state.CurrentURL == url; got != ok {
+			t.Errorf("page %q accepted: %v, want %v", url, got, ok)
+		}
+	}
+}
