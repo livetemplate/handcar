@@ -33,6 +33,11 @@ func (oneGroup) GetSessionGroup(*http.Request, string) (string, error) { return 
 // timeline the reviewer opened from a review stays where they put it.
 const followParam = "follow"
 
+// paceParam marks the timeline a choice on the Ask me card leads to: the card
+// is still open there. The card is the browser's own <details>, so later pushes
+// leave it as the reviewer has it (lvt-ignore-attrs).
+const paceParam = "ask"
+
 // lookEvery is how often the run's state is read for a change.
 const lookEvery = time.Second
 
@@ -55,6 +60,7 @@ type controller struct {
 func (c *controller) Mount(_ view, ctx *livetemplate.Context) (view, error) {
 	v, err := c.s.timeline()
 	v.Follow = ctx.GetString(followParam) != ""
+	v.PaceOpen = ctx.GetString(paceParam) != ""
 	return v, err
 }
 

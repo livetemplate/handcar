@@ -248,8 +248,9 @@ func movedTo(f fileChange, changes []fileChange) string {
 type diffReader struct {
 	// file starts a file's lines; gone says that the work deletes it.
 	file func(name string, gone bool)
-	// hunk starts a hunk, in the function or section git names for it.
-	hunk func(within string)
+	// hunk starts a hunk, in the function or section git names for it, at line
+	// at of the new side.
+	hunk func(within string, at int)
 	// line is one added or removed line, with its number on that side.
 	line func(added bool, n int, text string)
 }
@@ -305,7 +306,7 @@ func walkDiff(ctx context.Context, dir, from, to string, tell diffReader) error 
 			newLn, _ = strconv.Atoi(h[3])
 			leftOld, leftNew = hunkCount(h[2]), hunkCount(h[4])
 			if tell.hunk != nil {
-				tell.hunk(strings.TrimSpace(h[5]))
+				tell.hunk(strings.TrimSpace(h[5]), newLn)
 			}
 		}
 	}

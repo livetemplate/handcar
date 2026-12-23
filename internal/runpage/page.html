@@ -59,10 +59,15 @@ header.bar.rp-bar{flex-wrap:nowrap}
 .rp-pace button.question-option{display:block;width:100%;box-sizing:border-box;margin:0;text-align:left;cursor:pointer;background:none;color:inherit;font:inherit}
 .rp-pace button.question-option.is-on{border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent)}
 .rp-pace button.question-option.is-on .question-box{background:var(--accent);border-color:var(--accent)}
-.rp-pace .rp-ask{margin:0}
+.rp .rp-pace{padding:0}
+.rp .rp-pace>summary{display:flex;align-items:center;gap:.5rem;min-height:2.75rem;padding:.3rem .8rem;margin:0;cursor:pointer}
+.rp-pace>summary b{color:var(--text-strong)}
+.rp-pace>summary::after{margin-left:auto}
+.rp-pace>:not(summary){margin:0 .8rem .7rem}
+.rp-pace .rp-why{margin-bottom:.4rem}
 .rp-pace .question-box.is-radio{border-radius:50%}
 .rp-pace .question-actions{margin:.6rem 0 0}
-.rp-raised{margin:.8rem 0 0;padding:.6rem .8rem;border-left:3px solid var(--accent);background:color-mix(in srgb,var(--accent) 8%,var(--surface));border-radius:var(--radius-md)}
+.rp-raised{margin:0 0 1rem;padding:.6rem .8rem;border-left:3px solid var(--accent);background:color-mix(in srgb,var(--accent) 8%,var(--surface));border-radius:var(--radius-md)}
 .rp-raised p{margin:0}
 .rp-rounds{margin:0 0 1rem}
 .rp-round{margin:0 0 .6rem;padding:.5rem .7rem;border:1px solid var(--pr-comment-bd);border-radius:var(--radius-md)}
@@ -131,17 +136,18 @@ header.bar.rp-bar{flex-wrap:nowrap}
 {{else if .WaitMerged}}<p><small>{{range $i, $n := .WaitMerged}}{{if $i}} and {{end}}{{$n}}{{end}} is merged and not released yet. When a release tag holds the change, the run goes on by itself. This page updates by itself.</small></p>
 {{else}}<p><small>Nothing needs you.{{if .Draft}} The pull request is a draft. It is marked ready when you approve the merge.{{end}} This page updates by itself.</small></p>{{end}}
 {{with .Last}}<p><small>Latest</small><br>{{.}}</p>{{end}}
-{{if .Pace}}<div class="question-card rp-pace">
-<header><span class="sg-label">Ask me</span> <small class="sg-group-tag">what stops this run for you</small></header>
+{{if .Pace}}<details class="question-card rp-pace" data-key="ask-me" lvt-ignore-attrs{{if .PaceOpen}} open{{end}}>
+<summary><span class="sg-label">Ask me</span> <b>{{range .Pace}}{{if .On}}{{.Label}}{{end}}{{end}}</b></summary>
+<p class="rp-why"><small>What stops this run for you.</small></p>
 <form class="rp-ask" method="POST" action="/_run/ask" lvt-form:no-intercept>
 <div class="question-options">
 {{range .Pace}}<button type="submit" name="level" value="{{.Level}}" class="question-option{{if .On}} is-on{{end}}"{{if .On}} aria-pressed="true"{{end}}><span class="question-box is-radio" aria-hidden="true"></span><span class="question-option-label">{{.Label}}</span><span class="question-option-detail">{{.Note}}</span></button>
 {{end}}</div>
 </form>
 <form class="rp-ask" method="POST" action="/_run/ask" lvt-form:no-intercept>{{range .Pace}}{{if .On}}<input type="hidden" name="level" value="{{.Level}}"><input type="hidden" name="keep" value="1">{{if $.PaceNote}}<p class="rp-saved"><small>{{$.PaceNote}}</small></p>{{else}}<div class="question-actions"><button type="submit" class="secondary outline">Save "{{.Label}}" for this repository</button></div>{{end}}{{end}}{{end}}</form>
+</details>
 {{with .Raised}}<form class="rp-raised" method="POST" action="/_run/ask" lvt-form:no-intercept><p>{{.}} <button type="submit" name="undo" value="1" class="rp-undo">Undo</button></p></form>
-{{end}}</div>
-{{end}}
+{{end}}{{end}}
 <nav><a href="/_run/goal" lvt-nav:no-intercept>Goal</a>{{if .HasPlan}}<a href="/_run/plan" lvt-nav:no-intercept>Plan</a>{{end}}<a href="/_run/decisions" lvt-nav:no-intercept>Decisions</a></nav>
 {{end}}
 </main>

@@ -91,7 +91,8 @@ line of under 200 characters, in this form:
 
 The level says how much the reviewer needs to see it:
   - high: it changes what a user of the product can do or a flow they follow,
-    a public API, stored data, the architecture, or the scope of the work.
+    a public API, stored data, the architecture, or the scope of the work. It
+    is not high when the approved plan already says that same thing.
   - medium: a choice between two designs inside the code, or a change to the
     text or the layout a user sees.
   - low: tests, comments, a refactor, tooling.
@@ -113,8 +114,10 @@ to reverse a line. So write each line to be read alone, on a phone.
 Do not leave a decision out because you think it is fine to ship, and do not
 call one low to keep the reviewer from seeing it.
 {{with .Choices}}
-The reviewer answered the plan's choices before you started:
-{{.}}Build what they chose. Note each in the decisions file with its number in
-place of a level, as "- [choice 1] What you built. path:line": the reviewer is
-then not asked about it again. Use that mark only for these choices.
+The plan's choices, as the reviewer left them when they approved it:
+{{.}}Build what they chose, or what you recommended where they did not answer.
+Note each in the decisions file with its number in place of a level, as
+"- [choice 1] What you built. path:line": the reviewer then sees it beside what
+the plan said. Use that mark only for these choices, and only when you built that
+option. If you built another one, give the line a level instead.
 {{end}}

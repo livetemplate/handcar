@@ -277,9 +277,14 @@ func TestE2E_LiveMarkers(t *testing.T) {
 			}
 			focusedBar := `.pin-layer .area-overlay.is-focused .anno-bar`
 			waitJSDiag(t, p, `(() => { const b = document.querySelector('`+focusedBar+`'); return !!b && b.getBoundingClientRect().width > 0 && document.querySelectorAll('.pin-layer .anno-bar').length === 1; })()`, "the focused box has the bar", diag)
-			if err := chromedp.Run(p.ctx, chromedp.Click(focusedBar+` .anno-act[aria-label="Hide"]`, chromedp.ByQuery)); err != nil {
-				t.Fatalf("hide from the bar: %v%s", err, diag())
-			}
+			// Show on page scrolls the site until the box is 80px from its top, and
+			// the bar moves with it. A tap before that can end beside the button.
+			hide := focusedBar + ` .anno-act[aria-label="Hide"]`
+			waitJSDiag(t, p, `(() => {
+				const top = sel => document.querySelector(sel).getBoundingClientRect().top;
+				return Math.abs(top('.pin-layer .area-overlay.is-focused') - top('.ext-frame') - 80) < 2;
+			})()`, "the site scrolled to the box", diag)
+			tapCentred(t, p, hide, "hide from the bar", diag)
 			waitJSDiag(t, p, `!document.querySelector('.pin-layer .area-overlay.is-focused') && !document.querySelector('.pin-layer .anno-bar')`, "Hide unfocuses the box", diag)
 		})
 	}

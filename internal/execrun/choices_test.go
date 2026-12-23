@@ -33,8 +33,9 @@ func TestPlanChoices_Parse(t *testing.T) {
 
 // The plan's choices are asked on the goal and plan page, each on its line.
 // The build task carries the answers. A decision the agent marks with an
-// answered choice is listed as settled at the code review and not asked; a
-// mark for a choice left open, or one the plan never listed, is asked.
+// choice of the plan is listed at the code review and not asked, whether the
+// reviewer answered it or left it open; a mark for one the plan never listed is
+// asked.
 func TestBuild_PlanChoicesAskedOnce(t *testing.T) {
 	s := approvalOn(t, "", "", buildGoal, choicePlan)
 	var asked []review.QuestionSet
@@ -81,8 +82,13 @@ func TestBuild_PlanChoicesAskedOnce(t *testing.T) {
 	if chose.high() || chose.Settled || chose.Chosen != "Three times" || !strings.Contains(chose.Note, "The plan asked: How often does the login retry? You chose: Three times.") {
 		t.Errorf("the answered choice = %+v", chose)
 	}
-	if open := by["The count is in a cookie. login.go:4"]; open.Settled || open.Chosen != "" || !strings.Contains(open.Note, "not answered there") {
+	if open := by["The count is in a cookie. login.go:4"]; open.Settled || open.Chosen != "" || !strings.Contains(open.Note, "not answered there: Where is the count kept? The plan recommended: In a cookie.") {
 		t.Errorf("the choice left open = %+v", open)
+	}
+	// Left open, a high choice is listed too: they approved the plan with it.
+	r.Choices[1].Level = review.LevelHigh
+	if c := briefDecisions(r, "- [choice 2] The count is in a cookie. login.go:4\n"); len(c) != 1 || c[0].level() != review.LevelMedium {
+		t.Errorf("a high choice left open = %+v", c)
 	}
 	if none := by["Dropped the old page. login.go:5"]; !none.high() || !strings.Contains(none.Note, "lists no such choice") {
 		t.Errorf("a mark for no choice = %+v", none)

@@ -99,6 +99,7 @@ func bootChromeCombined(t *testing.T, repo, target string, w, h int, extraArgs .
 // (live) or the files, and waits for that surface.
 func pickSurface(t *testing.T, p *runningPrereview, live bool, diag func() string) {
 	t.Helper()
+	waitLive(t, p, "tap Live", diag) // before that, the tap posts the form and reloads the page
 	pressed, shown := "false", `!!document.querySelector('.live-wrap.live-hidden') && !!document.querySelector('main.viewer article')`
 	if live {
 		pressed, shown = "true", `!!document.querySelector('.live-wrap:not(.live-hidden)') && !document.querySelector('main.viewer article')`

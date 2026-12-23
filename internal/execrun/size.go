@@ -876,9 +876,6 @@ func (r *Run) openRisks() []BriefCard {
 // settleRisks lets every open risk stand, for the content it was found in.
 func (r *Run) settleRisks() {
 	for _, c := range r.openRisks() {
-		if r.BriefSettled == nil {
-			r.BriefSettled = map[string]bool{}
-		}
-		r.BriefSettled[c.settled()] = true
+		r.settle(c)
 	}
 }

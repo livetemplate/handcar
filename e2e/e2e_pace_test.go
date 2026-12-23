@@ -318,6 +318,32 @@ func TestE2E_RunPageAskMe(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitJSDiag(t, p, on("high"), "the Ask me card, on only what matters", diag)
+	// Closed until it is opened, with the setting on its one line.
+	const card, summary = `document.querySelector('.rp-pace')`, `.rp-pace > summary`
+	if evalInt(t, p, `+`+card+`.open`) != 0 || !strings.Contains(evalStr(t, p, `document.querySelector('`+summary+`').innerText`), "Only what matters") {
+		t.Errorf("the card is not closed on one line with its setting%s", diag())
+	}
+	captureShot(t, p.ctx, "exec-run-page-ask-me-closed")
+	tapUntil(t, p, summary, card+`.open`, "open the Ask me card", diag)
+	// The page updates by itself: the line says the new setting, and the card
+	// stays as the reviewer left it, open and then closed.
+	st := execrun.Store{Root: e.runs}
+	for _, c := range []struct {
+		level, label string
+		open         int
+	}{{execrun.AskAll, "Everything", 1}, {execrun.AskHigh, "Only what matters", 0}} {
+		if c.open == 0 {
+			tapUntil(t, p, summary, `!`+card+`.open`, "close the Ask me card", diag)
+		}
+		if err := st.SetPace(e.id, execrun.PaceChoice{Level: c.level}); err != nil {
+			t.Fatal(err)
+		}
+		waitJSDiag(t, p, on(c.level)+` && document.querySelector('`+summary+`').innerText.includes('`+c.label+`')`, "the update to "+c.label, diag)
+		if evalInt(t, p, `+`+card+`.open`) != c.open {
+			t.Errorf("an update changed whether the card is open (want %d)%s", c.open, diag())
+		}
+	}
+	tapUntil(t, p, summary, card+`.open`, "open the Ask me card again", diag)
 	text := evalStr(t, p, `document.querySelector('.rp-pace').innerText`)
 	for _, want := range []string{"Ask me", "Only what matters", "Design choices too", "Everything"} {
 		if !strings.Contains(text, want) {
@@ -348,7 +374,7 @@ func TestE2E_RunPageAskMe(t *testing.T) {
 	if err := chromedp.Run(p.ctx, chromedp.Navigate(origin+"/_run/")); err != nil {
 		t.Fatal(err)
 	}
-	waitJSDiag(t, p, `document.querySelector('.rp-pace').innerText.includes('Will be saved for this repository') && !document.querySelector('`+saveBtn+`')`, "the saved note after a reload", diag)
+	waitJSDiag(t, p, `document.querySelector('.rp-pace').textContent.includes('Will be saved for this repository') && !document.querySelector('`+saveBtn+`')`, "the saved note after a reload", diag)
 	if c, ok := (execrun.Store{Root: e.runs}).PendingPace(e.id); !ok || !c.Keep {
 		t.Fatalf("the save was not recorded: %+v %v", c, ok)
 	}
