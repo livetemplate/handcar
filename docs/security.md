@@ -44,7 +44,9 @@ The link handcar prints carries a token: 32 random bytes, new for each launch, i
 
 - **Each link has its own token.** The server ties the name you typed to that token. The browser never says who it is, so nobody can comment under another name without that person's link.
 - **The server refuses what the page hides.** A guest's request to edit a file, restore a version, use the Library, change a setting or trust a command fails on the server (`internal/review/share.go`). A test lists every action, so a new one cannot be left undecided.
+- **They open the files of the review, not the rest of the folder.** The server refuses a path that is not in the review's file list. One exception: a preview needs its images, styles, scripts, HTML and PDF files. So a guest who knows the path of such a file in the review's folder can load it, even if git ignores it. Dot files are always refused.
 - **Accepting a suggestion still changes the file.** A guest can accept or revert an edit that your agent proposed. handcar then writes it, or your agent does.
+- **A guest's approval counts.** Your agent goes on as if you approved, and in a `handcar exec` run that can mean a push or a merge. The `end` event names the guest. handcar does not keep it as your own approval of a plan.
 - **A guest's comments reach your agent** like yours do, with their name. Share only with someone you would let give your agent instructions.
 - **A guest can use the live site** when the review shows one, through the same proxy as you.
 - **The first link opens a port.** A review on `127.0.0.1` starts to listen on this machine's private addresses then, and does so until it stops. Every request there still needs a token.
