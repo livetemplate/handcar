@@ -118,9 +118,12 @@ func seedFromLegacyStore(csvPath, storeRoot, singleFile string) error {
 	storeDir := filepath.Dir(csvPath)
 	for _, name := range []string{
 		review.ProcessedFileName, review.ReenqueuedFileName, review.AnsweredFileName,
-		review.AgentRepliesFileName, review.ReviewerRepliesFileName,
+		review.AgentRepliesFileName, review.ReviewerRepliesFileName, review.PeopleFileName,
 	} {
 		if err := seedMarksFile(filepath.Join(legacyDir, name), filepath.Join(storeDir, name), ids); err != nil {
+			if name == review.PeopleFileName { // or a guest's words would pass for the owner's
+				return fmt.Errorf("carry over who wrote the comments from %s: %w", legacyDir, err)
+			}
 			// A missing sidecar only costs a "worked on" badge or a thread; the
 			// review is still usable, so say so and carry on rather than refusing
 			// to launch.
@@ -137,11 +140,12 @@ func seedFromLegacyStore(csvPath, storeRoot, singleFile string) error {
 }
 
 // seedMarksFile copies the lines of an append-only, id-keyed sidecar (the done
-// markers and their re-enqueue tombstones, the two thread-reply logs) that belong
+// markers and their re-enqueue tombstones, the two thread-reply logs, the guests
+// who wrote comments) that belong
 // to ids. The raw line is preserved rather than re-marshalled, so fields this code
 // doesn't model — timestamps, authors, bodies — survive verbatim.
 //
-// One shape covers all four: each line carries its target as "id" or "target_id".
+// One shape covers them all: each line carries its target as "id" or "target_id".
 // A line that parses as neither is skipped, matching every loader's tolerance for a
 // torn append. Writing (not appending) keeps a retry idempotent, and the marker
 // COUNTS that decide doneness (processed minus reenqueued) stay exact because both

@@ -272,7 +272,7 @@ func (c *HandcarController) AnswerAccept(state HandcarState, ctx *livetemplate.C
 		if st.Recommended == nil {
 			return state, fmt.Errorf("this question has no recommended answer")
 		}
-		if err := c.saveAnswer(&state, set, step, QuestionAnswer{Picked: []int{*st.Recommended}}, true); err != nil {
+		if err := c.saveAnswer(&state, set, step, exactly(QuestionAnswer{Picked: []int{*st.Recommended}}), true); err != nil {
 			return state, err
 		}
 	} else if next := nextUnanswered(*set, state.QuestionAnswers, step); next >= 0 {
@@ -316,7 +316,7 @@ func (c *HandcarController) AnswerAcceptRest(state HandcarState, ctx *livetempla
 			if state.QuestionAnswers[questionAnswerKey(set.ID, st.ID)].answered() {
 				continue
 			}
-			if err := c.saveAnswer(&state, set, i, QuestionAnswer{Picked: []int{*st.Recommended}}, true); err != nil {
+			if err := c.saveAnswer(&state, set, i, exactly(QuestionAnswer{Picked: []int{*st.Recommended}}), true); err != nil {
 				return state, err
 			}
 		}

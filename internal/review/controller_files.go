@@ -69,7 +69,7 @@ func (c *HandcarController) SelectFile(state HandcarState, ctx *livetemplate.Con
 	// Keep any unsaved composer text as a draft before leaving this file (#105) —
 	// navigating away isn't clicking Save, so the note shouldn't be lost.
 	state = c.materializeDraft(state)
-	diff, err := c.loadDiffCached(state.Base, path)
+	diff, err := c.loadDiffFor(&state, path)
 	if err != nil {
 		return state, fmt.Errorf("load diff %s: %w", path, err)
 	}

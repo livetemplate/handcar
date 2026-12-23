@@ -581,8 +581,8 @@
     {{- /* #304: a clash card is the server's own. Its text is already whole, so the
            server writes it; no agent applies it. */ -}}
     {{if eq .Origin "clash" -}}
-    <form method="POST"><input type="hidden" name="id" value="{{.ID}}"><button type="submit" name="useDiskText" class="outline sg-accept-btn">Use the text from disk</button></form>
-    <form method="POST"><input type="hidden" name="id" value="{{.ID}}"><button type="submit" name="dismissClash" class="outline sg-reject-btn">Dismiss</button></form>
+    {{if not $.Guest}}<form method="POST"><input type="hidden" name="id" value="{{.ID}}"><button type="submit" name="useDiskText" class="outline sg-accept-btn">Use the text from disk</button></form>
+    <form method="POST"><input type="hidden" name="id" value="{{.ID}}"><button type="submit" name="dismissClash" class="outline sg-reject-btn">Dismiss</button></form>{{end}}
     {{- else -}}
     <form method="POST"><input type="hidden" name="id" value="{{.ID}}"><button type="submit" name="acceptSuggestion" class="outline sg-accept-btn"{{if index $.AcceptOff .ID}} disabled{{end}}>Accept</button></form>
     <form method="POST"><input type="hidden" name="id" value="{{.ID}}"><button type="submit" name="rejectSuggestion" class="outline sg-reject-btn">Reject</button></form>

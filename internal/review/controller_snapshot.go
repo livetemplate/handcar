@@ -125,7 +125,9 @@ func (c *HandcarController) endSession(state HandcarState, approved bool) (Handc
 	if approved && (c.Emitter != nil || c.LibraryDir != "") && c.sawCurrentFiles(state) {
 		files = c.approvedFiles(state)
 	}
-	c.recordApprovals(files)
+	if !state.Guest() { // the library holds the owner's own approvals
+		c.recordApprovals(files)
+	}
 	if c.Emitter != nil {
 		if err := c.Emitter.emitEnd(time.Now(), approved, files, state.Person); err != nil {
 			return state, fmt.Errorf("emit end event: %w", err)
@@ -217,6 +219,10 @@ func (c *HandcarController) Quit(state HandcarState, ctx *livetemplate.Context) 
 	c.emitDisabled.Store(true)
 	c.stopPendingEmit()
 	state.Quitting = true
+	c.over.Store(&sessionOver{quit: true, by: state.Person})
+	if c.shared() {
+		go c.broadcast("ReviewEnded")
+	}
 	c.requestShutdown()
 	return state, nil
 }

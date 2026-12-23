@@ -860,7 +860,7 @@ func (c *HandcarController) findingComment(state HandcarState, path string, res 
 	d := state.CurrentDiff
 	if path != state.SelectedFile || d == nil || state.ViewingVersion { // the anchor needs the live text
 		var err error
-		if d, err = c.loadDiffCached(state.Base, path); err != nil {
+		if d, err = c.loadDiffFor(&state, path); err != nil {
 			return Comment{}, fmt.Errorf("queue finding: load %s: %w", path, err)
 		}
 	}

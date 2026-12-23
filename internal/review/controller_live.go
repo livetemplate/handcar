@@ -14,7 +14,10 @@ func (c *HandcarController) applyLive(state *HandcarState, ctx *livetemplate.Con
 	c.liveMu.Lock()
 	proxyBase, target := c.ProxyBaseURL, c.TargetURL
 	c.liveMu.Unlock()
-	state.ProxyBaseURL = proxyURLFor(proxyBase, ctx)
+	if host := requestHost(ctx); host != "" {
+		state.PageHost = host
+	}
+	state.ProxyBaseURL = proxyURLAt(proxyBase, state.PageHost)
 	state.TargetURL = target
 }
 

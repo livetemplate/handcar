@@ -158,7 +158,7 @@ func (c *HandcarController) AnswerQuestion(state HandcarState, ctx *livetemplate
 	if choice < 0 || choice >= len(q.Options) {
 		return state, fmt.Errorf("answerQuestion: choice %d out of range for %s", choice, questionID)
 	}
-	c.takeShared(&state)
+	defer c.lockShared(&state)()
 	if state.QuizAnswers == nil {
 		state.QuizAnswers = map[string]QuizAnswer{}
 	}
@@ -186,7 +186,7 @@ func (c *HandcarController) RetakeQuiz(state HandcarState, ctx *livetemplate.Con
 	if len(items) == 0 {
 		return state, nil
 	}
-	c.takeShared(&state)
+	defer c.lockShared(&state)()
 	for _, it := range items {
 		delete(state.QuizAnswers, answerKey(it.QuizID, it.ID))
 		delete(state.QuizJustAnswered, answerKey(it.QuizID, it.ID))

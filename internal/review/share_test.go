@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/livetemplate/handcar/csv"
@@ -224,5 +225,168 @@ func TestShare_EndNamesWhoEnded(t *testing.T) {
 	sara, _ = c.ReviewEnded(sara, nil)
 	if !owner.SessionEnded || owner.EndedBy != "Sara Lee" || sara.EndedBy != "" {
 		t.Errorf("owner's page: ended %v by %q; Sara's: by %q", owner.SessionEnded, owner.EndedBy, sara.EndedBy)
+	}
+}
+
+// A guest opens the files of the review and no other, whichever action asks,
+// and no link turns editing on for them.
+func TestShare_GuestOpensOnlyReviewedFiles(t *testing.T) {
+	c, owner, sara := sharedReview(t)
+	if err := os.WriteFile(filepath.Join(c.RepoPath, ".env"), []byte("SECRET=1\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for name, act := range map[string]func(HandcarState) (HandcarState, error){
+		"selectFile": func(s HandcarState) (HandcarState, error) {
+			return c.SelectFile(s, actionBy(s.Person, map[string]interface{}{"path": ".env"}))
+		},
+		"setURLHash": func(s HandcarState) (HandcarState, error) {
+			return c.SetURLHash(s, actionBy(s.Person, map[string]interface{}{"hash": "#.env"}))
+		},
+		"jumpToSearchResult": func(s HandcarState) (HandcarState, error) {
+			return c.JumpToSearchResult(s, actionBy(s.Person, map[string]interface{}{"file": ".env", "new": "1"}))
+		},
+		"jumpToAnchor": func(s HandcarState) (HandcarState, error) {
+			return c.JumpToAnchor(s, actionBy(s.Person, map[string]interface{}{"file": ".env", "line": "1"}))
+		},
+		"jumpToQuizLine": func(s HandcarState) (HandcarState, error) {
+			return c.JumpToQuizLine(s, actionBy(s.Person, map[string]interface{}{"file": ".env", "line": "1"}))
+		},
+	} {
+		if got, _ := act(sara); got.SelectedFile != "doc.md" || got.CurrentDiff == nil || got.CurrentDiff.Path != "doc.md" {
+			t.Errorf("a guest's %s opened %q", name, got.SelectedFile)
+		}
+	}
+	for _, hash := range []string{"#:edit", "#doc.md:edit"} {
+		data := map[string]interface{}{"hash": hash}
+		if got, _ := c.SetURLHash(sara, actionBy("Sara Lee", data)); got.Editing {
+			t.Errorf("the link %s turned editing on for a guest", hash)
+		}
+		if got, _ := c.SetURLHash(owner, actionBy("", data)); !got.Editing {
+			t.Errorf("the link %s no longer opens the editor for the owner", hash)
+		}
+	}
+}
+
+// Two people who act in the same instant, or from pages that are behind, keep
+// what each of them did.
+func TestShare_NothingIsOverwritten(t *testing.T) {
+	c, _, _ := sharedReview(t)
+	if err := os.WriteFile(SuggestionPath(c.CSVPath), []byte(
+		`{"id":"s1","file":"doc.md","from_line":1,"to_line":1,"original":"one","proposed":"ONE"}
+{"id":"s2","file":"doc.md","from_line":3,"to_line":3,"original":"three","proposed":"THREE"}
+`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	owner, sara := mountAs(t, c, ""), mountAs(t, c, "Sara Lee")
+	c.HideSuggestion(sara, actionBy("Sara Lee", map[string]interface{}{"id": "s1"}))
+	c.HideSuggestion(owner, actionBy("", map[string]interface{}{"id": "s2"}))
+	if got := mountAs(t, c, "").Hidden; len(got) != 2 {
+		t.Errorf("hidden after each hid one: %+v", got)
+	}
+	for range 20 {
+		if err := writeDecisions(c.decisionsPath(), nil); err != nil {
+			t.Fatal(err)
+		}
+		var wg sync.WaitGroup
+		for id, s := range map[string]HandcarState{"s1": mountAs(t, c, "Sara Lee"), "s2": mountAs(t, c, "")} {
+			wg.Go(func() { c.RejectSuggestion(s, actionBy(s.Person, map[string]interface{}{"id": id})) })
+		}
+		wg.Wait()
+		if got := loadDecisions(c.decisionsPath()); len(got) != 2 {
+			t.Fatalf("two rejects at once kept %d", len(got))
+		}
+	}
+}
+
+// A page that still shows the text from before an edit keeps its cards on that
+// text, and does not write those old lines over the new ones on disk.
+func TestShare_CardsStayWithTheTextShown(t *testing.T) {
+	c, owner, sara := sharedReview(t)
+	owner = commentAs(t, c, owner, 2, "about two")
+	sara = refreshed(t, c, sara)
+	if err := os.WriteFile(filepath.Join(c.RepoPath, "doc.md"), []byte("new\nnew\none\ntwo\nthree\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	owner = mountAs(t, c, "") // the owner refreshed: the comment is on line 4 now
+	if owner.Comments[0].FromLine != 4 {
+		t.Fatalf("after a refresh the comment is on line %d, want 4", owner.Comments[0].FromLine)
+	}
+	sara = refreshed(t, c, sara)
+	if got := sara.Comments[0].FromLine; got != 2 {
+		t.Errorf("on the page that still shows the old text the comment is on line %d, want 2", got)
+	}
+	if _, err := c.ToggleResolved(sara, actionBy("Sara Lee", map[string]interface{}{"id": sara.Comments[0].ID})); err != nil {
+		t.Fatal(err)
+	}
+	if on := c.loadCommentsFromDisk()[0]; on.FromLine != 4 || !on.Resolved {
+		t.Errorf("on disk after her save: line %d, resolved %v; want 4, true", on.FromLine, on.Resolved)
+	}
+}
+
+// The text one person is typing survives the other ending the review, and a
+// guest's approval is not kept as the owner's.
+func TestShare_EndKeepsDraftsAndApprovals(t *testing.T) {
+	c, owner, sara := sharedReview(t)
+	c.LibraryDir = t.TempDir()
+	owner.SelectionAnchor, owner.SelectionEnd, owner.SelectionSide, owner.DraftBody = 1, 1, "new", "not done"
+	if _, err := c.endSession(sara, true); err != nil {
+		t.Fatal(err)
+	}
+	c.ReviewEnded(owner, nil)
+	if got := mountAs(t, c, "").Comments; len(got) != 1 || !got[0].Draft || got[0].Body != "not done" {
+		t.Errorf("the owner's unfinished comment: %+v", got)
+	}
+	doc := filepath.Join(c.RepoPath, "doc.md")
+	approvals := func() string {
+		b, _ := os.ReadFile(filepath.Join(c.LibraryDir, library.ApprovalsFile))
+		return string(b)
+	}
+	if strings.Contains(approvals(), filepath.Base(doc)) {
+		t.Errorf("Sara's approval is in the owner's library: %s", approvals())
+	}
+	if _, err := c.endSession(mountAs(t, c, ""), true); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(approvals(), filepath.Base(doc)) {
+		t.Error("the owner's own approval is no longer kept")
+	}
+}
+
+func TestShare_QuitAndPauseReachTheOther(t *testing.T) {
+	c, owner, sara := sharedReview(t)
+	owner, _ = c.ToggleAgentPause(owner, actionBy("", nil))
+	if sara = refreshed(t, c, sara); !sara.AgentPaused {
+		t.Error("Sara's page does not show the owner's pause")
+	}
+	c.Quit(sara, actionBy("Sara Lee", nil))
+	if owner, _ = c.ReviewEnded(owner, nil); !owner.Quitting || owner.SessionEnded {
+		t.Errorf("after Sara quit, the owner's page: stopping %v, ended %v", owner.Quitting, owner.SessionEnded)
+	}
+}
+
+// After a restart the owner types the name again, maybe in another case.
+func TestShare_NameInAnotherCase(t *testing.T) {
+	c, _, sara := sharedReview(t)
+	commentAs(t, c, sara, 1, "mine")
+	again := mountAs(t, c, "sara lee")
+	if len(again.Comments) != 1 || again.Comments[0].NotMine {
+		t.Fatalf("her comment is not hers: %+v", again.Comments)
+	}
+	if _, err := c.DeleteComment(again, actionBy("sara lee", map[string]interface{}{"id": again.Comments[0].ID})); err != nil {
+		t.Error(err)
+	}
+}
+
+// A live site that starts after a guest's page opened is shown at the address
+// the guest reached, not at the owner's own.
+func TestShare_LateSiteUsesTheGuestsAddress(t *testing.T) {
+	c := &HandcarController{}
+	ctx := livetemplate.NewContext(context.WithValue(context.Background(), requestHostKey{}, "192.168.1.5:4000"), "", nil)
+	var state HandcarState
+	c.applyLive(&state, ctx)
+	c.ProxyBaseURL = "http://127.0.0.1:5000/"
+	state, _ = c.LiveAttached(state, livetemplate.NewContext(context.Background(), "liveAttached", nil))
+	if state.ProxyBaseURL != "http://192.168.1.5:5000/" {
+		t.Errorf("the site is at %q", state.ProxyBaseURL)
 	}
 }

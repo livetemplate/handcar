@@ -215,7 +215,7 @@ func (s HandcarState) editOffByFile() string {
 // is where the reviewer learns why the editor will not take a key.
 func (s HandcarState) TurnNote() string {
 	switch {
-	case s.CurrentDiff == nil || s.ExternalMode:
+	case s.CurrentDiff == nil || s.ExternalMode || s.Guest(): // a guest has no editor
 		return ""
 	case s.AgentWorks:
 		return agentWorksNote

@@ -27,10 +27,23 @@ func WithRequestHost(next http.Handler) http.Handler {
 // cookie, and every request would be refused. The proxy binds the same
 // address as the page, so the same name reaches it.
 func proxyURLFor(base string, ctx *livetemplate.Context) string {
-	if base == "" || ctx == nil {
-		return base
+	return proxyURLAt(base, requestHost(ctx))
+}
+
+// requestHost is the host the browser reached the page by, "" in an update the
+// server started: that comes from no request.
+func requestHost(ctx *livetemplate.Context) string {
+	if ctx == nil {
+		return ""
 	}
 	host, _ := ctx.Value(requestHostKey{}).(string)
+	return host
+}
+
+func proxyURLAt(base, host string) string {
+	if base == "" {
+		return base
+	}
 	if h, _, err := net.SplitHostPort(host); err == nil {
 		host = h
 	}

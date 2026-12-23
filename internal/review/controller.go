@@ -44,6 +44,9 @@ type HandcarController struct {
 	ShareWith func(name string) (Share, error)
 	sharesMu  sync.Mutex
 	shares    []Share
+	// sharedMu serializes the changes to the files the reviewers decide in
+	// together, from reading to saving (lockShared).
+	sharedMu sync.Mutex
 	// over is set when the review ended, for the other tabs.
 	over atomic.Pointer[sessionOver]
 

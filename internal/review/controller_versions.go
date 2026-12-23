@@ -404,6 +404,7 @@ func (c *HandcarController) ToggleAgentPause(state HandcarState, ctx *livetempla
 	paused := !state.AgentPaused
 	c.setAgentPaused(paused)
 	state.AgentPaused = paused
+	c.peersChanged()
 	if !paused {
 		c.scheduleEmit() // resume flushes the batch accumulated while paused
 	}
@@ -417,6 +418,7 @@ func (c *HandcarController) ToggleAgentPause(state HandcarState, ctx *livetempla
 func (c *HandcarController) ResumeAgent(state HandcarState, ctx *livetemplate.Context) (HandcarState, error) {
 	c.setAgentPaused(false)
 	state.AgentPaused = false
+	c.peersChanged()
 	c.scheduleEmit() // release: flush the held batch
 	return state, nil
 }

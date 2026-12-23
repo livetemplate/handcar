@@ -53,7 +53,7 @@ func (c *HandcarController) JumpToSearchResult(state HandcarState, ctx *livetemp
 		return state, fmt.Errorf("jumpToSearchResult: missing file")
 	}
 	if file != state.SelectedFile || state.CurrentDiff == nil {
-		diff, err := c.loadDiffCached(state.Base, file)
+		diff, err := c.loadDiffFor(&state, file)
 		if err != nil {
 			return state, fmt.Errorf("load diff %s: %w", file, err)
 		}

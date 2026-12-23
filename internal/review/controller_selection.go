@@ -467,7 +467,7 @@ func (c *HandcarController) SetURLHash(state HandcarState, ctx *livetemplate.Con
 	// the repo), treat as no-op rather than surfacing a controller
 	// error — the user pasted a stale link or hit an unrelated hash.
 	if parsed.Path != state.SelectedFile {
-		diff, err := c.loadDiffCached(state.Base, parsed.Path)
+		diff, err := c.loadDiffFor(&state, parsed.Path)
 		if err != nil {
 			return state, nil
 		}
@@ -524,7 +524,7 @@ func (c *HandcarController) SetURLHash(state HandcarState, ctx *livetemplate.Con
 // editFromLink turns Editing mode on for the open file, as a link asked. It
 // leaves the mode alone when the file cannot be edited or the agent has the turn.
 func (c *HandcarController) editFromLink(state *HandcarState) {
-	if !state.Editing && state.editOffByKind() == "" && !state.AgentWorks {
+	if !state.Guest() && !state.Editing && state.editOffByKind() == "" && !state.AgentWorks {
 		c.setEditing(state, true)
 	}
 }

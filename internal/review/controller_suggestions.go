@@ -67,7 +67,7 @@ func (c *HandcarController) setDecision(state *HandcarState, id, verdict string)
 // (so clearing the accept re-opens the group — see ClearSuggestionDecision). All
 // batched into one persist.
 func (c *HandcarController) AcceptSuggestion(state HandcarState, ctx *livetemplate.Context) (HandcarState, error) {
-	c.takeShared(&state)
+	defer c.lockShared(&state)()
 	id := ctx.GetString("id")
 	sg := state.findSuggestion(id)
 	if sg == nil {
@@ -113,7 +113,7 @@ func (c *HandcarController) RequestRevert(state HandcarState, ctx *livetemplate.
 	if id == "" {
 		return state, fmt.Errorf("requestRevert: missing id")
 	}
-	c.takeShared(&state)
+	defer c.lockShared(&state)()
 	next := slices.Clone(state.Decisions)
 	found := false
 	for i := range next {
@@ -138,7 +138,7 @@ func (c *HandcarController) RequestRevert(state HandcarState, ctx *livetemplate.
 
 // RejectSuggestion records a "reject" verdict.
 func (c *HandcarController) RejectSuggestion(state HandcarState, ctx *livetemplate.Context) (HandcarState, error) {
-	c.takeShared(&state)
+	defer c.lockShared(&state)()
 	c.setDecision(&state, ctx.GetString("id"), verdictReject)
 	return state, nil
 }
@@ -154,7 +154,9 @@ func (c *HandcarController) commitHidden(state *HandcarState, next []HiddenSugge
 	if err := writeHidden(c.hiddenPath(), next); err != nil {
 		state.Hidden = prev // rollback
 		slog.Warn("persist hidden suggestions", "err", err)
+		return
 	}
+	c.peersChanged()
 }
 
 // upsertHidden replaces any existing hide for h.SuggestionID with h (re-pinning
@@ -168,6 +170,7 @@ func upsertHidden(list []HiddenSuggestion, h HiddenSuggestion) []HiddenSuggestio
 // content, so a later revision un-hides it). A pure declutter — the suggestion
 // stays open and still reaches the LLM on hand-off.
 func (c *HandcarController) HideSuggestion(state HandcarState, ctx *livetemplate.Context) (HandcarState, error) {
+	defer c.lockShared(&state)()
 	sg := state.findSuggestion(ctx.GetString("id"))
 	if sg == nil || state.tapThrough(sg.ID) {
 		return state, nil // raced away, or the second tap of the Show that opened it
@@ -180,6 +183,7 @@ func (c *HandcarController) HideSuggestion(state HandcarState, ctx *livetemplate
 // the given suggestion (#117) in one atomic write — the "hide these alternatives"
 // affordance. A lone suggestion (no group) hides just itself.
 func (c *HandcarController) HideSuggestionGroup(state HandcarState, ctx *livetemplate.Context) (HandcarState, error) {
+	defer c.lockShared(&state)()
 	sg := state.findSuggestion(ctx.GetString("id"))
 	if sg == nil || state.tapThrough(sg.ID) {
 		return state, nil
@@ -224,6 +228,7 @@ func (c *HandcarController) UnhideSuggestions(state HandcarState, ctx *livetempl
 
 // unhideWhere drops the hides whose suggestion ID is in ids, in one write.
 func (c *HandcarController) unhideWhere(state *HandcarState, ids map[string]bool) {
+	defer c.lockShared(state)()
 	next := slices.DeleteFunc(slices.Clone(state.Hidden), func(h HiddenSuggestion) bool { return ids[h.SuggestionID] })
 	if len(next) != len(state.Hidden) {
 		c.commitHidden(state, next)
@@ -236,7 +241,7 @@ func (c *HandcarController) unhideWhere(state *HandcarState, ids map[string]bool
 // the same group, so undoing the accept restores the group to undecided rather
 // than leaving it permanently all-rejected. Batched into one persist.
 func (c *HandcarController) ClearSuggestionDecision(state HandcarState, ctx *livetemplate.Context) (HandcarState, error) {
-	c.takeShared(&state)
+	defer c.lockShared(&state)()
 	id := ctx.GetString("id")
 	var cleared *SuggestionDecision
 	for i := range state.Decisions {

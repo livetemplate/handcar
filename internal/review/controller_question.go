@@ -184,16 +184,23 @@ func withoutEntry[V any](m map[string]V, k string) map[string]V {
 	return out
 }
 
-// saveAnswer records a for a set's question and saves the answers file. A
+// exactly is a saveAnswer answer that does not depend on the one before.
+func exactly(a QuestionAnswer) func(QuestionAnswer) QuestionAnswer {
+	return func(QuestionAnswer) QuestionAnswer { return a }
+}
+
+// saveAnswer records a set's answer to one question, which answer makes from
+// the one saved before, and saves the answers file. A
 // one-tap set is sent at once. Otherwise a pick-one answer or a typed one moves
 // the card to the next unanswered question, if any; a pick-any toggle stays.
 // hold keeps a one-tap set's answer unsent, for the answer view's Send.
-func (c *HandcarController) saveAnswer(state *HandcarState, set *QuestionSet, step int, a QuestionAnswer, hold bool) error {
-	a.SetID, a.StepID, a.At = set.ID, set.Steps[step].ID, time.Now().UnixNano()
+func (c *HandcarController) saveAnswer(state *HandcarState, set *QuestionSet, step int, answer func(prev QuestionAnswer) QuestionAnswer, hold bool) error {
 	if set.FromLearner() && state.Guest() {
 		return errOwnerOnly
 	}
-	c.takeShared(state)
+	defer c.lockShared(state)()
+	a := answer(state.QuestionAnswers[questionAnswerKey(set.ID, set.Steps[step].ID)])
+	a.SetID, a.StepID, a.At = set.ID, set.Steps[step].ID, time.Now().UnixNano()
 	oneTap := set.OneTap() && !hold
 	a.Sent = oneTap
 	answers := withEntry(state.QuestionAnswers, questionAnswerKey(set.ID, a.StepID), a)
@@ -237,17 +244,20 @@ func (c *HandcarController) pickOption(state *HandcarState, ctx *livetemplate.Co
 	if choice < 0 || choice >= len(set.Steps[step].Options) {
 		return nil, 0, fmt.Errorf("option %d is out of range", choice)
 	}
-	picked := []int{choice}
+	answer := exactly(QuestionAnswer{Picked: []int{choice}})
 	if set.Steps[step].Multi {
-		picked = slices.Clone(state.QuestionAnswers[questionAnswerKey(set.ID, set.Steps[step].ID)].Picked)
-		if i := slices.Index(picked, choice); i >= 0 {
-			picked = slices.Delete(picked, i, i+1)
-		} else {
-			picked = append(picked, choice)
-			slices.Sort(picked)
+		answer = func(prev QuestionAnswer) QuestionAnswer {
+			picked := slices.Clone(prev.Picked)
+			if i := slices.Index(picked, choice); i >= 0 {
+				picked = slices.Delete(picked, i, i+1)
+			} else {
+				picked = append(picked, choice)
+				slices.Sort(picked)
+			}
+			return QuestionAnswer{Picked: picked}
 		}
 	}
-	return set, step, c.saveAnswer(state, set, step, QuestionAnswer{Picked: picked}, hold)
+	return set, step, c.saveAnswer(state, set, step, answer, hold)
 }
 
 // OpenQuestionOther and CloseQuestionOther show and hide a step's "Something
@@ -282,7 +292,7 @@ func (c *HandcarController) otherAnswer(state *HandcarState, ctx *livetemplate.C
 	if body == "" {
 		return nil, fmt.Errorf("the answer is empty")
 	}
-	return set, c.saveAnswer(state, set, step, QuestionAnswer{Other: body}, hold)
+	return set, c.saveAnswer(state, set, step, exactly(QuestionAnswer{Other: body}), hold)
 }
 
 // QuestionStepTo shows a set's question by index: a tap on its tab.
@@ -347,7 +357,7 @@ func (c *HandcarController) markQuestionSent(state HandcarState, setID string, s
 // markQuestionsSent is markQuestionSent for several sets, in one save: all of
 // them change, or none does.
 func (c *HandcarController) markQuestionsSent(state HandcarState, sent bool, setIDs ...string) (HandcarState, error) {
-	c.takeShared(&state)
+	defer c.lockShared(&state)()
 	answers := maps.Clone(state.QuestionAnswers)
 	now := time.Now().UnixNano()
 	for _, setID := range setIDs {
@@ -395,7 +405,7 @@ func (c *HandcarController) setQuestionStatus(state HandcarState, id string, edi
 	if err != nil {
 		return state, err
 	}
-	c.takeShared(&state)
+	defer c.lockShared(&state)()
 	st := state.QuestionStatus[set.ID]
 	st.SetID = set.ID
 	edit(&st)

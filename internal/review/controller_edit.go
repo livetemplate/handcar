@@ -105,6 +105,7 @@ func (c *HandcarController) dropOutdatedSuggestions(state *HandcarState, file st
 	if len(state.Suggestions) == 0 || state.CurrentDiff == nil {
 		return
 	}
+	defer c.lockShared(state)()
 	relocateSuggestions(state.Suggestions, file, state.CurrentDiff)
 	decided := map[string]bool{}
 	for _, d := range state.Decisions {
@@ -492,6 +493,7 @@ func (c *HandcarController) DismissClash(state HandcarState, ctx *livetemplate.C
 // closeClash takes a clash card off the page. It is hidden, not decided: a
 // verdict would reach the agent as a decision on a suggestion it never made.
 func (c *HandcarController) closeClash(state *HandcarState, sg Suggestion) {
+	defer c.lockShared(state)()
 	c.commitHidden(state, upsertHidden(slices.Clone(state.Hidden), NewHidden(sg)))
 }
 

@@ -12,6 +12,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/livetemplate/handcar/gitdiff"
 	"github.com/livetemplate/handcar/internal/library"
 	"github.com/livetemplate/livetemplate"
 )
@@ -166,8 +167,17 @@ func (c *HandcarController) peersChanged() {
 	}
 }
 
-// takeShared reads what the reviewers decide together from disk again: each of
-// these files is saved whole, so a change must start from the other's last one.
+// lockShared starts a change to what the reviewers decide together. Each of
+// those files is saved whole, so a change holds the lock from reading the other
+// person's last one to saving its own: defer c.lockShared(&state)(). It is not
+// reentrant.
+func (c *HandcarController) lockShared(state *HandcarState) (unlock func()) {
+	c.sharedMu.Lock()
+	c.takeShared(state)
+	return c.sharedMu.Unlock
+}
+
+// takeShared reads what the reviewers decide together from disk again.
 func (c *HandcarController) takeShared(state *HandcarState) {
 	if !c.shared() {
 		return
@@ -217,6 +227,20 @@ func recordAuthors(csvPath string, comments []Comment) error {
 	return AppendJSONL(peoplePath(csvPath), recs...)
 }
 
+// samePerson reports whether two names are one person's. Case does not tell
+// them apart: a name is typed again after a restart. "" is the owner only.
+func samePerson(a, b string) bool { return strings.EqualFold(a, b) }
+
+// loadDiffFor is loadDiffCached for a path the page sent. A guest can open the
+// files of the review and no other: not what git ignores, nor a dot file, nor
+// what lies beside a file that is reviewed on its own.
+func (c *HandcarController) loadDiffFor(state *HandcarState, path string) (*gitdiff.FileDiff, error) {
+	if state.Guest() && !fileInList(state.Files, path) {
+		return nil, fmt.Errorf("%s is not in this review", path)
+	}
+	return c.loadDiffCached(state.Base, path)
+}
+
 // applyPerson fits a tab's comments to whose tab it is: another person's
 // unfinished draft is left out, and each card gets its byline. Saving stays
 // safe, since persist keeps every row a tab never loaded. It needs the authors
@@ -224,7 +248,7 @@ func recordAuthors(csvPath string, comments []Comment) error {
 func (c *HandcarController) applyPerson(state *HandcarState) {
 	kept := make([]Comment, 0, len(state.Comments))
 	for _, cm := range state.Comments {
-		cm.NotMine = cm.Author != state.Person
+		cm.NotMine = !samePerson(cm.Author, state.Person)
 		if cm.NotMine && cm.Draft {
 			continue
 		}
@@ -253,7 +277,7 @@ func ownComment(state HandcarState, action, id string) (int, error) {
 	if idx < 0 {
 		return -1, fmt.Errorf("%s: id %s not found", action, id)
 	}
-	if state.Comments[idx].Author != state.Person {
+	if !samePerson(state.Comments[idx].Author, state.Person) {
 		return -1, errNotYours
 	}
 	return idx, nil
@@ -276,12 +300,20 @@ func (c *HandcarController) prefsPath(person string) string {
 // sessionOver is how the review ended, for the tabs of whoever did not end it.
 type sessionOver struct {
 	approved bool
+	quit     bool // stopped with Quit: no agent was there to tell
 	by       string
 }
 
 // ReviewEnded shows in this tab that someone ended the review in another.
 func (c *HandcarController) ReviewEnded(state HandcarState, _ *livetemplate.Context) (HandcarState, error) {
 	if over := c.over.Load(); over != nil {
+		if !state.SessionEnded && !state.Quitting {
+			state = c.materializeDraft(state) // the comment still being typed here
+		}
+		if over.quit {
+			state.Quitting = true
+			return state, nil
+		}
 		state.SessionEnded, state.SessionApproved, state.EndedBy = true, over.approved, over.by
 		if state.EndedBy == state.Person {
 			state.EndedBy = ""

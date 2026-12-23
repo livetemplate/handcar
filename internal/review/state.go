@@ -28,6 +28,7 @@ type HandcarState struct {
 	// (share.go). Shareable: the server can make a link. The rest is the Share
 	// dialog: the links made so far, and the name typed when it was refused.
 	Person     string  `json:"person"`
+	PageHost   string  `json:"page_host"` // the host this tab reached the page by (applyLive)
 	Shareable  bool    `json:"shareable"`
 	ShareOpen  bool    `json:"share_open"`
 	ShareError string  `json:"share_error"`

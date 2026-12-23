@@ -515,7 +515,7 @@ func (c *HandcarController) jumpToQuestionSet(state HandcarState, set QuestionSe
 func (c *HandcarController) selectFileForJump(state HandcarState, file string) (HandcarState, error) {
 	state = c.materializeDraft(state)
 	if file != state.SelectedFile {
-		diff, err := c.loadDiffCached(state.Base, file)
+		diff, err := c.loadDiffFor(&state, file)
 		if err != nil {
 			return state, fmt.Errorf("load diff: %w", err)
 		}

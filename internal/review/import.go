@@ -415,6 +415,21 @@ func applyImportSources(comments []Comment, csvPath string) {
 	}
 }
 
+// keepPositions puts the open file's comments back where they belong in the text
+// on screen, which can be older than the text their positions on disk are for
+// (the page stays as it is until Refresh). It is this view's own reading, so it
+// goes into the base too: a later save must not write it over the disk's.
+func (s *HandcarState) keepPositions() {
+	if s.CurrentDiff == nil || s.ViewingVersion || !relocateComments(s.Comments, s.SelectedFile, s.CurrentDiff) {
+		return
+	}
+	for i := range s.Comments {
+		if cm := &s.Comments[i]; cm.File == s.SelectedFile && cm.base.ID != "" {
+			setRowAnchor(&cm.base, commentAnchor(*cm))
+		}
+	}
+}
+
 // CommentsChanged brings this tab's copy up to date after a change made outside
 // it: another reviewer's save, another tab's, or an import. Each row merges with
 // disk as persist merges it (mergeRow): fields this tab changed stay its own,
@@ -447,6 +462,8 @@ func (c *HandcarController) CommentsChanged(state HandcarState, _ *livetemplate.
 	state.Comments = kept
 	c.applyProcessed(&state)
 	c.applyPerson(&state)
+	state.keepPositions()
+	c.applyPaused(&state)
 	c.takeShared(&state)
 	state.ThreadEntries = loadThreads(c.CSVPath)
 	state.Files = annotateCommentCounts(state.Files, state.Comments)

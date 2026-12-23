@@ -83,7 +83,7 @@ func (s HandcarState) RippleByComment() map[string]*RippleGroup {
 // AcceptRipple accepts every follow-on suggestion of a comment (the button's value),
 // except alternative sets still awaiting a pick, in one write.
 func (c *HandcarController) AcceptRipple(state HandcarState, ctx *livetemplate.Context) (HandcarState, error) {
-	c.takeShared(&state)
+	defer c.lockShared(&state)()
 	take, _, _ := state.rippleSplit(state.rippleMembers(ctx.GetString("value")), state.DecisionsBySuggestion())
 	if len(take) == 0 {
 		return state, nil
@@ -105,7 +105,7 @@ func (c *HandcarController) AcceptRipple(state HandcarState, ctx *livetemplate.C
 
 // RejectRipple rejects every undecided follow-on suggestion of a comment, in one write.
 func (c *HandcarController) RejectRipple(state HandcarState, ctx *livetemplate.Context) (HandcarState, error) {
-	c.takeShared(&state)
+	defer c.lockShared(&state)()
 	decisions := state.DecisionsBySuggestion()
 	next := slices.Clone(state.Decisions)
 	changed := false
