@@ -134,17 +134,18 @@ func (r *Run) choicesTask() string {
 		if c.Answer != "" {
 			fmt.Fprintf(&b, "- choice %d: %s The reviewer chose: %s\n", c.N, c.Prompt, c.Answer)
 		} else {
-			fmt.Fprintf(&b, "- choice %d: %s Not answered. Take the option you recommended (%s), and note it as a decision with its level.\n", c.N, c.Prompt, c.Options[c.Rec])
+			fmt.Fprintf(&b, "- choice %d: %s Not answered. Take the option you recommended (%s).\n", c.N, c.Prompt, c.Options[c.Rec])
 		}
 	}
 	return b.String()
 }
 
 // chosen is the answer to the plan choice a decision names with "[choice N]",
-// and the choice's level. ok is false when the plan has no such choice.
-func (r *Run) chosen(n int) (answer, level string, ok bool) {
+// "" for one the reviewer left open. ok is false when the plan has no such
+// choice.
+func (r *Run) chosen(n int) (answer string, ok bool) {
 	if n < 1 || n > len(r.Choices) {
-		return "", "", false
+		return "", false
 	}
-	return r.Choices[n-1].Answer, r.Choices[n-1].Level, true
+	return r.Choices[n-1].Answer, true
 }

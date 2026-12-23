@@ -660,8 +660,8 @@ Each is a card on its line of the page, with the agent's pick marked. You
 answer it before any code exists, and the agent builds what you chose. At the
 code review that decision is in the list under **You chose with the plan**,
 with your answer beside what the agent built, and has no card of its own. A
-choice you leave open is built as the agent recommended and asked at the code
-review.
+choice you leave open is built as the agent recommended. It is in the list too,
+with what the plan recommended, and counts as a medium decision.
 
 ### What you are asked at the code review
 
@@ -670,14 +670,20 @@ The code review stops you only for what matters. Every decision has a level:
 | Level | Who sets it | What |
 |---|---|---|
 | high | handcar, from the change | a CI or hook file, a skipped test, a removed assertion, a lint check turned off |
-| high | handcar, from the run | work outside the plan's files: more than a fifth of the changed lines, and at least ten |
+| high | handcar, from the run | work outside the plan's files: more than a fifth of the changed lines, and at least ten, in files that were already there |
 | high | the agent | a change to what a user of the product can do or to a flow, a public API, stored data, the architecture, the scope |
 | medium | handcar, from the change | a new dependency, a changed lock file, a change to what a check or an install runs, a deleted file |
+| medium | handcar, from the run | work outside the plan's files when it is new files and tests |
 | medium | the agent | a choice between two designs inside the code, a change to the text or the layout a user sees |
 | low | the agent | tests, comments, a refactor, tooling |
 
 The agent can raise a level and cannot lower one: a decision it calls low, on
 a line where handcar found something high, is high.
+
+Two things that look like a high finding are not one. A test can hold the words
+of a skip or of a lint comment in a string, as sample text. And a call that waits
+for something, such as `waitFor(…)` or `Eventually(…)`, counts as an assertion
+when it takes the place of a removed one.
 
 - **A high decision gets a card of its own** on its line, and holds your
   approval until you answer it. Several findings of one kind, such as twelve
@@ -695,9 +701,19 @@ The card for work outside the plan is asked once. **Fine as is** keeps that
 work in this change. **Split the rest into a follow-up** sends it back to the
 agent, which takes those changes out and lists them for a later change.
 
-A card you answered is not asked again when it only moved. It is asked again
-when its line changed, and then says what the line was. Each round says how
-many cards are new.
+A card you answered is not asked again when it only moved. When something under it
+changes, it is asked again:
+
+- A decision of the agent: when its line changed. The card then says what the line
+  was.
+- A skipped test, a removed assertion or a lint check turned off: when anything in
+  the same test changed. For a lint check in Go code that is no test, it is the
+  same function. Anywhere else, any change to the file counts. If one more test is skipped, the new card names
+  only that one.
+- A protected file, a CI file or a hook: when that file changed. If several share
+  one card, any change to the work counts.
+
+Each round says how many cards are new.
 
 The agent writes its decisions in the run's decisions file, one line each:
 
@@ -789,8 +805,8 @@ first commit when:
 
 - a card is marked high: a decision that changes the product, its data or its
   design, a skipped test, or a change to a CI, hook or other protected file.
-  An answer to a card handcar made holds for the content it was found in: a
-  later change to that file asks again;
+  An answer to a card handcar made holds for what you saw: a later change there
+  asks again;
 - no command checks the work: the goal has none, or you chose to run none.
 
 `--ask medium` also stops for design choices inside the code, and
@@ -798,9 +814,9 @@ first commit when:
 
 ### Change what stops a run
 
-**You set it on the run's page, at any time.** The page has an **Ask me** card
-with three choices: **Only what matters**, **Design choices too** and
-**Everything**. One tap changes it, and the run takes it up at its next step.
+**You set it on the run's page, at any time.** The page has an **Ask me** line
+that says what stops the run now. A tap on it opens three choices: **Only what
+matters**, **Design choices too** and **Everything**. One more tap changes it, and the run takes it up at its next step.
 **Save for this repository** keeps it for the next run there. A level given
 with `--ask` is kept for the repository too.
 

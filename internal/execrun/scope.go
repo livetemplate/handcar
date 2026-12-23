@@ -78,7 +78,9 @@ func planPaths(plan string) []string {
 // files stays in this change. It is made when more than a fifth of the
 // changed lines, and at least scopeFloor of them, are in files the approved
 // plan does not name; when a binary file is; or when the plan names files and
-// the work changes none of them.
+// the work changes none of them. New files and tests do not stop the run on
+// their own, since a plan seldom names each: when only they make the card, it
+// is listed.
 // Nil otherwise, and when the approved plan names no file or folder that
 // exists in the work.
 func (d Deps) outsidePlan(ctx context.Context, r *Run, tree string) []BriefCard {
@@ -98,32 +100,59 @@ func (d Deps) outsidePlan(ctx context.Context, r *Run, tree string) []BriefCard 
 	if err != nil {
 		return nil
 	}
+	changes, err := changedBlobs(ctx, r.Worktree, r.from(), tree)
+	if err != nil {
+		return nil
+	}
+	added := map[string]bool{}
+	for _, c := range changes {
+		added[c.path] = zeroBlob(c.old)
+	}
 	type outside struct {
 		file  string
 		lines int
 	}
 	var left []outside
-	total, away, named, binary := 0, 0, 0, false
+	total, named := 0, 0
+	var all, old struct { // old: in files that were there, and are no tests
+		lines  int
+		binary bool
+	}
 	for _, rec := range strings.Split(string(out), "\x00") {
 		f := strings.SplitN(rec, "\t", 3)
 		if len(f) != 3 {
 			continue
 		}
-		added, _ := strconv.Atoi(f[0])
-		removed, _ := strconv.Atoi(f[1])
-		n := added + removed
+		plus, _ := strconv.Atoi(f[0])
+		minus, _ := strconv.Atoi(f[1])
+		n := plus + minus
 		total += n
 		if planNames(names, f[2]) {
 			named++
 			continue
 		}
 		// git counts no lines for a binary file, so its size cannot be weighed.
-		binary = binary || f[0] == "-"
-		away += n
+		binary := f[0] == "-"
+		all.lines, all.binary = all.lines+n, all.binary || binary
+		if !added[f[2]] && leftOut(r.repoPath(f[2]), nil) != kindTest {
+			old.lines, old.binary = old.lines+n, old.binary || binary
+		}
 		left = append(left, outside{f[2], n})
 	}
-	if len(left) == 0 || (!binary && away < scopeFloor) || (named > 0 && !binary && away*scopeShare <= total) {
+	much := func(lines int, binary bool) bool {
+		return binary || (lines >= scopeFloor && (named == 0 || lines*scopeShare > total))
+	}
+	if !much(all.lines, all.binary) {
 		return nil
+	}
+	level, of := review.LevelHigh, scopeRule
+	if !much(old.lines, old.binary) {
+		// Another card, about these files: a yes to it is none to the high one,
+		// nor to a file that comes later.
+		level, of = review.LevelMedium, scopeRule+" (new files)"
+		for _, o := range left {
+			of += "\x00" + o.file
+		}
 	}
 	sort.SliceStable(left, func(i, j int) bool { return left[i].lines > left[j].lines })
 	lines := make([]string, 0, len(left))
@@ -135,6 +164,6 @@ func (d Deps) outsidePlan(ctx context.Context, r *Run, tree string) []BriefCard 
 		lines = append(lines, fmt.Sprintf("• %s (%d)", o.file, o.lines))
 	}
 	// It is about no one file: briefCards shows it on a changed one.
-	return []BriefCard{{Rule: scopeRule, Level: review.LevelHigh, Alt: scopeAlt, Of: scopeRule,
-		Text: fmt.Sprintf("%d of the %d changed lines are in files the plan does not name.\n%s", away, total, strings.Join(lines, "\n"))}}
+	return []BriefCard{{Rule: scopeRule, Level: level, Alt: scopeAlt, Of: of,
+		Text: fmt.Sprintf("%d of the %d changed lines are in files the plan does not name.\n%s", all.lines, total, strings.Join(lines, "\n"))}}
 }

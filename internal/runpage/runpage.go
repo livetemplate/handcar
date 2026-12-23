@@ -364,6 +364,8 @@ type view struct {
 	Raised string
 	// PaceNote says the level in force is saved for the repository, or will be.
 	PaceNote string
+	// PaceOpen opens the Ask me card: the page a choice made there leads to.
+	PaceOpen bool
 	// Status says who the run waits on; nil once it has ended.
 	Status *execrun.Status
 	// PlanDone of PlanTotal steps of the plan's progress tracker are ticked;
@@ -570,7 +572,11 @@ func (s *Server) pace(w http.ResponseWriter, r *http.Request, run *execrun.Run) 
 		http.Error(w, "The choice could not be kept: "+err.Error(), http.StatusBadRequest)
 		return
 	}
-	http.Redirect(w, r, "/_run/?"+followParam+"=1", http.StatusSeeOther)
+	open := ""
+	if !c.Undo { // Save for this repository is on the card they just used
+		open = "&" + paceParam + "=1"
+	}
+	http.Redirect(w, r, "/_run/?"+followParam+"=1"+open, http.StatusSeeOther)
 }
 
 // answerPath takes the answer to the question the run asks on its page.

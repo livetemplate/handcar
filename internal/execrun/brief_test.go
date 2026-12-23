@@ -616,15 +616,46 @@ func TestBuild_LeavesPlanFilesAsksOnce(t *testing.T) {
 	if _, r, _ = s.call(true); r.Stage != StageCodeReview || scope(r) != nil {
 		t.Fatalf("stage %q brief %+v", r.Stage, r.Brief)
 	}
-	// A file the plan does not name, with most of the lines.
+	// New files with most of the lines, which the plan does not name: listed,
+	// for a plan seldom names each new file.
 	r.Handed = false
 	if err := s.store.Save(r); err != nil {
 		t.Fatal(err)
 	}
-	work(t, r, "billing/invoice.go", "package billing\n"+strings.Repeat("\nvar a = 1", 11)+"\n")
+	work(t, r, "billing/rates.go", "package billing\n"+strings.Repeat("\nvar b = 1", 11)+"\n")
+	work(t, r, "e2e/shot.png", "\x00\x01\x02")
+	_, r, _ = s.call(true)
+	if scope(r) != nil {
+		t.Fatalf("new files alone stop the run: %+v", r.Brief)
+	}
+	listed := slices.IndexFunc(flat(r.Brief), func(c BriefCard) bool { return c.Rule == scopeRule })
+	if listed < 0 || !strings.Contains(flat(r.Brief)[listed].Text, "billing/rates.go (13)") {
+		t.Fatalf("the new files are not listed: %+v", r.Brief)
+	}
+	first := flat(r.Brief)[listed]
+	r.settle(first) // let stand: that is no answer to a later file, or to the card below
+	work(t, r, "billing/admin.go", "package billing\n"+strings.Repeat("\nvar c = 1", 11)+"\n")
+	r.Handed = false
+	if err := s.store.Save(r); err != nil {
+		t.Fatal(err)
+	}
+	if _, r, _ = s.call(true); slices.ContainsFunc(flat(r.Brief), func(c BriefCard) bool { return c.ID == first.ID || c.Rule == scopeRule && c.Settled }) {
+		t.Fatalf("a yes to one new file covers another: %+v", r.Brief)
+	}
+	for _, name := range []string{"billing/rates.go", "billing/admin.go", "e2e/shot.png"} {
+		if err := os.Remove(filepath.Join(r.Worktree, name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// A file that was there, which the plan does not name, with most of the lines.
+	r.Handed = false
+	if err := s.store.Save(r); err != nil {
+		t.Fatal(err)
+	}
+	work(t, r, "a.txt", "one\n"+strings.Repeat("more\n", 13))
 	_, r, _ = s.call(true)
 	c := scope(r)
-	if c == nil || !c.high() || c.File == "" || !strings.Contains(c.Text, "14 of the 19 changed lines") || !strings.Contains(c.Text, "billing/invoice.go (13)") {
+	if c == nil || !c.high() || c.File == "" || !strings.Contains(c.Text, "14 of the 19 changed lines") || !strings.Contains(c.Text, "a.txt (13)") {
 		t.Fatalf("scope card = %+v\nbrief %+v", c, r.Brief)
 	}
 	q := c.question()
