@@ -7,7 +7,11 @@ not list, stop with exec pause and name it.
 {{end}}Change nothing in the repository's main checkout. Do not commit or push: both
 need the reviewer's approval, and a later task asks for the commit.
 
-The goal the reviewer approved is in {{.GoalPath}}. Work until every "Done when"
+{{if .TellSize}}This is a small change, so the user saw no goal or plan page. Before you start,
+tell them in the chat what the SIZE lines above say.
+
+{{end}}{{if .FromTask}}handcar wrote the goal from the task, and no person approved it. It is in
+{{.GoalPath}}.{{else}}The goal the reviewer approved is in {{.GoalPath}}.{{end}} Work until every "Done when"
 line holds, and no "Must stay true" or "Constraints" line is broken. Do not
 edit the goal.{{if .PlanPath}}{{if .PlanFirst}} Follow the plan in {{.PlanPath}}. You may change it as you
 learn: note each change in the decisions file below. As you finish a step

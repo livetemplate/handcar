@@ -23,8 +23,8 @@ const (
 	commentsFile = "pr-comments.md"
 	repliesFile  = "replies.md"
 	mergeFile    = "merge.md"
-	// AbandonFile asks a run that is watching its pull request to stop.
-	AbandonFile = "abandon-request"
+	// closeFile asks a run that waits to close, at the stage it names (close.go).
+	closeFile = "abandon-request"
 
 	replyHeading = "# Reply to post on the pull request"
 
@@ -129,10 +129,8 @@ func (d Deps) watch(ctx context.Context, r *Run) (Stage, error) {
 	checked := map[string]bool{}    // conflict, by last push and base tip
 	lastRead := map[int]time.Time{} // of a host the agent serves, by repository
 	for {
-		if _, err := os.Stat(d.path(r, AbandonFile)); err == nil {
-			_ = os.Remove(d.path(r, AbandonFile))
-			fmt.Fprintf(d.Out, "RUN    %s   abandoned by the reviewer. The pull request stays open: %s\n", r.ID, r.PR)
-			return StageAbandoned, nil
+		if stage := d.closeAsked(r); stage != "" {
+			return stage, nil
 		}
 		// Each open pull request in merge order. The first with something to do
 		// is dealt with before the rest are looked at.
@@ -421,6 +419,9 @@ func (d Deps) beginRound(r *Run, said string, batch []string, bot bool) error {
 	}
 	_ = os.Remove(d.path(r, repliesFile))
 	r.Batch, r.BotRound = batch, bot
+	if r.small() {
+		r.MergeTree = "" // a yes in the chat was for the pull request before this round
+	}
 	r.Decisions = 0
 	if st, err := os.Stat(d.path(r, decisionsFile)); err == nil {
 		r.Decisions = st.Size()
@@ -808,6 +809,24 @@ func (d Deps) mergeOne(ctx context.Context, r *Run) (Stage, error) {
 	if err != nil {
 		return "", err
 	}
+	// A small change is asked about in the chat, unless a question of the merge
+	// itself needs the page.
+	chat, waiting := d.inChat(r) && also == nil, r.Handed && d.Next
+	if chat {
+		r.Handed = false
+	}
+	var m Measured
+	if !(r.Handed && d.Next) {
+		// A bot's fix can have been pushed since the change was last counted.
+		if m, err = d.recount(ctx, r); err != nil {
+			return "", err
+		}
+		if !r.small() {
+			if err := d.Store.dropChat(r); err != nil {
+				return "", err
+			}
+		}
+	}
 	// Approved at the one review of all repositories: the pull request holds
 	// the tree that review showed, and its text is the one it showed. The merge
 	// then has no page of its own, unless it has a question to ask.
@@ -816,6 +835,13 @@ func (d Deps) mergeOne(ctx context.Context, r *Run) (Stage, error) {
 		if tree, err := git(ctx, r.Worktree, "rev-parse", r.Pushed+"^{tree}"); err == nil && mergeApproval(tree, string(text)) == r.MergeTree {
 			allowed = true
 		}
+	}
+	if chat && r.small() && !allowed {
+		next, show, err := d.mergeInChat(ctx, r, m, string(text), waiting)
+		if err != nil || next != "" {
+			return next, err
+		}
+		allowed = !show
 	}
 	if !(r.Handed && d.Next) && !allowed {
 		unseen, err := unreviewed(ctx, r)
@@ -830,9 +856,11 @@ func (d Deps) mergeOne(ctx context.Context, r *Run) (Stage, error) {
 	var approvedText string
 	if allowed {
 		approvedText = mergeBanner(r, string(text)+"\n"+pushMarker+"\n")
-		note := "Merging " + r.Name + " as you approved it at the review before the merge."
-		fmt.Fprintf(d.Out, "MERGE  %s\n", note)
-		d.Store.record(r.ID, Entry{Note: note})
+		if !r.small() { // else said with the answer
+			note := "Merging " + r.Name + " as you approved it at the review before the merge."
+			fmt.Fprintf(d.Out, "MERGE  %s\n", note)
+			d.Store.record(r.ID, Entry{Note: note})
+		}
 	} else if r.unseenPushes() {
 		// The one review of a run that went on by itself: the change, its
 		// cards and the text. Approved as pushed, the merge follows with no
@@ -847,6 +875,15 @@ func (d Deps) mergeOne(ctx context.Context, r *Run) (Stage, error) {
 			return "", err
 		}
 		approvedText = mergeBanner(r, string(text)+"\n"+pushMarker+"\n")
+		if r.small() {
+			// Kept as a yes in the chat is: a merge that fails is tried again
+			// with no second question.
+			tree, err := git(ctx, r.Worktree, "rev-parse", r.Pushed+"^{tree}")
+			if err != nil {
+				return "", err
+			}
+			r.MergeTree, r.ChatShow = mergeApproval(tree, string(text)), false
+		}
 	} else {
 		var outcome ReviewState
 		var err error
@@ -880,6 +917,9 @@ func (d Deps) mergeOne(ctx context.Context, r *Run) (Stage, error) {
 	// the merge page listed, they merged knowing.
 	if info.State == "CLOSED" || (info.State == "OPEN" && (info.Head != r.Pushed || len(unshown(r, info)) > 0)) {
 		r.MergeShown = nil
+		if r.small() {
+			r.MergeTree = "" // the yes was for the pull request without it
+		}
 		fmt.Fprintln(d.Out, "MERGE  something new on the pull request; it is dealt with first")
 		return StageWatch, nil
 	}

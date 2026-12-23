@@ -111,12 +111,15 @@ func (f *fakeReviews) Outcome(string) (ReviewOutcome, error) {
 type fakeForge struct {
 	// notHost: the fake serves no remote, so runs push their branch.
 	notHost bool
-	prs     []string
+	// head, when set, is the commit the pull request holds.
+	head func() string
+	prs  []string
 	// The pull request after it opens.
 	info            PRInfo
 	byDir           map[string]PRInfo // per worktree, for a run of several
 	comments, edits []string
 	merged          []string
+	mergeErr        error // what a merge fails with
 	reruns          []string
 	readied         int
 	// reads counts the reads of the pull request. Its checks still run for
@@ -133,6 +136,9 @@ func (f *fakeForge) PR(_ context.Context, dir, _ string) (PRInfo, error) {
 	}
 	f.reads++
 	info := f.info
+	if f.head != nil {
+		info.Head = f.head()
+	}
 	info.Pending = info.Pending || f.reads <= f.pendingReads
 	if f.late != nil && f.reads >= f.lateAt {
 		info.Items = append(append([]PRItem(nil), info.Items...), *f.late)
@@ -158,6 +164,9 @@ func (f *fakeForge) RerunFailed(_ context.Context, dir, head string) error {
 }
 
 func (f *fakeForge) Merge(_ context.Context, dir, _, head, subject string) error {
+	if f.mergeErr != nil {
+		return f.mergeErr
+	}
 	f.merged = append(f.merged, head+" "+subject)
 	f.info.State = "MERGED"
 	if info, ok := f.byDir[dir]; ok {
@@ -217,6 +226,9 @@ type session struct {
 func newSession(t *testing.T, input string, o Options) *session {
 	t.Helper()
 	s := &session{t: t, store: newStore(t), reviews: &fakeReviews{}, forge: &fakeForge{}, notes: &fakeNotifier{}}
+	if o.Size == "" && !o.NoPlan {
+		o.Size = SizeLarge // size_test.go drives the runs handcar sizes
+	}
 	r, err := s.store.Create(execruntest.GitRepo(t), input, o)
 	if err != nil {
 		t.Fatal(err)
@@ -783,7 +795,7 @@ func TestPromptsRender_ReleaseIsNotAStop(t *testing.T) {
 // The build task tells the agent to ask with exec ask: headless it has no
 // options UI, and a question left in its reply reads as finished work.
 func TestPromptsRender_BuildAsksWithExecAsk(t *testing.T) {
-	data := map[string]any{"Run": "r-1", "Cmd": "handcar", "Repos": "", "Dir": "d", "GoalPath": "g", "PlanPath": "", "Checks": []string(nil), "DecisionsPath": "x", "PlanFirst": false, "M4": true, "Choices": "", "Stack": "", "Evidence": "e", "BuildRules": "", "ReviewRules": "", "HouseChecks": "h"}
+	data := map[string]any{"Run": "r-1", "Cmd": "handcar", "Repos": "", "Dir": "d", "GoalPath": "g", "PlanPath": "", "Checks": []string(nil), "DecisionsPath": "x", "PlanFirst": false, "M4": true, "Choices": "", "Stack": "", "Evidence": "e", "BuildRules": "", "ReviewRules": "", "HouseChecks": "h", "FromTask": false, "TellSize": false}
 	if p := prompt("build", data); !strings.Contains(p, "come after the plan: where they conflict with it, follow them") {
 		t.Errorf("the build task does not put the reviewer's instructions over the plan:\n%s", p)
 	}

@@ -7,9 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
-	"time"
 
 	"github.com/livetemplate/handcar/internal/library"
 	"github.com/livetemplate/handcar/internal/review"
@@ -38,15 +36,16 @@ type PageAnswer struct {
 	ID     string              `json:"id"`
 	Steps  map[string]StepPick `json:"steps,omitempty"`
 	Review bool                `json:"review,omitempty"`
+	// From is where a question asked in the chat was answered, fromChat or
+	// fromPage, and Words what the user wrote there, as the agent reported it.
+	From  string `json:"from,omitempty"`
+	Words string `json:"words,omitempty"`
 }
 
 // ReviewQuestion records that the reviewer wants question qid, which run id
 // waits on, asked in a review of the code instead of on the page.
 func (s Store) ReviewQuestion(id, qid string) error {
-	if q, ok := s.PendingQuestion(id); !ok || q.ID != qid {
-		return ErrStaleQuestion
-	}
-	return writeJSON(filepath.Join(s.Dir(id), AnswerFile), PageAnswer{ID: qid, Review: true})
+	return s.answer(id, PageAnswer{ID: qid, Review: true, From: fromPage})
 }
 
 // ErrStaleQuestion is an answer to a question the run no longer asks.
@@ -80,7 +79,7 @@ func (s Store) AnswerQuestion(id, qid string, pick func(step string) StepPick) e
 	if !ok || q.ID != qid {
 		return ErrStaleQuestion
 	}
-	a := PageAnswer{ID: qid, Steps: map[string]StepPick{}}
+	a := PageAnswer{ID: qid, From: fromPage, Steps: map[string]StepPick{}}
 	for _, step := range q.Steps {
 		got := pick(step.ID)
 		got.Typed = strings.TrimSpace(got.Typed)
@@ -91,13 +90,13 @@ func (s Store) AnswerQuestion(id, qid string, pick func(step string) StepPick) e
 			return fmt.Errorf("%s: pick one option", step.Header)
 		}
 		for _, p := range got.Picked {
-			if !slices.ContainsFunc(step.Options, func(o review.QuestionOption) bool { return o.Label == p }) {
+			if !offers(step, p) {
 				return fmt.Errorf("%s: %q is not an option", step.Header, p)
 			}
 		}
 		a.Steps[step.ID] = got
 	}
-	return writeJSON(filepath.Join(s.Dir(id), AnswerFile), a)
+	return s.answer(id, a)
 }
 
 // askOnPage puts q on the run's page and waits for the answer. A question
@@ -136,20 +135,10 @@ func (d Deps) askOnPage(ctx context.Context, r *Run, q review.QuestionSet, keep 
 	}
 	fmt.Fprintf(d.Out, "ASK    on the run's page; this waits for the answer\n")
 	d.announce(ctx, r, page)
-	every := d.Poll
-	if every <= 0 || every > time.Second {
-		every = time.Second
+	if err := d.waitAnswer(ctx, r, q.ID); err != nil {
+		return PageAnswer{}, err
 	}
-	for {
-		if a := d.Store.pageAnswer(r.ID); a.ID == q.ID {
-			return a, d.answered(r)
-		}
-		select {
-		case <-ctx.Done():
-			return PageAnswer{}, &StopError{Err: ctx.Err(), Reason: "The run stopped while its question waited on its page. `" + r.resume + "` asks it again; an answer given meanwhile counts."}
-		case <-time.After(every):
-		}
-	}
+	return d.Store.pageAnswer(r.ID), d.answered(r)
 }
 
 // writeJSON writes v to path, private to the user.

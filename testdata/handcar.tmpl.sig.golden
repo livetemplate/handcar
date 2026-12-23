@@ -584,7 +584,7 @@
     {{if $.ShowChecks}}{{template "checksButton" $}}{{end}}
     
     {{if $.Versions}}
-    <div class="tb-dropdown versions-dropdown" lvt-el:toggleClass:on:click="open" lvt-el:removeClass:on:click-away="open">
+    <div class="tb-dropdown versions-dropdown" data-key="versions-dropdown" lvt-el:toggleClass:on:click="open" lvt-el:removeClass:on:click-away="open">
       <button type="button" class="versions-trigger" aria-haspopup="menu" title="Versions of this file — view or roll back to a previous version">{{template "iconHistory14"}}<span class="versions-trigger-label">Versions</span><span class="versions-count">{{len $.Versions}}</span></button>
       <div class="tb-dropdown-panel versions-panel" role="menu" aria-label="File versions">
         

@@ -109,6 +109,8 @@ func (d Deps) unchecked(r *Run) string {
 	switch {
 	case err != nil:
 		return "The goal could not be read."
+	case r.small() && (r.SkipChecks || len(g.Checks()) == 0):
+		return "No command checked this work." // the user saw no goal
 	case r.SkipChecks:
 		return "No command is run for this goal."
 	case len(g.Checks()) == 0:
@@ -151,7 +153,11 @@ func (r *Run) unsettledNote() string {
 	if n == 0 {
 		return ""
 	}
-	return " " + decisionCount(n) + " made without you " + isAre(n) + " listed at the review before the merge."
+	where := "listed at the review before the merge."
+	if r.small() {
+		where = "counted in the question before the merge."
+	}
+	return " " + decisionCount(n) + " made without you " + isAre(n) + " " + where
 }
 
 // unsettledList is the last review's line for the decisions the reviewer has
@@ -169,8 +175,9 @@ func (r *Run) unsettledList() string {
 
 // goOn takes the work as it is, with no review: the same approval the
 // reviewer's tap gives, for the tree the checks passed on. It is said on the
-// timeline, and the review before the merge shows what was decided.
-func (d Deps) goOn(ctx context.Context, r *Run) (Stage, error) {
+// timeline, and the review before the merge shows what was decided. said is
+// true when the caller told the user why no review opens.
+func (d Deps) goOn(ctx context.Context, r *Run, said bool) (Stage, error) {
 	tree, err := workTree(ctx, d.path(r, "approval.index"), r)
 	if err != nil {
 		return "", err
@@ -199,8 +206,8 @@ func (d Deps) goOn(ctx context.Context, r *Run) (Stage, error) {
 	}
 	r.Ship, r.CodeApproved = ship, tree
 	note := "No question for you at the code review: the run goes on." + r.unsettledNote()
-	if tree == r.SeenTree {
-		note = "" // said by the caller: the reviewer approved exactly this
+	if said || tree == r.SeenTree {
+		note = ""
 	}
 	if note != "" {
 		fmt.Fprintf(d.Out, "CODE   %s%s\n", note, r.suffix(" In "))
@@ -294,6 +301,7 @@ func (d Deps) reviewBeforeMerge(ctx context.Context, r *Run, also []review.Quest
 		return "", false, err
 	}
 	r.SeenTree, r.SeenMerge = tree, r.MergeTip
+	r.codeSeen()
 	if tree != pushed {
 		// Their comments changed the work: it is sent as a round they have
 		// seen, and the merge then asks with nothing left to review.

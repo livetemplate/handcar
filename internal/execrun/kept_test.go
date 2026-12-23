@@ -21,7 +21,7 @@ func approvalOn(t *testing.T, repo, lib, goal string, plan ...string) *session {
 		plan = []string{samplePlan}
 	}
 	s := &session{t: t, store: newStore(t), reviews: &fakeReviews{}, forge: &fakeForge{}, notes: &fakeNotifier{}, lib: lib}
-	r, err := s.store.Create(repo, "fix the login", Options{})
+	r, err := s.store.Create(repo, "fix the login", Options{Size: SizeLarge})
 	if err != nil {
 		t.Fatal(err)
 	}

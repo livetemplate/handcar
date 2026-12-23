@@ -26,7 +26,7 @@ works on a folder of documents as well as on code.
 
 When the work is code, handcar can also run the loop from an issue to a pull
 request, with a stop wherever your judgment is needed. It runs on your machine,
-needs no API key, and pushes nothing until you approve.
+needs no API key, and merges nothing without your yes.
 
 ## Use cases
 
@@ -78,7 +78,7 @@ You review what a person sees: a running page, a mockup or an image.
 
 One-off work, such as a review, stays on a review page. Work that ends in commits becomes a run, and the agent asks you first when it can't tell which you want. [How a run works](#how-a-run-works) is below.
 
-**Fix an issue or build a feature.** Say `"fix https://github.com/acme/app/issues/88 with handcar"`. Your agent writes a goal and a plan for you to approve, and builds the change in a worktree of its own. Once you approve the code, it sends the change the way your team does.
+**Fix an issue or build a feature.** Say `"fix https://github.com/acme/app/issues/88 with handcar"`. Your agent builds the change in a worktree of its own, and sends it the way your team does. For a small change, it asks you in the chat before it merges. For a large one, you first approve a goal and a plan.
 
 <p align="center"><img src="docs/stop-goal-plan.png" alt="The goal and plan page of a run, with the commands that check the goal" width="820"></p>
 
@@ -190,7 +190,11 @@ judgment, as in the use cases above, and that is all.
 
 Work that ends in commits becomes a run. Your agent starts one when it sees
 commits coming, and asks you when it can't tell. A run is one change, on its own
-branch in a git worktree of its own, and your checkout is left alone. It moves
+branch in a git worktree of its own, and your checkout is left alone.
+
+handcar works out how big the change is. A small change opens no page: the agent
+builds it, opens the pull request, and asks you in the chat before the merge. Say
+"plan this first" or "just do it" to choose yourself. A large change moves
 through these stops:
 
 <p align="center"><img src="docs/run-timeline.gif" alt="A run, stop by stop: the prompt, the goal and plan page, the build, the code review, the last review, and the pull request" width="820"></p>
@@ -206,8 +210,9 @@ through these stops:
 
 ## Stops and notifications
 
-A run waits for you at the goal, the plan, the code and the last review before
-anything is pushed. It also stops when a build fails or reaches its turn limit,
+A large change waits for you at the goal and plan, at a decision that changes the
+product, and at one review before the merge. A small change waits once, for your
+answer in the chat. A run also stops when a build fails or reaches its turn limit,
 so you rule on the work so far. Each stop prints a link, and can also post it to
 a webhook such as an ntfy topic, which reaches your phone. The flag is
 `--notify`, in the [CLI reference](docs/cli.md).

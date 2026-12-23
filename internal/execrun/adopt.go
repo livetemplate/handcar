@@ -75,18 +75,39 @@ func adopt(ctx context.Context, r *Run) error {
 	if branch == baseBranch {
 		return fmt.Errorf("%s is on %s, the base branch; check out a branch of its own for the work, then adopt it", a.Dir, branch)
 	}
-	base := ""
-	if baseBranch != "" {
-		base, _ = git(ctx, a.Dir, "merge-base", "HEAD", baseBranch)
-	}
-	if base == "" {
-		// No base branch, or no common history with it: the review starts at the tip.
-		if base, err = git(ctx, a.Dir, "rev-parse", "HEAD"); err != nil {
-			return err
-		}
+	base, err := a.base(ctx, baseBranch)
+	if err != nil {
+		return err
 	}
 	r.Worktree, r.Branch, r.Base, r.BaseBranch, r.AdoptedBranch = a.Dir, branch, base, baseBranch, true
 	return nil
+}
+
+// base is the commit the work in the worktree a starts at: where its branch
+// left baseBranch.
+func (a Adoptable) base(ctx context.Context, baseBranch string) (string, error) {
+	if baseBranch != "" {
+		if base, _ := git(ctx, a.Dir, "merge-base", "HEAD", baseBranch); base != "" {
+			return base, nil
+		}
+	}
+	// No base branch, or no common history with it: the review starts at the tip.
+	return git(ctx, a.Dir, "rev-parse", "HEAD")
+}
+
+// HasCommits reports whether the work at a is on a branch that holds commits
+// of its own. A run takes a commit it did not ask for as one to undo
+// (unaskedCommit), so a small change does not start from such a branch.
+func (a Adoptable) HasCommits(ctx context.Context) (bool, error) {
+	if !a.Worktree {
+		return false, nil // its uncommitted changes are copied, and nothing else
+	}
+	base, err := a.base(ctx, checkedOut(ctx, a.Repo))
+	if err != nil {
+		return false, err
+	}
+	head, err := git(ctx, a.Dir, "rev-parse", "HEAD")
+	return head != base, err
 }
 
 // adoptInto gives st a worktree at path, on branch, cut from the commit the

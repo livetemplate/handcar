@@ -339,6 +339,14 @@ type view struct {
 	// on an answer here; Problem is what was wrong with the answer just sent.
 	QuestionID string
 	Problem    string
+	// ChatAsk: the question is a small change's push, reply or merge, which
+	// the agent asks in the chat too when the run has one (InChat). Any other
+	// is a pause's.
+	ChatAsk, InChat bool
+	// Size says how big the change is, who set that and why; "" when nobody
+	// sized it. HasPlan: the run has a plan, or drafts one.
+	Size    string
+	HasPlan bool
 	// Ask is the question's steps as the card draws them.
 	Ask      []askStep
 	Theme    rq.ThemeChoice
@@ -374,6 +382,16 @@ type view struct {
 	// Rounds is the run's rounds: a new one starts each time the work goes
 	// back a step.
 	Rounds []roundView
+}
+
+// hasPlan reports whether run has a plan, or drafts one. A large change made
+// small keeps the file of a plan it no longer follows, and that is none.
+func (s *Server) hasPlan(run *execrun.Run) bool {
+	if !run.NoPlan {
+		return true
+	}
+	_, err := os.Stat(filepath.Join(s.Store.Dir(run.ID), runFiles["plan"]))
+	return err == nil && !run.GoalFromTask
 }
 
 // paceView is one level of the Ask me card.
@@ -412,13 +430,14 @@ func (s *Server) page(w http.ResponseWriter, run *execrun.Run, name string, now 
 // view is what the page of run's file name shows, or the timeline's for "".
 func (s *Server) view(run *execrun.Run, name string, now review, live bool, problem string) view {
 	v := view{Title: s.title(run), Waiting: live, Problem: problem,
+		Size: run.SizeText(), HasPlan: s.hasPlan(run),
 		RunID: run.ID, Branch: run.Branch, Stage: string(run.Stage), PR: run.PR, BaseBranch: run.BaseBranch, PausedReason: run.PausedReason}
 	if run.WaitRelease != nil {
 		v.WaitMerged = append([]string{}, run.WaitRelease.Merged...)
 	}
 	if !live && name == "" {
 		if q, ok := s.Store.PendingQuestion(run.ID); ok {
-			v.QuestionID = q.ID
+			v.QuestionID, v.ChatAsk, v.InChat = q.ID, execrun.ChatQuestion(q.ID), run.InSession
 			for _, st := range q.Steps {
 				as := askStep{ID: st.ID, Prompt: st.Prompt, Multi: st.Multi}
 				for i, o := range st.Options {
@@ -459,8 +478,8 @@ func (s *Server) view(run *execrun.Run, name string, now review, live bool, prob
 		// the pull request) before it saves the next stage.
 		at++
 	}
-	for i, step := range execrun.Steps {
-		sv := stepView{Name: step.Name, Class: "todo", Mark: "○"}
+	for i := range execrun.Steps {
+		sv := stepView{Name: run.StepName(i), Class: "todo", Mark: "○"}
 		switch {
 		case i < at || run.Stage == execrun.StageDone:
 			sv.Class, sv.Mark = "ok", "✓"
@@ -473,7 +492,7 @@ func (s *Server) view(run *execrun.Run, name string, now review, live bool, prob
 				sv.Note = "detached: going on by hand"
 			case run.Stage == execrun.StagePaused:
 				sv.Note = "paused"
-			case live:
+			case live || v.QuestionID != "":
 				sv.Note = "waiting for you"
 			case note != "":
 				sv.Note = note
@@ -489,10 +508,10 @@ func (s *Server) view(run *execrun.Run, name string, now review, live bool, prob
 		since = timeline[len(timeline)-1].At
 	}
 	if v.FileName == "" { // the timeline shows them, a file's page does not
-		if st, ok := run.Status(live || v.QuestionID != "", execrun.Steps[at].Name, since, time.Now()); ok {
+		if st, ok := run.Status(live || v.QuestionID != "", run.StepName(at), since, time.Now()); ok {
 			v.Status = &st
 		}
-		if plan, err := os.ReadFile(filepath.Join(s.Store.Dir(run.ID), runFiles["plan"])); err == nil {
+		if plan, err := os.ReadFile(filepath.Join(s.Store.Dir(run.ID), runFiles["plan"])); err == nil && v.HasPlan {
 			if v.PlanDone, v.PlanTotal = execrun.PlanProgress(string(plan)); v.PlanTotal > 0 {
 				v.PlanPercent = v.PlanDone * 100 / v.PlanTotal
 			}

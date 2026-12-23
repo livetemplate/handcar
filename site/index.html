@@ -30,7 +30,7 @@
     <p>You converse with the agent on the exact line, phrase or region, and refine different parts of the work in parallel. In each thread it suggests a change, asks for guidance or explains what it did.</p>
     <p>handcar learns your judgment from those conversations, and the agent applies it to new work.</p>
     <p>You start it with a sentence in your agent session, like the one above. It works on a folder of documents as well as on code.</p>
-    <p>When the work is code, handcar can also run the loop from an issue to a pull request, with a stop wherever your judgment is needed. It runs on your machine, needs no API key, and pushes nothing until you approve.</p>
+    <p>When the work is code, handcar can also run the loop from an issue to a pull request, with a stop wherever your judgment is needed. It runs on your machine, needs no API key, and merges nothing without your yes.</p>
   </div>
   <div class="shot">
     <img src="img/hero.gif" alt="The same review page on a doc, a plan, a running site and a diff, with a comment or a question on each" width="760" height="510">
@@ -73,7 +73,7 @@
     <div class="hat-panel" id="panel-engineer">
       <p>One-off work, such as a review, stays on a review page. Work that ends in commits becomes a run, and the agent asks you first when it can't tell which you want. <a href="#how">How a run works</a> is below.</p>
       <div class="features">
-        <figure><img src="img/stop-goal-plan.png" alt="The goal and plan page of a run, with the commands that check the goal" loading="lazy"><figcaption><strong>Fix an issue or build a feature.</strong> Say <code>&quot;fix https://github.com/acme/app/issues/88 with handcar&quot;</code>. Your agent writes a goal and a plan for you to approve, and builds the change in a worktree of its own. Once you approve the code, it sends the change the way your team does.</figcaption></figure>
+        <figure><img src="img/stop-goal-plan.png" alt="The goal and plan page of a run, with the commands that check the goal" loading="lazy"><figcaption><strong>Fix an issue or build a feature.</strong> Say <code>&quot;fix https://github.com/acme/app/issues/88 with handcar&quot;</code>. Your agent builds the change in a worktree of its own, and sends it the way your team does. For a small change, it asks you in the chat before it merges. For a large one, you first approve a goal and a plan.</figcaption></figure>
         <figure><img src="img/annotations.gif" alt="Comments on a diff, each with the agent's answer" loading="lazy"><figcaption><strong>Review a change before you commit.</strong> Say <code>&quot;review my changes with handcar&quot;</code>. Comment on the diff your agent wrote, and it fixes the lines you flagged.</figcaption></figure>
         <figure><img src="img/pr-review.png" alt="A pull request's GitHub review comments on its diff" loading="lazy"><figcaption><strong>Review someone else's pull request.</strong> Say <code>&quot;use handcar to review https://github.com/acme/app/pull/412&quot;</code>. Its comments come in, and you read the whole change on one page.</figcaption></figure>
         <figure><img src="img/questions.gif" alt="The agent asks a question with options on its plan" loading="lazy"><figcaption><strong>Write a plan, then build it.</strong> Say <code>&quot;with handcar, write a plan for rate limiting in PLAN-ratelimit.md&quot;</code>. Comment until it reads right, then tap Implement it. The work becomes a run that keeps the plan you approved.</figcaption></figure>
@@ -131,7 +131,8 @@ scoop install handcar/handcar</code></pre>
   <h2>How a run works</h2>
   <p>This part is for work on code.</p>
   <p>Most work is one-off. Your agent opens a review page when it needs your judgment, as in the use cases above, and that is all.</p>
-  <p>Work that ends in commits becomes a run. Your agent starts one when it sees commits coming, and asks you when it can't tell. A run is one change, on its own branch in a git worktree of its own, and your checkout is left alone. It moves through these stops:</p>
+  <p>Work that ends in commits becomes a run. Your agent starts one when it sees commits coming, and asks you when it can't tell. A run is one change, on its own branch in a git worktree of its own, and your checkout is left alone.</p>
+  <p>handcar works out how big the change is. A small change opens no page: the agent builds it, opens the pull request, and asks you in the chat before the merge. Say <code>&quot;plan this first&quot;</code> or <code>&quot;just do it&quot;</code> to choose yourself. A large change moves through these stops:</p>
   <div class="timeline"><img src="img/run-timeline.gif" alt="A run, stop by stop: the prompt, the goal and plan page, the build, the code review, the last review, and the pull request" loading="lazy"></div>
   <ol class="stops">
     <li><span class="who you">You</span><h3>Prompt</h3>A sentence, or a link to an issue.</li>
@@ -145,7 +146,7 @@ scoop install handcar/handcar</code></pre>
 
 <section id="called">
   <h2>Stops and notifications</h2>
-  <p>A run waits for you at the goal, the plan, the code and the last review before anything is pushed. It also stops when a build fails or reaches its turn limit, so you rule on the work so far. Each stop prints a link, and can also post it to a webhook such as an ntfy topic, which reaches your phone. The flag is <code>--notify</code>, in the <a href="https://github.com/livetemplate/handcar/blob/main/docs/cli.md">CLI reference</a>.</p>
+  <p>A large change waits for you at the goal and plan, at a decision that changes the product, and at one review before the merge. A small change waits once, for your answer in the chat. A run also stops when a build fails or reaches its turn limit, so you rule on the work so far. Each stop prints a link, and can also post it to a webhook such as an ntfy topic, which reaches your phone. The flag is <code>--notify</code>, in the <a href="https://github.com/livetemplate/handcar/blob/main/docs/cli.md">CLI reference</a>.</p>
 </section>
 
 <section id="agents">

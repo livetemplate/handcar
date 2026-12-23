@@ -61,7 +61,7 @@ func toMultiApproval(t *testing.T, plan, goal string) (*session, string) {
 	t.Helper()
 	ws := workspaceOf(t, "client", "app", "unrelated")
 	s := &session{t: t, store: newStore(t), reviews: &fakeReviews{}, forge: &fakeForge{}, notes: &fakeNotifier{}}
-	r, err := s.store.Create("", "fix both", Options{Workspace: ws, NoWatch: true})
+	r, err := s.store.Create("", "fix both", Options{Workspace: ws, NoWatch: true, Size: SizeLarge})
 	if err != nil {
 		t.Fatal(err)
 	}

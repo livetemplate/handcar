@@ -157,6 +157,12 @@ func newMergeRepo(ctx context.Context, r *Run) (*mergeRepo, error) {
 	} else if prefix != "" {
 		return nil, &StopError{Reason: fmt.Sprintf("git would rewrite the address %s on the way (a url insteadOf setting for %q), so what the run fetches from it cannot be shown.", shownAddr(r.PushURL), shownAddr(prefix))}
 	}
+	return newScratchRepo(ctx, r)
+}
+
+// newScratchRepo is the repository newMergeRepo gives, for work that fetches
+// nothing: git run in it reads the run's objects and none of its settings.
+func newScratchRepo(ctx context.Context, r *Run) (*mergeRepo, error) {
 	common, err := git(ctx, r.Worktree, "rev-parse", "--path-format=absolute", "--git-common-dir")
 	if err != nil {
 		return nil, err
@@ -270,6 +276,9 @@ func (st *RepoState) mergeNote() string {
 // the merged base after a base merge, whose own commits are not the run's.
 func (st *RepoState) sent(commit, target string, seen bool) {
 	st.Pushed, st.PushURL = commit, target
+	if st.Opened == "" {
+		st.Opened = commit
+	}
 	switch {
 	case seen:
 		st.Reviewed = commit

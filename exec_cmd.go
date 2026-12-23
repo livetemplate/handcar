@@ -25,12 +25,14 @@ import (
 )
 
 const execUsage = `Usage:
-  handcar exec [--agent] [--repo <dir>] [--host <ip>] [--notify <webhook>] [--no-plan] [--no-open] [--no-watch] [--check-timeout <d>] [--max-rounds <n>] [--ask high|medium|all] [--review before-merge|before-push] <prompt or issue URL>
+  handcar exec [--agent] [--repo <dir>] [--host <ip>] [--notify <webhook>] [--no-plan] [--no-open] [--no-watch] [--check-timeout <d>] [--max-rounds <n>] [--ask high|medium|all] [--review before-merge|before-push] [--size small|large] [--ask-nothing] <prompt or issue URL>
   handcar exec [--agent] --adopt <dir> [--plan <file>] <prompt or issue URL>   (take over work in progress)
   handcar exec next <run-id>            (an agent: the task it was given is done)
   handcar exec pause <run-id> --reason "…"   (an agent: it cannot go on; the reviewer decides)
   handcar exec ask <run-id> --file <questions.json>   (an agent: it needs the reviewer's choice)
   handcar exec goal <run-id> --file <f> --reason "…"   (an agent: propose a new goal)
+  handcar exec answer <run-id> --question <id> --pick "…" --words "…"   (an agent: what the user answered in the chat)
+  handcar exec size <run-id> small|large [--ask-nothing]   (change the size while the run works)
   handcar exec stack <run-id> [--for 30m]   (an agent: start the dev or test stack the reviewer chose)
   handcar exec resume [--agent] <run-id>   (also: --resume <run-id>)
   handcar exec list [--json]
@@ -42,6 +44,12 @@ your team sends changes: a GitHub pull request, a pushed branch, or commands
 you confirm. The agent works in a worktree of its own, and the run stops where
 your judgment is needed. In a folder that is not a git repository, the agent
 first asks you whether to make it one.
+
+handcar sizes each task first. A small change (one repository, at most 2 fixes,
+5 code files and 300 lines, with nothing new for users) opens no goal or plan
+page. --size large plans the task first, and --size small skips the pages.
+--ask-nothing, with --size small, also leaves out the question before the
+merge. A risky change, or one over the limits, still asks.
 
 With --agent the agent that runs the command does the work: each call prints
 one task (a DO line) and the agent runs "handcar exec next <run-id>" when it
@@ -58,16 +66,20 @@ that, also on next and resume.
 Each review's link is printed. When the review's address is this machine, exec
 also opens it in your browser; --no-open turns that off.
 
-Nothing is committed unless you choose it at the code review. With
---review before-push, nothing is pushed until you approve a last review of the
-commits and the pull request text. With the default, --review before-merge,
-exec pushes the approved commit and opens a ready pull request, with no last
-review. You see it all at the review before the merge. A person can merge a
-ready pull request on GitHub before that review.
+A small change is committed and pushed once its checks pass. You are asked first
+only if it is risky, and always before the merge, unless you said --ask-nothing.
+
+A large change is committed and pushed by itself too, once its checks pass, and
+opens a ready pull request. The code review opens first only for a decision
+marked high, or work no command checked. You see it all at the review before the
+merge. With --review before-push, nothing is committed until you allow it at the
+code review, and nothing is pushed until you approve a last review of the
+commits and the pull request text. A person can merge a ready pull request on
+GitHub before you answer.
 `
 
 // execSubcommands are the words that name a subcommand of exec.
-var execSubcommands = []string{"next", "pause", "ask", "goal", "stack", "resume", "list", "abandon", "detach", "serve"}
+var execSubcommands = []string{"next", "pause", "ask", "answer", "size", "goal", "stack", "resume", "list", "abandon", "detach", "serve"}
 
 // execAskUsage is the format of the file `exec ask --file` reads. An agent
 // in a run looks for it under `exec ask --help`.
@@ -148,6 +160,13 @@ func runExec(args []string, stdout io.Writer) error {
 	if len(args) > 1 && args[0] == "ask" && execrun.IsRunID(args[1]) {
 		return execAsk(store, args[1:], stdout)
 	}
+	// answer carries free text too: the user's words.
+	if len(args) > 1 && args[0] == "answer" && execrun.IsRunID(args[1]) {
+		return execAnswer(store, args[1:], stdout)
+	}
+	if len(args) > 1 && args[0] == "size" && execrun.IsRunID(args[1]) {
+		return execSize(store, args[1:], stdout)
+	}
 	if len(args) == 2 && args[0] == "serve" && execrun.IsRunID(args[1]) {
 		return execServe(store, args[1])
 	}
@@ -179,6 +198,8 @@ func runExec(args []string, stdout io.Writer) error {
 	noOpen := fs.Bool("no-open", false, "do not open a review in this machine's browser")
 	host := fs.String("host", "", "address the run's reviews bind on, as for `handcar --host` (default: handcar chooses)")
 	adoptDir := fs.String("adopt", "", "take over the work in progress in this folder: a git worktree is used as the run's own, and a checkout's uncommitted changes are copied into the run's worktree")
+	size := fs.String("size", "", "how big the change is: large (a goal and plan page first) or small (no page unless something goes wrong); handcar decides when it is not set")
+	askNothing := fs.Bool("ask-nothing", false, "with --size small: ask nothing before the merge, unless the change is risky or over the limits")
 	planFile := fs.String("plan", "", "start from this plan file instead of drafting one; a handcar review's approval of it is shown")
 	if err := parseInterspersedText(fs, args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
@@ -196,6 +217,9 @@ func runExec(args []string, stdout io.Writer) error {
 		return fmt.Errorf("--review takes before-merge or before-push, not %q", *reviewAt)
 	}
 	if err := validMaxRounds(*maxRounds); err != nil {
+		return err
+	}
+	if err := validSize(*size, *askNothing, map[string]bool{"--no-plan": *noPlan, "--plan": *planFile != "", "--no-watch": *noWatch, "--review before-push": *reviewAt == execrun.ReviewBeforePush, "--resume": *resume != ""}); err != nil {
 		return err
 	}
 	input := strings.TrimSpace(strings.Join(fs.Args(), " "))
@@ -227,6 +251,13 @@ func runExec(args []string, stdout io.Writer) error {
 		a, aerr := execrun.FindAdoptable(context.Background(), *adoptDir)
 		if aerr != nil {
 			return aerr
+		}
+		if *size == execrun.SizeSmall {
+			if own, herr := a.HasCommits(context.Background()); herr != nil {
+				return herr
+			} else if own {
+				return fmt.Errorf("the branch in %s already has commits of its own, so its work cannot be a small change; no run was started. Leave out --size small", a.Dir)
+			}
 		}
 		adopted, dir = a.Dir, a.Repo
 	}
@@ -271,11 +302,35 @@ func runExec(args []string, stdout io.Writer) error {
 		}
 		workspace = ""
 	}
-	r, err := store.Create(root, input, execrun.Options{Workspace: workspace, NoPlan: *noPlan, Notify: *notify, Host: *host, NoOpen: *noOpen, NoWatch: *noWatch, CheckLimit: *checkLimit, MaxRounds: *maxRounds, Adopt: adopted, Plan: *planFile, Ask: *ask, Review: *reviewAt})
+	r, err := store.Create(root, input, execrun.Options{Workspace: workspace, NoPlan: *noPlan, Notify: *notify, Host: *host, NoOpen: *noOpen, NoWatch: *noWatch, CheckLimit: *checkLimit, MaxRounds: *maxRounds, Adopt: adopted, Plan: *planFile, Ask: *ask, Review: *reviewAt, Size: *size, AskNothing: *askNothing})
 	if err != nil {
 		return err
 	}
 	return execDrive(store, r.ID, stdout, driveMode{agent: *agent})
+}
+
+// validSize accepts --size and --ask-nothing with the other flags in given,
+// or says why they do not go together. Nothing is started then.
+func validSize(size string, askNothing bool, given map[string]bool) error {
+	if size == "" && !askNothing {
+		return nil
+	}
+	if size != "" && !execrun.ValidSize(size) {
+		return fmt.Errorf("--size takes small or large, not %q", size)
+	}
+	if askNothing && size != execrun.SizeSmall {
+		return errors.New("--ask-nothing needs --size small; no run was started")
+	}
+	clash := []string{"--no-plan", "--resume"}
+	if size == execrun.SizeSmall {
+		clash = append(clash, "--plan", "--no-watch", "--review before-push")
+	}
+	for _, f := range clash {
+		if given[f] {
+			return fmt.Errorf("--size %s does not go with %s; no run was started", size, f)
+		}
+	}
+	return nil
 }
 
 // onlyFlagsOrOneID reports whether rest is what follows a subcommand word:
@@ -380,6 +435,76 @@ func execAsk(store execrun.Store, args []string, stdout io.Writer) error {
 	return err
 }
 
+// execAnswer is `exec answer <id> --question <q> --pick "…" --words "…"`: the
+// agent reports what the user answered in the chat. The `exec next` that waits
+// for the answer holds the run's lock, so this takes none and drives nothing.
+func execAnswer(store execrun.Store, args []string, stdout io.Writer) error {
+	fs := flag.NewFlagSet("exec answer", flag.ContinueOnError)
+	question := fs.String("question", "", "the question's id, from the task that gave it")
+	pick := fs.String("pick", "", "the option the user picked, as the question words it")
+	words := fs.String("words", "", "what the user wrote, in their own words")
+	if err := parseInterspersed(fs, args); err != nil {
+		return err
+	}
+	if fs.NArg() != 1 || *question == "" || *pick == "" || strings.TrimSpace(*words) == "" {
+		return errors.New(`answer takes one run id, --question <id>, --pick "<option>" and --words "<what the user wrote>"`)
+	}
+	id := fs.Arg(0)
+	if err := store.AnswerInChat(id, *question, *pick, *words); errors.Is(err, execrun.ErrStaleQuestion) {
+		return fmt.Errorf("%w, so nothing was recorded. If the run asked a new one, ask the user that; `%s exec resume --agent %s` prints it", err, execrun.Command, id)
+	} else if err != nil {
+		return err
+	}
+	fmt.Fprintf(stdout, "ANSWER %s. The `exec next` that waits goes on now. If none is running, start it:  %s exec next %s\n", *pick, execrun.Command, id)
+	return nil
+}
+
+// execSize is `exec size <id> small|large`: the user changes how the run
+// treats the change. At a stop of a run in a session, this call also takes the
+// run on to what comes next. While an agent has work in hand, and for a
+// headless run, it only records the size.
+func execSize(store execrun.Store, args []string, stdout io.Writer) error {
+	fs := flag.NewFlagSet("exec size", flag.ContinueOnError)
+	askNothing := fs.Bool("ask-nothing", false, "with small: ask nothing before the merge, unless the change is risky or over the limits")
+	if err := parseInterspersed(fs, args); err != nil {
+		return err
+	}
+	if fs.NArg() != 2 {
+		return errors.New("size takes one run id, then small or large")
+	}
+	id, size := fs.Arg(0), fs.Arg(1)
+	saved, err := store.Load(id)
+	if err != nil {
+		return err
+	}
+	deps, _, err := execDeps(store, saved, stdout, driveMode{agent: saved.InSession})
+	if err != nil {
+		return err
+	}
+	drive, err := deps.RequestSize(context.Background(), id, size, *askNothing)
+	if err != nil {
+		return err
+	}
+	if !saved.InSession {
+		// Whoever types this is at a terminal, not an agent that takes a task.
+		fmt.Fprintf(stdout, "SIZE   recorded: %s. The `exec` that works on this run takes it up at its next step. If none is running, continue it:  %s\n", size, deps.ResumeCommand(id))
+		return nil
+	}
+	if !drive {
+		fmt.Fprintf(stdout, "SIZE   recorded: %s. The run takes it up at its next step. Go on with what you were doing.\n", size)
+		return nil
+	}
+	err = execDrive(store, id, stdout, driveMode{agent: true})
+	if errors.Is(err, execrun.ErrActive) {
+		fmt.Fprintf(stdout, "SIZE   recorded: %s. The `exec` that waits on this run takes it up now, and prints what comes next.\n", size)
+		return nil
+	}
+	if err == nil {
+		fmt.Fprintf(stdout, "NOTE   What is above replaces the task you had for run %s. Do not run `exec next` for the old one, also when its review ends.\n", id)
+	}
+	return err
+}
+
 // driveMode is how one call works on a run: agent picks the session path, and
 // next means the calling agent says the task it was handed is done.
 type driveMode struct {
@@ -444,11 +569,40 @@ func execDrive(store execrun.Store, id string, stdout io.Writer, mode driveMode)
 		}
 		return nil
 	}
-	bin, err := os.Executable()
+	copyOldRules(stdout)
+	deps, m, err := execDeps(store, saved, stdout, mode)
 	if err != nil {
 		return err
 	}
-	copyOldRules(stdout)
+	m.Actions, m.Resume = execrun.Actions(deps), deps.ResumeCommand
+	r, err := m.Drive(ctx, id)
+	var stopped *execrun.StopError
+	switch {
+	case errors.Is(err, execrun.ErrHandedOff):
+		return nil // the DO lines are printed; the agent has the task
+	case errors.As(err, &stopped):
+		fmt.Fprintf(stdout, "STOP   %s\n", stopped.Reason)
+		if !mode.agent && r != nil {
+			// Nobody is at the terminal of a headless run: tell them.
+			deps.NotifyStop(ctx, r)
+		}
+		return nil
+	case errors.Is(err, context.Canceled) && r != nil:
+		fmt.Fprintf(stdout, "STOP   interrupted at %s. Continue:  %s\n", r.Stage, deps.ResumeCommand(r.ID))
+		return nil
+	case errors.Is(err, execrun.ErrActive):
+		return fmt.Errorf("%w; it is already running in another terminal", err)
+	}
+	return err
+}
+
+// execDeps is what the stages of run saved work with in this call, and the
+// machine that drives them.
+func execDeps(store execrun.Store, saved *execrun.Run, stdout io.Writer, mode driveMode) (execrun.Deps, execrun.Machine, error) {
+	bin, err := os.Executable()
+	if err != nil {
+		return execrun.Deps{}, execrun.Machine{}, err
+	}
 	deps := execrun.Deps{Store: store, Out: stdout, Forge: execrun.GH{}, Reviews: execrun.BinReviews{Bin: bin}, Next: mode.next}
 	deps.StopReview = stopReviewServer
 	deps.Library, deps.AutoAccept = library.Dir(), review.AutoAccept(uiPrefsPath())
@@ -483,26 +637,7 @@ func execDrive(store execrun.Store, id string, stdout io.Writer, mode driveMode)
 		}
 		m.MaxRedos = 2
 	}
-	m.Actions, m.Resume = execrun.Actions(deps), deps.ResumeCommand
-	r, err := m.Drive(ctx, id)
-	var stopped *execrun.StopError
-	switch {
-	case errors.Is(err, execrun.ErrHandedOff):
-		return nil // the DO lines are printed; the agent has the task
-	case errors.As(err, &stopped):
-		fmt.Fprintf(stdout, "STOP   %s\n", stopped.Reason)
-		if !mode.agent && r != nil {
-			// Nobody is at the terminal of a headless run: tell them.
-			deps.NotifyStop(ctx, r)
-		}
-		return nil
-	case errors.Is(err, context.Canceled) && r != nil:
-		fmt.Fprintf(stdout, "STOP   interrupted at %s. Continue:  %s\n", r.Stage, deps.ResumeCommand(r.ID))
-		return nil
-	case errors.Is(err, execrun.ErrActive):
-		return fmt.Errorf("%w; it is already running in another terminal", err)
-	}
-	return err
+	return deps, m, nil
 }
 
 func execList(store execrun.Store, args []string, stdout io.Writer) error {
@@ -542,13 +677,8 @@ func execAbandon(store execrun.Store, args []string, stdout io.Writer) error {
 	}
 	r, err := store.Abandon(args[0])
 	if errors.Is(err, execrun.ErrActive) {
-		// A run watching its pull request holds the lock for hours: ask it.
-		if saved, lerr := store.Load(args[0]); lerr == nil && saved.Stage == execrun.StageWatch {
-			if werr := os.WriteFile(filepath.Join(store.Dir(saved.ID), execrun.AbandonFile), nil, 0o600); werr != nil {
-				return werr
-			}
-			fmt.Fprintf(stdout, "RUN    %s   it is watching its pull request, and stops at its next read\n", saved.ID)
-			return nil
+		if ok, cerr := closeWaiting(store, args[0], execrun.StageAbandoned, stdout); ok || cerr != nil {
+			return cerr
 		}
 		return fmt.Errorf("%w; stop it there first (Ctrl-C), then abandon", err)
 	}
@@ -574,6 +704,16 @@ func execAbandon(store execrun.Store, args []string, stdout io.Writer) error {
 	return nil
 }
 
+// closeWaiting asks the process that waits on run id to close it at stage. A
+// run that watches its pull request, or waits for an answer, holds its lock for
+// hours. ok is false when the run is at work instead.
+func closeWaiting(store execrun.Store, id string, stage execrun.Stage, stdout io.Writer) (ok bool, err error) {
+	if ok, err = store.RequestClose(id, stage); ok && err == nil {
+		fmt.Fprintf(stdout, "RUN    %s   the `exec` that waits on it closes it in a moment, as %s\n", id, stage)
+	}
+	return ok, err
+}
+
 // execDetach turns a run back into one-off work. Like abandon, it leaves the
 // ticket as the run last moved it, and says how to put it back.
 func execDetach(store execrun.Store, args []string, stdout io.Writer) error {
@@ -582,6 +722,9 @@ func execDetach(store execrun.Store, args []string, stdout io.Writer) error {
 	}
 	r, err := store.Detach(args[0])
 	if errors.Is(err, execrun.ErrActive) {
+		if ok, cerr := closeWaiting(store, args[0], execrun.StageDetached, stdout); ok || cerr != nil {
+			return cerr
+		}
 		return fmt.Errorf("%w; stop it there first (Ctrl-C), then detach", err)
 	}
 	if err != nil {

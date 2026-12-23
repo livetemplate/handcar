@@ -113,6 +113,13 @@ type asking struct {
 // returns once it asks, with the page's address.
 func (e *execRun) execAsking(args ...string) (*asking, string) {
 	e.t.Helper()
+	return e.execUntil(regexp.MustCompile(`(?s)ASK    on the run's page.*?\nREADY  (\S+)`), args...)
+}
+
+// execUntil starts an exec call that waits, and returns once it printed ready,
+// with ready's first group.
+func (e *execRun) execUntil(ready *regexp.Regexp, args ...string) (*asking, string) {
+	e.t.Helper()
 	cmd := exec.Command(e.binary, append([]string{"exec"}, args...)...)
 	cmd.Env = e.env
 	a := &asking{e: e, cmd: cmd, out: newBytesBuf(), done: make(chan error, 1)}
@@ -122,7 +129,6 @@ func (e *execRun) execAsking(args ...string) (*asking, string) {
 	}
 	e.t.Cleanup(func() { _ = cmd.Process.Kill() })
 	go func() { a.done <- cmd.Wait() }()
-	ready := regexp.MustCompile(`(?s)ASK    on the run's page.*?\nREADY  (\S+)`)
 	deadline := time.Now().Add(60 * time.Second)
 	for time.Now().Before(deadline) {
 		if m := ready.FindStringSubmatch(a.out.String()); m != nil {
@@ -134,7 +140,7 @@ func (e *execRun) execAsking(args ...string) (*asking, string) {
 		case <-time.After(50 * time.Millisecond):
 		}
 	}
-	e.t.Fatalf("handcar exec %v never asked on the run's page:\n%s", args, a.out)
+	e.t.Fatalf("handcar exec %v never printed %s:\n%s", args, ready, a.out)
 	return nil, ""
 }
 
@@ -308,6 +314,11 @@ func (e *execRun) start(args ...string) string {
 	// the default.
 	if !slices.Contains(args, "--review") {
 		args = append([]string{"--review", "before-push"}, args...)
+	}
+	// And a run with a goal and plan page: handcar can size one of these
+	// tasks as small, which opens none.
+	if !slices.Contains(args, "--size") && !slices.Contains(args, "--no-plan") {
+		args = append([]string{"--size", "large"}, args...)
 	}
 	out := e.exec(append([]string{"--agent", "--host", "127.0.0.1"}, args...)...)
 	e.id = e.field(out, "RUN")

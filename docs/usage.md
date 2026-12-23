@@ -19,8 +19,11 @@ You tell your agent what you want, and it picks one of two ways to work.
 - **One-off:** the agent opens review pages as the work needs them. This is
   how reviewing a pull request, answering comments or writing a doc goes.
 - **A run:** for work that ends in commits, the agent starts `handcar exec`.
-  The run has its own worktree and branch. It stops for you at the goal, at a
-  decision marked high, and at one review before the merge.
+  The run has its own worktree and branch. For a small change it opens no page,
+  and asks you in the chat before the merge. A large change stops for you at the
+  goal, at a decision marked high, and at one review before the merge. To choose,
+  say "plan this first" or "just do it". See
+  [How big the change is](cli.md#how-big-the-change-is).
 
 The agent upgrades one-off work to a run when it sees commits coming, and keeps
 what was done so far: the worktree, the uncommitted changes and a plan you

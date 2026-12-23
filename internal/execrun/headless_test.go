@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/livetemplate/handcar/internal/execrun/execruntest"
 )
@@ -66,7 +67,10 @@ func (s *session) headless(agent Agent) (string, *Run, error, int) {
 	s.t.Helper()
 	s.out.Reset()
 	stops := 0
-	d := Deps{Store: s.store, Out: &s.out, Agent: agent, Forge: s.forge, Reviews: s.reviews, Notifier: s.notes}
+	d := Deps{Store: s.store, Out: &s.out, Agent: agent, Forge: s.forge, Reviews: s.reviews, Notifier: s.notes, Poll: time.Millisecond}
+	if s.page {
+		d.Page = func(*Run) (Review, error) { return Review{Ready: "http://100.64.0.1:4000/?token=page"}, nil }
+	}
 	m := Machine{Store: s.store, Actions: Actions(d), MaxRedos: 2, Resume: d.ResumeCommand}
 	r, err := m.Drive(context.Background(), s.id)
 	if errors.As(err, new(*StopError)) { // as the exec command does for a headless stop

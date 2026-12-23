@@ -4076,6 +4076,9 @@ button.lib-chip {
 button.lib-chip.is-on { border-color: var(--accent); color: var(--accent); background: var(--accent-weak); font-weight: 600; }
 .lib-tabs form { margin: 0; }
 button.lib-tab .ck-pill { margin-left: 0.3rem; }
+/* The Learnings tab keeps room for "N new", so the tabs after it do not move
+   under a pointer when the first learning comes in. */
+.library .lib-tabs form:first-child .lib-tab { min-width: 9.2rem; text-align: left; }
 
 /* The Learnings tab (M3): status chips, a scope picker, one card per learning. */
 .lib-filters { display: flex; flex-wrap: wrap; gap: 0.35rem; align-items: center; padding: 0.6rem 0.25rem 0.3rem; }

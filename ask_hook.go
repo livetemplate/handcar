@@ -7,6 +7,8 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -32,6 +34,9 @@ import (
 // Either way it blocks the tool (exit 2), since its picker could not be closed
 // once the question is answered on the page. With neither, or with
 // HANDCAR_ASK=terminal, it does nothing and the picker opens as usual.
+//
+// The question of a small run is meant for the chat. The run gave it to the
+// agent, and its page shows it already, so the picker opens for that one too.
 
 // errHookAsked makes `handcar check --ask-hook` exit 2: Claude Code then
 // blocks the tool and shows its stderr to the agent and in the terminal.
@@ -115,6 +120,9 @@ func runAskHook(stdin io.Reader, stderr io.Writer) error {
 		}
 	}
 	steps := in.steps()
+	if store, err := execRuns(); err == nil && asksForRun(store, steps) {
+		return nil
+	}
 	if rec, ok := reviewFor(runningDir(), cwd); ok {
 		id, file, err := askOnReview(rec, steps)
 		if err != nil {
@@ -138,6 +146,20 @@ func runAskHook(stdin io.Reader, stderr io.Writer) error {
 		}
 	}
 	return nil
+}
+
+// runInText finds what can be a run id in a question's text.
+var runInText = regexp.MustCompile(`\br-[0-9a-f]+\b`)
+
+// asksForRun reports whether steps ask the question that a small run waits
+// on: one of them names a run with such a question.
+func asksForRun(store execrun.Store, steps []review.QuestionStep) bool {
+	for _, s := range steps {
+		if slices.ContainsFunc(runInText.FindAllString(s.Prompt, -1), store.AsksInChat) {
+			return true
+		}
+	}
+	return false
 }
 
 // reviewFor is the live review whose folder holds dir, the deepest one when

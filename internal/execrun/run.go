@@ -34,6 +34,7 @@ type Stage string
 
 const (
 	StageInput      Stage = "input"
+	StageSize       Stage = "size"
 	StageGoalDraft  Stage = "goal-draft"
 	StageGoalReview Stage = "goal-review"
 	StagePlanDraft  Stage = "plan-draft"
@@ -58,7 +59,7 @@ const (
 // Stages lists the working stages in order. Paused and abandoned sit outside
 // the order: a run enters them from any stage.
 var Stages = []Stage{
-	StageInput, StageGoalDraft, StageGoalReview, StagePlanDraft, StagePlanReview,
+	StageInput, StageSize, StageGoalDraft, StageGoalReview, StagePlanDraft, StagePlanReview,
 	StageBuild, StageCheck, StageCodeReview, StageCommit, StagePushReview, StageWatch, StageFix, StageMerge, StageDone,
 }
 
@@ -186,6 +187,9 @@ type RepoState struct {
 	// SentText is the hash of the pull request text as last sent, so a round
 	// can say whether it changes.
 	SentText string `json:"sent_text,omitempty"`
+	// Opened is the first commit the run pushed: the merge question lists the
+	// ones after it.
+	Opened string `json:"opened,omitempty"`
 	// Merged: this repository's pull request is in.
 	Merged bool `json:"merged,omitempty"`
 	// PR is the pull request the run opened.
@@ -215,6 +219,32 @@ type Run struct {
 	Stage     Stage  `json:"stage"`
 	Input     string `json:"input"`
 	NoPlan    bool   `json:"no_plan,omitempty"`
+	// Size is SizeSmall or SizeLarge (size.go); empty is large, as every run
+	// from before sizes was. SizeBy is who set it, "handcar" or "user", and
+	// SizeWhy the reason: what the task is, or what makes it large.
+	Size    string `json:"size,omitempty"`
+	SizeBy  string `json:"size_by,omitempty"`
+	SizeWhy string `json:"size_why,omitempty"`
+	// SizeGrew is how the finished change is past the limits for small. On a
+	// run that became large it stands until the reviewer approves the code.
+	SizeGrew string `json:"size_grew,omitempty"`
+	// AskNothing: the user wants no question about this small change, beyond
+	// the ones a risk calls for. It ends with the first answer that is no yes.
+	AskNothing bool `json:"ask_nothing,omitempty"`
+	// SizeTaken is the id of the last `exec size` the run took up
+	// (sizechange.go).
+	SizeTaken string `json:"size_taken,omitempty"`
+	// InSession: an agent in a session does the work, so there is a chat to ask
+	// in. The last call that worked on the run says so.
+	InSession bool `json:"in_session,omitempty"`
+	// ChatAsk is the question a small run waits on (chatask.go), and ChatShow
+	// says that the user looks at the change on a review page in its place.
+	// Both end when the run leaves the stage.
+	ChatAsk  *ChatAsk `json:"chat_ask,omitempty"`
+	ChatShow bool     `json:"chat_show,omitempty"`
+	// GoalFromTask: handcar wrote the goal from the task, and no person
+	// approved it. An approved goal change ends that.
+	GoalFromTask bool `json:"goal_from_task,omitempty"`
 	// Adopt is the folder whose work in progress the run took over
 	// (`exec --adopt`): a worktree it uses as its own, or a checkout whose
 	// uncommitted changes it copies. Empty for a run started from nothing.
@@ -495,6 +525,10 @@ type Options struct {
 	// Ask and Review are the run's Ask and ReviewAt; empty takes the default.
 	Ask    string
 	Review string
+	// Size is the size the user set, SizeSmall or SizeLarge; empty has handcar
+	// size the task. AskNothing is the run's AskNothing.
+	Size       string
+	AskNothing bool
 }
 
 // Create starts a run at the input stage and writes it.
@@ -524,6 +558,9 @@ func (s Store) Create(repo, input string, o Options) (*Run, error) {
 		}
 		now := time.Now().UTC()
 		r := &Run{ID: id, Stage: StageInput, RepoState: RepoState{Repo: repo}, Workspace: o.Workspace, Input: input, NoPlan: o.NoPlan, PlanFirst: !o.NoPlan, Ask: o.Ask, ReviewAt: cmp.Or(o.Review, defaultReview), M3: true, M4: true, M5: true, Notify: o.Notify, Host: o.Host, NoOpen: o.NoOpen, NoWatch: o.NoWatch, CheckLimit: o.CheckLimit, MaxRounds: o.MaxRounds, Adopt: o.Adopt, SeedPlan: o.Plan, CreatedAt: now, UpdatedAt: now}
+		if o.Size != "" {
+			r.Size, r.SizeBy, r.AskNothing = o.Size, sizeByUser, o.AskNothing
+		}
 		return r, s.Save(r)
 	}
 	return nil, errors.New("could not pick a free run id")
@@ -854,6 +891,12 @@ func (m Machine) Drive(ctx context.Context, id string) (*Run, error) {
 			m.Store.record(r.ID, Entry{Note: "The review opened again: " + why + "."})
 			next, err = r.Stage, nil
 		}
+		if errors.Is(err, errSizeAsked) {
+			next, err = r.Stage, nil // which takes the size up
+		}
+		if stage := closedAt(err); stage != "" {
+			next, err = stage, nil
+		}
 		if err != nil {
 			return r, fmt.Errorf("%s: %w", r.Stage, err)
 		}
@@ -870,6 +913,10 @@ func (m Machine) Drive(ctx context.Context, id string) (*Run, error) {
 			r.Redos++
 		} else {
 			r.Redos = 0
+			r.ChatShow = false
+			if err := m.Store.dropChat(r); err != nil {
+				return r, err
+			}
 		}
 		if next != r.Stage {
 			m.Store.record(r.ID, Entry{Stage: next, From: r.Stage, Back: moveBack(r, from, next)})
