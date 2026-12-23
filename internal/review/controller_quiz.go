@@ -158,6 +158,7 @@ func (c *HandcarController) AnswerQuestion(state HandcarState, ctx *livetemplate
 	if choice < 0 || choice >= len(q.Options) {
 		return state, fmt.Errorf("answerQuestion: choice %d out of range for %s", choice, questionID)
 	}
+	defer c.lockShared(&state)()
 	if state.QuizAnswers == nil {
 		state.QuizAnswers = map[string]QuizAnswer{}
 	}
@@ -172,6 +173,7 @@ func (c *HandcarController) AnswerQuestion(state HandcarState, ctx *livetemplate
 		state.QuizJustAnswered = map[string]bool{}
 	}
 	state.QuizJustAnswered[answerKey(quizID, questionID)] = true
+	c.peersChanged()
 	c.scheduleEmit() // the agent sees the answer in its next snapshot
 	return state, nil
 }
@@ -184,6 +186,7 @@ func (c *HandcarController) RetakeQuiz(state HandcarState, ctx *livetemplate.Con
 	if len(items) == 0 {
 		return state, nil
 	}
+	defer c.lockShared(&state)()
 	for _, it := range items {
 		delete(state.QuizAnswers, answerKey(it.QuizID, it.ID))
 		delete(state.QuizJustAnswered, answerKey(it.QuizID, it.ID))
@@ -191,6 +194,7 @@ func (c *HandcarController) RetakeQuiz(state HandcarState, ctx *livetemplate.Con
 	if err := saveQuizAnswers(c.quizAnswersPath(), state.QuizAnswers); err != nil {
 		return state, fmt.Errorf("persist quiz retake: %w", err)
 	}
+	c.peersChanged()
 	c.scheduleEmit()
 	return state, nil
 }

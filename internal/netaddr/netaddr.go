@@ -228,6 +228,15 @@ var containerBridges = []string{"docker", "br-", "veth", "virbr", "cni", "podman
 // bridges.
 func Private() []string {
 	var out []string
+	for _, a := range PrivateAddrs() {
+		out = append(out, a.IP.String())
+	}
+	return out
+}
+
+// PrivateAddrs is Private with each address's interface.
+func PrivateAddrs() []Addr {
+	var out []Addr
 next:
 	for _, a := range sources().Addrs() {
 		v4 := a.IP.To4()
@@ -239,7 +248,7 @@ next:
 				continue next
 			}
 		}
-		out = append(out, v4.String())
+		out = append(out, Addr{IP: v4, Iface: a.Iface, Tunnel: a.Tunnel})
 	}
 	return out
 }

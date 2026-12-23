@@ -158,7 +158,7 @@ func saveUIPrefs(path string, p UIPrefs) error {
 // relaunch-wiped session store held. Dropped fields would otherwise come back
 // zeroed on a reconnect.
 func (c *HandcarController) applyUIPrefs(state *HandcarState) {
-	p := loadUIPrefs(c.UIPrefsPath)
+	p := loadUIPrefs(c.prefsPath(state.Person))
 	state.SchemeName = p.SchemeName
 	state.ThemeMode = p.ThemeMode
 	state.FocusMode = p.FocusMode
@@ -170,6 +170,12 @@ func (c *HandcarController) applyUIPrefs(state *HandcarState) {
 	state.RawMarkdown = p.RawMarkdown
 	state.RawHTML = p.RawHTML
 	state.QueueGlobal = p.QueueGlobal
+	if state.Guest() {
+		// How the page looks is the guest's. What runs on the owner's machine is
+		// the owner's, and the owner's IDE is no use on the guest's.
+		p = loadUIPrefs(c.UIPrefsPath)
+		p.Editor, p.EditorTemplate, p.EditorSSHHost = "", "", ""
+	}
 	state.DisabledChecks = p.DisabledChecks
 	state.Editor = p.Editor
 	state.EditorTemplate = p.EditorTemplate
@@ -196,7 +202,7 @@ func AgentPointersOff(path string) bool { return loadUIPrefs(path).AgentPointers
 // relaunch. Best-effort: a write error is logged, not surfaced — a failed prefs
 // write must not fail the toggle the user just made.
 func (c *HandcarController) savePrefs(state HandcarState) {
-	if err := saveUIPrefs(c.UIPrefsPath, UIPrefs{
+	if err := saveUIPrefs(c.prefsPath(state.Person), UIPrefs{
 		SchemeName:       state.SchemeName,
 		ThemeMode:        state.ThemeMode,
 		FocusMode:        state.FocusMode,

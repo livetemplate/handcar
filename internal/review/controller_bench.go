@@ -206,6 +206,9 @@ func checkPin(rule *checks.Rule) string {
 // CreateBenchmark starts a benchmark from the open file: it becomes the first
 // case, scored by every enabled check that applies to it.
 func (c *HandcarController) CreateBenchmark(state HandcarState, ctx *livetemplate.Context) (HandcarState, error) {
+	if err := ownerOnly(ctx); err != nil {
+		return state, err
+	}
 	name := strings.TrimSpace(ctx.GetString("name"))
 	if c.LibraryDir == "" || state.SelectedFile == "" || name == "" {
 		return state, errors.New("new benchmark: name it, with a file open")
@@ -231,6 +234,9 @@ func (c *HandcarController) CreateBenchmark(state HandcarState, ctx *livetemplat
 
 // AddBenchmarkCase snapshots the open file into a benchmark.
 func (c *HandcarController) AddBenchmarkCase(state HandcarState, ctx *livetemplate.Context) (HandcarState, error) {
+	if err := ownerOnly(ctx); err != nil {
+		return state, err
+	}
 	if err := c.addOpenFileCase(state, ctx.GetString("id")); err != nil {
 		return state, err
 	}
@@ -255,6 +261,9 @@ func (c *HandcarController) addOpenFileCase(state HandcarState, id string) error
 // checkers run now (command checks in the background), and the judges asked of
 // your agent in one request (queued on the open file).
 func (c *HandcarController) RunBenchmark(state HandcarState, ctx *livetemplate.Context) (HandcarState, error) {
+	if err := ownerOnly(ctx); err != nil {
+		return state, err
+	}
 	bm, err := bench.Load(c.LibraryDir, ctx.GetString("id"))
 	if err != nil {
 		return state, err

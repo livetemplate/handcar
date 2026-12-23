@@ -131,6 +131,9 @@ func (c *HandcarController) PullOutDigestEntry(state HandcarState, ctx *livetemp
 // about, or takes the mark back. It changes nothing about the entry: it tells
 // whoever decides the levels that this one was too low.
 func (c *HandcarController) ShouldHaveAsked(state HandcarState, ctx *livetemplate.Context) (HandcarState, error) {
+	if err := ownerOnly(ctx); err != nil {
+		return state, err
+	}
 	set, e, err := digestEntry(&state, ctx.GetString("set"), ctx.GetString("entry"))
 	if err != nil {
 		return state, fmt.Errorf("shouldHaveAsked: %w", err)

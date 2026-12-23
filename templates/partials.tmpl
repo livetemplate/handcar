@@ -126,7 +126,7 @@
   >
     {{- /* #204 shortcut chips: submit WITH this form, so the tap carries what's typed
            (formnovalidate: the textarea is required, and a chip may start it). */ -}}
-    {{- if $.ShowShortcuts}}<div class="sc-chips" role="group" aria-label="Shortcuts">{{range $.ComposerShortcuts}}<button type="submit" name="useShortcut" value="{{.Slug}}" class="sc-chip" formnovalidate title="{{.Body}}">{{.Label}}</button>{{end}}{{if $.HasMoreShortcuts}}<button type="submit" name="showMoreShortcutChips" class="sc-chip sc-more" formnovalidate>More…</button>{{end}}<button type="submit" name="openShortcutLibrary" class="sc-add" formnovalidate>Add your own</button></div>{{end}}
+    {{- if $.ShowShortcuts}}<div class="sc-chips" role="group" aria-label="Shortcuts">{{range $.ComposerShortcuts}}<button type="submit" name="useShortcut" value="{{.Slug}}" class="sc-chip" formnovalidate title="{{.Body}}">{{.Label}}</button>{{end}}{{if $.HasMoreShortcuts}}<button type="submit" name="showMoreShortcutChips" class="sc-chip sc-more" formnovalidate>More…</button>{{end}}{{if not $.Guest}}<button type="submit" name="openShortcutLibrary" class="sc-add" formnovalidate>Add your own</button>{{end}}</div>{{end}}
     <textarea
       name="body"
       placeholder="
@@ -180,12 +180,12 @@
         lvt-on:click="toggleResolved"
         data-id="{{.ID}}"
         title="{{if .Resolved}}Reopen{{else}}Resolve{{end}}"
-        aria-label="{{if .Resolved}}Reopen{{else}}Resolve{{end}}">{{if .Resolved}}{{template "iconReopen"}}{{else}}{{template "iconCheck"}}{{end}}</button><button type="button"
+        aria-label="{{if .Resolved}}Reopen{{else}}Resolve{{end}}">{{if .Resolved}}{{template "iconReopen"}}{{else}}{{template "iconCheck"}}{{end}}</button>{{if not .NotMine}}<button type="button"
         class="anno-act"
         lvt-on:click="deleteComment"
         data-id="{{.ID}}"
         title="Delete"
-        aria-label="Delete">{{template "iconTrash"}}</button></span>
+        aria-label="Delete">{{template "iconTrash"}}</button>{{end}}</span>
 {{- end}}
 
 {{/* The Annotate toggle (region select): in the repo-mode header whenever a surface you can
@@ -346,6 +346,8 @@
 
 {{/* sourceBadge: where an imported comment came from (#209), linked to it
      there. Called with the comment's ImportSource as ".". */}}
+{{define "byline"}}{{with .Byline}}<strong class="comment-author">{{.}}</strong> · {{end}}{{end}}
+
 {{define "sourceBadge"}}<small class="source-badge" title="Imported from {{.Name}}">{{if .URL}}<a href="{{.URL}}" target="_blank" rel="noopener noreferrer">{{.Name}}</a>{{else}}{{.Name}}{{end}}{{with .Author}} · {{.}}{{end}}</small>{{end}}
 
 {{define "commentCardFull" -}}
@@ -363,7 +365,7 @@
   {{- /* the stepper's anchor: see NavAnchor */ -}}
   {{if eq $.NavAnchor (printf "c:%s" .ID)}}<span class="nav-anchor" data-key="nav-{{$.NavSteps}}" lvt-fx:scroll="into-view" aria-hidden="true"></span>{{end}}
   {{- /* line span · side · status badges */ -}}
-  <header><span>{{.LineSpan}} · <small>{{.Side}}</small>
+  <header><span>{{template "byline" .}}{{.LineSpan}} · <small>{{.Side}}</small>
     {{- if .Resolved}} · <small class="resolved-badge">resolved</small>{{end}}
     {{- if .AnchorMoved}} · <small class="moved-badge">moved</small>{{end}}
     {{- if and .AnchorEdited (not .Resolved) (not .Processed)}} · <small class="edited-badge" title="exactly these lines were edited — likely addressed; confirm and resolve">likely addressed</small>{{end}}
@@ -427,7 +429,7 @@
       >Hide</button>
     </form>
     {{- end -}}
-    {{- if and (not .Resolved) .AnchorOutdated -}}
+    {{- if and (not .Resolved) .AnchorOutdated (not .NotMine) -}}
     <form method="POST">
       <input type="hidden" name="id" value="{{.ID}}">
       <button
@@ -437,7 +439,7 @@
       >Re-anchor</button>
     </form>
     {{- end -}}
-    {{- if and (not .Resolved) (not .AnchorOutdated) -}}
+    {{- if and (not .Resolved) (not .AnchorOutdated) (not .NotMine) -}}
     <form method="POST">
       <input type="hidden" name="id" value="{{.ID}}">
       <button
@@ -447,13 +449,14 @@
       >Edit</button>
     </form>
     {{- end -}}
+    {{- if not .NotMine -}}
     <button
       type="button"
       class="secondary outline"
       command="show-modal"
       commandfor="confirm-delete-{{.ID}}"
     >Delete</button>
-    {{- template "deleteDialog" . -}}
+    {{- template "deleteDialog" .}}{{end -}}
   </div></div>
 {{- end}}
 
@@ -578,8 +581,8 @@
     {{- /* #304: a clash card is the server's own. Its text is already whole, so the
            server writes it; no agent applies it. */ -}}
     {{if eq .Origin "clash" -}}
-    <form method="POST"><input type="hidden" name="id" value="{{.ID}}"><button type="submit" name="useDiskText" class="outline sg-accept-btn">Use the text from disk</button></form>
-    <form method="POST"><input type="hidden" name="id" value="{{.ID}}"><button type="submit" name="dismissClash" class="outline sg-reject-btn">Dismiss</button></form>
+    {{if not $.Guest}}<form method="POST"><input type="hidden" name="id" value="{{.ID}}"><button type="submit" name="useDiskText" class="outline sg-accept-btn">Use the text from disk</button></form>
+    <form method="POST"><input type="hidden" name="id" value="{{.ID}}"><button type="submit" name="dismissClash" class="outline sg-reject-btn">Dismiss</button></form>{{end}}
     {{- else -}}
     <form method="POST"><input type="hidden" name="id" value="{{.ID}}"><button type="submit" name="acceptSuggestion" class="outline sg-accept-btn"{{if index $.AcceptOff .ID}} disabled{{end}}>Accept</button></form>
     <form method="POST"><input type="hidden" name="id" value="{{.ID}}"><button type="submit" name="rejectSuggestion" class="outline sg-reject-btn">Reject</button></form>
@@ -603,7 +606,7 @@
   lvt-fx:scroll="into-view" tabindex="-1" lvt-autofocus{{end}}
 >
   {{- /* line span · resolved badge */ -}}
-  <header><span>{{.LineSpan}}{{if .Resolved}} · <small class="resolved-badge">resolved</small>{{end}}{{if .Draft}} · <small class="draft-badge">draft</small>{{end}}{{if .Processed}} · {{template "processedBadge"}}{{end}}{{if eq (index $.CommentQueueStates .ID) "answered"}} · {{template "answeredBadge"}}{{end}}{{if eq .QueueState "queued"}} · {{template "queuedBadge"}}{{end}}{{if index $.AwaitingAgent .ID}} · {{template "awaitingBadge"}}{{end}}{{with .Source}} · {{template "sourceBadge" .}}{{end}}</span></header>
+  <header><span>{{template "byline" .}}{{.LineSpan}}{{if .Resolved}} · <small class="resolved-badge">resolved</small>{{end}}{{if .Draft}} · <small class="draft-badge">draft</small>{{end}}{{if .Processed}} · {{template "processedBadge"}}{{end}}{{if eq (index $.CommentQueueStates .ID) "answered"}} · {{template "answeredBadge"}}{{end}}{{if eq .QueueState "queued"}} · {{template "queuedBadge"}}{{end}}{{if index $.AwaitingAgent .ID}} · {{template "awaitingBadge"}}{{end}}{{with .Source}} · {{template "sourceBadge" .}}{{end}}</span></header>
   {{- /* an imported comment whose quote wasn't found in the file (#209): the text
          it was on, so the reader can find it */ -}}
   {{- if .Snippet}}<div class="ic-snippet">{{.Snippet}}</div>{{end -}}
@@ -642,7 +645,7 @@
       >Hide</button>
     </form>
     {{- end -}}
-    {{- if not .Resolved -}}
+    {{- if not (or .Resolved .NotMine) -}}
     <form method="POST">
       <input type="hidden" name="id" value="{{.ID}}">
       <button
@@ -652,13 +655,14 @@
       >Edit</button>
     </form>
     {{- end -}}
+    {{- if not .NotMine -}}
     <button
       type="button"
       class="secondary outline"
       command="show-modal"
       commandfor="confirm-delete-{{.ID}}"
     >Delete</button>
-    {{- template "deleteDialogTagged" . -}}
+    {{- template "deleteDialogTagged" .}}{{end -}}
   </div></div>
 {{- end}}
 
@@ -795,7 +799,7 @@
         {{- with .Note}}
         <p class="digest-note">{{.}}</p>
         {{- end}}
-        <form method="POST" class="digest-actions"><input type="hidden" name="set" value="{{$card.ID}}"><input type="hidden" name="entry" value="{{.ID}}"><button type="submit" name="pullOutDigestEntry" class="outline" title="{{if .Pulled}}It has a card of its own. Open it.{{else}}Give it a card of its own, with what was built and what was not.{{end}}">{{if .Pulled}}Open its card{{else}}Pull out{{end}}</button><button type="submit" name="shouldHaveAsked" class="outline{{if .Asked}} is-on{{end}}" aria-pressed="{{if .Asked}}true{{else}}false{{end}}" title="Tell the agent this one should have stopped for you. It asks more from here on.">{{if .Asked}}✓ You should have asked{{else}}You should have asked{{end}}</button></form>
+        <form method="POST" class="digest-actions"><input type="hidden" name="set" value="{{$card.ID}}"><input type="hidden" name="entry" value="{{.ID}}"><button type="submit" name="pullOutDigestEntry" class="outline" title="{{if .Pulled}}It has a card of its own. Open it.{{else}}Give it a card of its own, with what was built and what was not.{{end}}">{{if .Pulled}}Open its card{{else}}Pull out{{end}}</button>{{if not $.Guest}}<button type="submit" name="shouldHaveAsked" class="outline{{if .Asked}} is-on{{end}}" aria-pressed="{{if .Asked}}true{{else}}false{{end}}" title="Tell the agent this one should have stopped for you. It asks more from here on.">{{if .Asked}}✓ You should have asked{{else}}You should have asked{{end}}</button>{{end}}</form>
       </li>
       {{- end}}
     </ul>

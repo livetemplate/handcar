@@ -48,7 +48,7 @@
     {{- /* While the agent works and the editor is not open, the button is a lock.
            Tapping it asks whether to pause the agent and edit now (askUnlock); a
            phone has no tooltip to explain a button that does nothing. */ -}}
-    {{if and $.AgentWorks (not $.Editing) (not $.EditOffByFile)}}
+    {{if $.Guest}}{{else if and $.AgentWorks (not $.Editing) (not $.EditOffByFile)}}
     <form method="POST" class="file-head-edit" title="{{$.EditOff}}">
       <button type="submit" name="askUnlock" class="outline file-head-locked" aria-label="Editing is locked. Unlock?">{{template "iconLock"}}<span class="file-head-edit-label">Locked</span></button>
     </form>
@@ -143,7 +143,7 @@
             <span class="version-actions">
               <form method="POST"><input type="hidden" name="seq" value="{{.Seq}}"><button type="submit" name="viewVersion" class="version-btn">View</button></form>
               {{if not .Current}}<form method="POST"><input type="hidden" name="seq" value="{{.Seq}}"><button type="submit" name="diffVersion" class="version-btn">Diff</button></form>
-              <form method="POST"><input type="hidden" name="seq" value="{{.Seq}}"><button type="submit" name="restoreVersion" class="version-btn version-restore">Restore</button></form>{{end}}
+              {{if not $.Guest}}<form method="POST"><input type="hidden" name="seq" value="{{.Seq}}"><button type="submit" name="restoreVersion" class="version-btn version-restore">Restore</button></form>{{end}}{{end}}
             </span>
           </div>
         </div>

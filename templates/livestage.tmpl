@@ -40,10 +40,10 @@
                 data-key="pin-{{.ID}}"
                 style="left:{{.Area.PercentX}};top:{{.Area.PercentY}};width:{{.Area.PercentW}};height:{{.Area.PercentH}};"><button type="button"
                 class="pin-btn"
-                lvt-on:click="{{if $.Combined}}openAnnotations{{else}}editComment{{end}}"
+                lvt-on:click="{{if or $.Combined .NotMine}}openAnnotations{{else}}editComment{{end}}"
                 data-id="{{.ID}}"
                 title="{{with index $.AgentActedLabels .ID}}{{.}} — {{end}}{{.Body}}"
-                aria-label="{{if $.Combined}}Open{{else}}Edit{{end}} annotation {{index $.AnnotationNumbers .ID}}">{{index $.AnnotationNumbers .ID}}</button>
+                aria-label="{{if or $.Combined .NotMine}}Open{{else}}Edit{{end}} annotation {{index $.AnnotationNumbers .ID}}">{{index $.AnnotationNumbers .ID}}</button>
           {{- if eq $.FocusedCommentID .ID}}{{template "annotationBar" .}}{{end -}}
         </div>
         {{- end -}}

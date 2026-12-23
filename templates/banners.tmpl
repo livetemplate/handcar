@@ -105,8 +105,8 @@
 </div>
 {{end}}
 {{- end -}}
-{{define "statusBanners" -}}
-{{if .Quitting}}
+{{/* The review is over, or its server is stopping: on the live-site-only page too. */}}
+{{define "endedBanner"}}{{if .Quitting}}
 <div class="banner-stopping" role="status">
   Server stopping… you can close this tab.
 </div>
@@ -114,11 +114,14 @@
 
 {{if .SessionEnded}}
 <div class="banner-stopping" role="status">
-  {{if .RunStep}}{{if .SessionApproved}}{{with .NextStep}}{{.}}: the agent goes on. {{else}}Approved: the agent goes on. {{end}}{{end}}<a href="/_run/">Open the run's timeline</a>{{else}}{{if .SessionApproved}}{{with .NextStep}}{{.}}: the agent goes on. {{else}}Approved: the agent goes on. {{end}}{{end}}Session ended — Claude has been notified. You can close this tab.{{end}}
+  {{if .RunStep}}{{if .SessionApproved}}{{with .NextStep}}{{.}}: the agent goes on. {{else}}Approved: the agent goes on. {{end}}{{end}}<a href="/_run/">Open the run's timeline</a>{{else}}{{if .SessionApproved}}{{with .NextStep}}{{.}}: the agent goes on. {{else}}Approved: the agent goes on. {{end}}{{end}}Session ended{{with .EndedBy}} by {{.}}{{end}} — Claude has been notified. You can close this tab.{{end}}
 </div>
 {{end}}
 
-{{if .Flash}}
+{{end}}
+
+{{define "statusBanners" -}}
+{{template "endedBanner" $}}{{if .Flash}}
 <div
   class="toast flash-toast"
   role="status"

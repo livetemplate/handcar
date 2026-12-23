@@ -333,6 +333,7 @@
 </footer>
 {{end}}
 
+{{template "shareDialog" $}}
 {{/* Confirm dialogs for the session terminators (#58), rendered ONCE here at the
      top level — outside every <form> — so the toolbar/overflow/external triggers
      can all open them by id. End session shows in agent mode; Quit in standalone.

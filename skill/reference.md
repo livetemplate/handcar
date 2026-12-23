@@ -297,7 +297,8 @@ Four event types:
   it is no longer what they approved. It is left out when the review covers more
   than 500 files. It is also left out when the reviewer's page was not showing
   the files as they are on disk. Then nothing is vouched for: ask them to look
-  again.
+  again. In a shared review **`by`** names the second reviewer when they are the one who
+  ended it.
 
 Every event has `event`, a monotonic `seq`, and an RFC-3339 `ts`. Each comment in a
 `snapshot` mirrors the CSV columns **minus** the opaque `anchor` fingerprint and
@@ -310,7 +311,8 @@ handcar queued as a request to you — see the `request` column below). A findin
 the reviewer queued also carries `check`: the ID of the check or judge whose words
 the `body` is. A comment
 imported from a remote copy also carries `source`: `{name, url, author, quote}`, where
-`quote` is the text it was on there. See [Comment data](#comment-data) for how to
+`quote` is the text it was on there. A comment by the second reviewer of a shared
+review carries `author`, the name to use in your reply. See [Comment data](#comment-data) for how to
 interpret them.
 
 ```jsonc

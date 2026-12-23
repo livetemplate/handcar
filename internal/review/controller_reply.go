@@ -53,12 +53,13 @@ func (c *HandcarController) PostReply(state HandcarState, ctx *livetemplate.Cont
 		state.ReplyDraft = ctx.GetString("body")
 		return state, nil
 	}
-	if err := appendReviewerReply(c.CSVPath, id, body, time.Now().UnixNano()); err != nil {
+	if err := appendReplyBy(c.CSVPath, state.Person, id, body, time.Now().UnixNano()); err != nil {
 		return state, err
 	}
 	state.ThreadEntries = loadThreads(c.CSVPath)
 	state.ReplyingID = ""
 	state.ReplyDraft = ""
+	c.peersChanged()
 	c.scheduleEmit()
 	return state, nil
 }

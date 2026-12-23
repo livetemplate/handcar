@@ -14,7 +14,10 @@ func (c *HandcarController) applyLive(state *HandcarState, ctx *livetemplate.Con
 	c.liveMu.Lock()
 	proxyBase, target := c.ProxyBaseURL, c.TargetURL
 	c.liveMu.Unlock()
-	state.ProxyBaseURL = proxyURLFor(proxyBase, ctx)
+	if host := requestHost(ctx); host != "" {
+		state.PageHost = host
+	}
+	state.ProxyBaseURL = proxyURLAt(proxyBase, state.PageHost)
 	state.TargetURL = target
 }
 
@@ -65,16 +68,27 @@ func (c *HandcarController) pendingSiteRun() []string {
 	return c.siteRun.cmds
 }
 
+// askSiteRun shows the question to the owner: the commands run on their machine.
+func (c *HandcarController) askSiteRun(state *HandcarState) {
+	state.SiteRunAsk = nil
+	if !state.Guest() {
+		state.SiteRunAsk = c.pendingSiteRun()
+	}
+}
+
 // SiteRunOffered shows the question in a tab. Broadcast by OfferSiteRun, and
 // again when it's answered, to clear it everywhere.
 func (c *HandcarController) SiteRunOffered(state HandcarState, ctx *livetemplate.Context) (HandcarState, error) {
-	state.SiteRunAsk = c.pendingSiteRun()
+	c.askSiteRun(&state)
 	return state, nil
 }
 
 // TrustSiteRun is Run: it remembers the trust for this repo and these
 // commands (ui-prefs.json) and starts them.
 func (c *HandcarController) TrustSiteRun(state HandcarState, ctx *livetemplate.Context) (HandcarState, error) {
+	if err := ownerOnly(ctx); err != nil {
+		return state, err
+	}
 	c.siteRun.mu.Lock()
 	hash, start := c.siteRun.hash, c.siteRun.start
 	c.siteRun.cmds, c.siteRun.start = nil, nil

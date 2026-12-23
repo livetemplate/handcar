@@ -20,6 +20,7 @@ Line references are to v0.29.1.
 | Your coding agent, and any process running as your user | Yes | Nothing. It can read the review store, `server.pid`, and wherever the agent wrote the server's output. |
 | Other web pages in your browser | No | The origin check on WebSocket and HTTP actions (livetemplate v0.25.8 and later, set up at `server.go:138`), and a `SameSite=Strict` cookie (`internal/openlink/openlink.go:52`). |
 | Other users on the machine, and others on your private network | No | The launch token (`token.go:80`). handcar binds to `127.0.0.1` unless your SSH session came in over a VPN (`internal/netaddr/netaddr.go:371`). |
+| A person you made a share link for | Partly | They can read the files under review, comment, decide and end the review. They cannot edit files, open the Library, or change what runs on your machine. See [A shared review](#a-shared-review). |
 | The files under review | No | Repo files are served with `Content-Security-Policy: sandbox` and `nosniff` (`server.go:666`). Dot files and file types off the allowlist are refused, by both the requested name and the file it resolves to (`server.go:676`, `server.go:683`). Reads stay inside the review root (`gitdiff/pathguard.go:20`). git treats every path as a literal name (`gitdiff/gitdiff.go:402`). The HTML preview runs in a sandboxed iframe with no access to handcar's origin. |
 | The site behind `--external` | No | The proxy drops handcar's cookies before forwarding (`internal/proxy/proxy.go:70`), and the proxy port needs the token (`server.go:512`). |
 | GitHub, for updates | Partly | The download is checked against the release's `checksums.txt` (`internal/update/update.go:468`). It is not signed. |
@@ -37,12 +38,27 @@ The link handcar prints carries a token: 32 random bytes, new for each launch, i
 - **The library review has its own link.** "Edit library" and a row's "Edit" start a child server with its own token and send you to it (`library_http.go:202`).
 - **A restart makes a new token.** Tabs from the old server get 403 until you open the new link.
 
+## A shared review
+
+**Share review** makes a link for one person (`share.go`).
+
+- **Each link has its own token.** The server ties the name you typed to that token. The browser never says who it is, so nobody can comment under another name without that person's link.
+- **The server refuses what the page hides.** A guest's request to edit a file, restore a version, use the Library, change a setting or trust a command fails on the server (`internal/review/share.go`). A test lists every action, so a new one cannot be left undecided.
+- **They open the files of the review, not the rest of the folder.** The server refuses a path that is not in the review's file list. One exception: a preview needs its images, styles, scripts, HTML and PDF files. So a guest who knows the path of such a file in the review's folder can load it, even if git ignores it. Dot files are always refused.
+- **Accepting a suggestion still changes the file.** A guest can accept or revert an edit that your agent proposed. handcar then writes it, or your agent does.
+- **A guest's approval counts.** Your agent goes on as if you approved, and in a `handcar exec` run that can mean a push or a merge. The `end` event names the guest. handcar does not keep it as your own approval of a plan.
+- **A guest's comments reach your agent** like yours do, with their name. Share only with someone you would let give your agent instructions.
+- **A guest can use the live site** when the review shows one, through the same proxy as you. That holds for a site that listens on your machine only, and for everything the site lets a visitor do.
+- **The first link opens a port.** A review on `127.0.0.1` starts to listen on this machine's private addresses then, and does so until it stops. Every request there still needs a token.
+- **The link travels over plain HTTP.** On a network you do not trust, someone who can read the traffic can take the token. Use a VPN there.
+- **A link ends with the review.** You cannot cancel one link on its own. To cancel all of them, stop the review and start it again.
+
 ## Where it listens
 
 - **Bind address.** `127.0.0.1` by default (`main.go:259`). On an SSH session, handcar reads the address of this machine that the session came in on. When that address belongs to a VPN, handcar binds it instead (`internal/netaddr/netaddr.go:371`). It tells a VPN by its interface, which is point-to-point, not by a vendor or an address range. For a LAN or a public address handcar stays on `127.0.0.1` and prints a warning that names the address to pass to `--host`. An explicit `--host` is used as given, including `0.0.0.0`.
 - **Port.** A random free port unless you pass `--port`, or `--public-url` carries one (`main.go:257`).
 - **Allowed origins.** Without `--public-url`, a request must come from the page's own origin. `--public-url` replaces that check with a list: the public URL, the bind address, the private-network address and name, and on a loopback bind `localhost` and `127.0.0.1` (`internal/netaddr/netaddr.go:428`).
-- **Extra listeners.** `--external` opens a second listener for the proxy (`server.go:504`). The library review is a separate handcar process on its own random port.
+- **Extra listeners.** The first share link opens this machine's private addresses when the review is on `127.0.0.1` ([A shared review](#a-shared-review)). `--external` opens a second listener for the proxy (`server.go:504`). The library review is a separate handcar process on its own random port.
 
 ## Network
 
@@ -79,7 +95,7 @@ handcar never opens a browser. It runs a shell only for the site commands above,
 
 | Location | What | When |
 |---|---|---|
-| `<review folder>/.handcar/`, or `--out` | The review store: `comments.csv`, `server.pid` and `versions/` (snapshots of the files under review). Beside them: the agent's reply, suggestion, question, walkthrough and done files; your decisions and answers; the import inbox and its ledger; your viewed marks and last looks. A single-file review uses `.handcar/files/<name>-<hash>/` beside the file (`store.go:273`). | At launch, and as you and the agent work |
+| `<review folder>/.handcar/`, or `--out` | The review store: `comments.csv`, `server.pid` and `versions/` (snapshots of the files under review). Beside them: the agent's reply, suggestion, question, walkthrough and done files; your decisions and answers; the import inbox and its ledger; your viewed marks and last looks. After you share a review: `people.jsonl` (who wrote each guest's comment) and `people/` (each guest's view settings and viewed marks). A single-file review uses `.handcar/files/<name>-<hash>/` beside the file (`store.go:273`). | At launch, and as you and the agent work |
 | The reviewed files | Restore version writes the restored contents, or deletes the file if it didn't exist in that version (`internal/review/controller_versions.go:380`). The path must be a file from the review's own list, its folder must be inside the review root, and it must not be a link (`gitdiff/pathguard.go:48`). | Only when you click Restore |
 | The library: `$HANDCAR_LIBRARY_DIR`, else your config folder's `handcar/` (`internal/library/library.go:37`) | Learnings, sessions, shortcuts, benchmarks, generated skills, your copies of check rules, and the library's own review store. Learning jobs (`learn-jobs.jsonl`), the background learner's heartbeat (`learner.json`), and when you last saw the learnings added for you (`learn-seen.json`). Your answer about pull request comments (`pull-requests.json`) and, after a yes, your comments (`pull-requests/`). What was copied from the old `prereview` folder (`copied.json`). Each running review's printed links, token included, for `handcar links` (`running/*.json`, mode 0600 in a 0700 folder, `links.go`). | As you use the Library, and at launch to record the session. When a review queues a learning job, while a learner waits for one, and when you close the notice. A review's links from its launch until it ends. |
 | `ui-prefs.json` in the same config folder, or `$HANDCAR_UI_PREFS_PATH` (`store.go:194`) | View settings, and the repos whose Vale config you trusted | When you change a view setting |

@@ -38,7 +38,7 @@
       <form method="POST" class="ac-jump">
         <input type="hidden" name="id" value="{{.ID}}">
         <button type="submit" name="jumpToComment" class="ac-jump-btn">
-          <div class="ac-where">{{if .IsRegionLevel}}<small class="anno-label ck-judge-tag">annotation {{index $.AnnotationNumbers .ID}}</small> {{end}}<code>{{.Location}}</code>{{if not .IsRegionLevel}} · {{.LineSpan}}{{with .Side}} <small>({{.}})</small>{{end}}{{end}}
+          <div class="ac-where">{{template "byline" .}}{{if .IsRegionLevel}}<small class="anno-label ck-judge-tag">annotation {{index $.AnnotationNumbers .ID}}</small> {{end}}<code>{{.Location}}</code>{{if not .IsRegionLevel}} · {{.LineSpan}}{{with .Side}} <small>({{.}})</small>{{end}}{{end}}
             {{- if .Resolved}} <small class="resolved-badge">resolved</small>{{end}}
             {{- if .AnchorMoved}} <small class="moved-badge">moved</small>{{end}}
             {{- if and .AnchorEdited (not .Resolved) (not .Processed)}} <small class="edited-badge" title="exactly these lines were edited — likely addressed; confirm and resolve">likely addressed</small>{{end}}
@@ -87,7 +87,7 @@
           >Hide</button>
         </form>
         {{- end}}
-        {{if and (not .Resolved) .AnchorOutdated -}}
+        {{if and (not .Resolved) .AnchorOutdated (not .NotMine) -}}
         <form method="POST">
           <input type="hidden" name="id" value="{{.ID}}">
           <button
@@ -97,7 +97,7 @@
           >Re-anchor</button>
         </form>
         {{- end}}
-        {{if and (not .Resolved) (not .AnchorOutdated) -}}
+        {{if and (not .Resolved) (not .AnchorOutdated) (not .NotMine) -}}
         <form method="POST">
           <input type="hidden" name="id" value="{{.ID}}">
           <button
@@ -107,13 +107,13 @@
           >Edit</button>
         </form>
         {{- end}}
-        <button
+        {{if not .NotMine}}<button
       type="button"
       class="secondary outline"
       command="show-modal"
       commandfor="confirm-delete-{{.ID}}"
     >Delete</button>
-        {{template "deleteDialog" .}}
+        {{template "deleteDialog" .}}{{end}}
       </div>
     </li>
     {{else}}

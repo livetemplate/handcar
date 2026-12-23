@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"github.com/livetemplate/handcar/gitdiff"
 	"github.com/livetemplate/livetemplate"
+	"net/url"
+	"strings"
 )
 
 // SelectLine implements two-click range selection. data-line and data-side
@@ -377,6 +379,7 @@ func (c *HandcarController) ClearSelection(state HandcarState, ctx *livetemplate
 	// clearing selection).
 	state.KeyHelpOpen = false
 	state.SearchOpen = false
+	state.ShareOpen = false
 	return state, nil
 }
 
@@ -466,7 +469,7 @@ func (c *HandcarController) SetURLHash(state HandcarState, ctx *livetemplate.Con
 	// the repo), treat as no-op rather than surfacing a controller
 	// error — the user pasted a stale link or hit an unrelated hash.
 	if parsed.Path != state.SelectedFile {
-		diff, err := c.loadDiffCached(state.Base, parsed.Path)
+		diff, err := c.loadDiffFor(&state, parsed.Path)
 		if err != nil {
 			return state, nil
 		}
@@ -523,7 +526,7 @@ func (c *HandcarController) SetURLHash(state HandcarState, ctx *livetemplate.Con
 // editFromLink turns Editing mode on for the open file, as a link asked. It
 // leaves the mode alone when the file cannot be edited or the agent has the turn.
 func (c *HandcarController) editFromLink(state *HandcarState) {
-	if !state.Editing && state.editOffByKind() == "" && !state.AgentWorks {
+	if !state.Guest() && !state.Editing && state.editOffByKind() == "" && !state.AgentWorks {
 		c.setEditing(state, true)
 	}
 }
@@ -606,6 +609,17 @@ func validUnitRect(a Area) bool {
 		a.X+a.W <= 1.0001 && a.Y+a.H <= 1.0001
 }
 
+// sitePath reports whether s is a path on the site under review: no scheme, no
+// host, and nothing a browser would read as one, such as a second slash or a
+// backslash.
+func sitePath(s string) bool {
+	if !strings.HasPrefix(s, "/") || strings.HasPrefix(s, "//") || strings.ContainsFunc(s, func(r rune) bool { return r == '\\' || r < ' ' || r == 0x7f }) {
+		return false
+	}
+	u, err := url.Parse(s)
+	return err == nil && u.Scheme == "" && u.Host == ""
+}
+
 // SetProxyURL records the proxied page the iframe is currently showing,
 // reported by the injected beacon on load / pushState / popstate. It scopes
 // which region annotations render (RegionComments) and where new ones
@@ -615,6 +629,11 @@ func (c *HandcarController) SetProxyURL(state HandcarState, ctx *livetemplate.Co
 	url := ctx.GetString("url")
 	if url == "" || url == state.CurrentURL {
 		return state, nil
+	}
+	// The other reviewer's browser is sent to this address when they open the
+	// annotation, so it must be a page of the site and nothing else.
+	if !sitePath(url) {
+		return state, fmt.Errorf("setProxyURL: %q is not a page of the site", url)
 	}
 	state.CurrentURL = url
 	if state.CommentMode == commentKindRegion {

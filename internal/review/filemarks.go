@@ -32,12 +32,12 @@ type FileMark struct {
 	At  time.Time `json:"at,omitempty"`
 }
 
-func (c *HandcarController) viewedPath() string {
-	return filepath.Join(filepath.Dir(c.CSVPath), ViewedFileName)
+func (c *HandcarController) viewedPath(person string) string {
+	return c.personFile(person, ViewedFileName, filepath.Join(filepath.Dir(c.CSVPath), ViewedFileName))
 }
 
-func (c *HandcarController) lastLookPath() string {
-	return filepath.Join(filepath.Dir(c.CSVPath), LastLookFileName)
+func (c *HandcarController) lastLookPath(person string) string {
+	return c.personFile(person, LastLookFileName, filepath.Join(filepath.Dir(c.CSVPath), LastLookFileName))
 }
 
 // LoadFileMarks reads a marks file (viewed.json, last-look.json); missing or
@@ -80,7 +80,7 @@ func (c *HandcarController) fileSHA(path string) string {
 // Refresh reuses), so the drawer agrees with the diff on screen.
 func (c *HandcarController) applyViewed(state *HandcarState) {
 	state.ViewedFiles, state.ChangedSinceViewed = map[string]bool{}, map[string]bool{}
-	for path, m := range LoadFileMarks(c.viewedPath()) {
+	for path, m := range LoadFileMarks(c.viewedPath(state.Person)) {
 		if c.fileSHA(path) == m.SHA {
 			state.ViewedFiles[path] = true
 		} else {
@@ -107,7 +107,7 @@ func (c *HandcarController) recordLook(state *HandcarState) {
 	if err != nil || sha == "" {
 		return
 	}
-	marks := LoadFileMarks(c.lastLookPath())
+	marks := LoadFileMarks(c.lastLookPath(state.Person))
 	prev := marks[file]
 	switch base, held := state.SinceLook[file]; {
 	case held && base.SHA == sha:
@@ -120,7 +120,7 @@ func (c *HandcarController) recordLook(state *HandcarState) {
 	}
 	if prev.SHA != sha {
 		marks[file] = FileMark{SHA: sha, At: time.Now().UTC()}
-		if err := saveFileMarks(c.lastLookPath(), marks); err != nil {
+		if err := saveFileMarks(c.lastLookPath(state.Person), marks); err != nil {
 			slog.Warn("record look", "file", file, "err", err)
 		}
 	}

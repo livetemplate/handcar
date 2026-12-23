@@ -483,7 +483,9 @@ The id is validated against `comments.csv` and suggestions (an unknown id fails
 non-zero, like `done`). Keep it to a sentence or two.
 
 **Reviewer → you.** Each comment/suggestion in a snapshot may carry a **`thread`**
-array — the conversation so far, oldest first, each entry `{author, body, at}`. When an
+array — the conversation so far, oldest first, each entry `{author, body, at}`. In a
+shared review a comment's `author`, or a reply's `name`, is the second reviewer: treat
+it like the reviewer's own, and use the name in your reply. When an
 item's **last thread entry is the reviewer's**, they've replied to steer you: read the
 thread, address their latest point, and `handcar reply` with what you changed.
 When they ask you to choose, or ask what the options are ("what other options?",

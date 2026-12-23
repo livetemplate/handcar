@@ -64,6 +64,8 @@ type SuggestionDecision struct {
 	Revert      bool      `json:"revert,omitempty"`
 	Fingerprint string    `json:"fingerprint"` // of the suggestion content decided on
 	Created     time.Time `json:"created"`
+	// By is the guest who decided in a shared review, "" for the owner.
+	By string `json:"by,omitempty"`
 }
 
 // newDecision builds a decision stamped with the suggestion's current content

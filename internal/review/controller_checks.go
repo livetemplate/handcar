@@ -653,6 +653,9 @@ func checkKey(path string, lines []string, libHash string) string {
 // ToggleLibrary opens or closes the Library (the toolbar button), on the Checks
 // tab across every file.
 func (c *HandcarController) ToggleLibrary(state HandcarState, ctx *livetemplate.Context) (HandcarState, error) {
+	if err := ownerOnly(ctx); err != nil {
+		return state, err
+	}
 	toggleFullView(&state, &state.ShowLibrary)
 	state.MoreMenuOpen = false
 	if state.ShowLibrary {
@@ -667,6 +670,9 @@ func (c *HandcarController) ToggleLibrary(state HandcarState, ctx *livetemplate.
 // OpenChecks opens the Checks page filtered to the open file: the file header's
 // Checks button and the bar's "All checks".
 func (c *HandcarController) OpenChecks(state HandcarState, ctx *livetemplate.Context) (HandcarState, error) {
+	if err := ownerOnly(ctx); err != nil {
+		return state, err
+	}
 	closeFullViews(&state)
 	state.ShowLibrary, state.LibraryTab = true, libTabChecks
 	state.ChecksFile = state.SelectedFile
@@ -784,6 +790,9 @@ func moveCursorTo(state *HandcarState, f checks.Finding) {
 // TrustVale lets this repo's Vale config run, for this user (ui-prefs.json,
 // keyed by the repo's absolute path). It's the only way vale ever runs.
 func (c *HandcarController) TrustVale(state HandcarState, ctx *livetemplate.Context) (HandcarState, error) {
+	if err := ownerOnly(ctx); err != nil {
+		return state, err
+	}
 	if c.RepoPath == "" || slices.Contains(state.TrustedVale, c.RepoPath) {
 		return state, nil
 	}
@@ -796,6 +805,9 @@ func (c *HandcarController) TrustVale(state HandcarState, ctx *livetemplate.Cont
 // ToggleCheckEnabled disables or re-enables a check for this user, in every repo
 // (ui-prefs.json). A disabled check leaves the count and draws nothing.
 func (c *HandcarController) ToggleCheckEnabled(state HandcarState, ctx *livetemplate.Context) (HandcarState, error) {
+	if err := ownerOnly(ctx); err != nil {
+		return state, err
+	}
 	id := ctx.GetString("id")
 	if id == "" {
 		return state, fmt.Errorf("toggle check: missing id")
@@ -848,7 +860,7 @@ func (c *HandcarController) findingComment(state HandcarState, path string, res 
 	d := state.CurrentDiff
 	if path != state.SelectedFile || d == nil || state.ViewingVersion { // the anchor needs the live text
 		var err error
-		if d, err = c.loadDiffCached(state.Base, path); err != nil {
+		if d, err = c.loadDiffFor(&state, path); err != nil {
 			return Comment{}, fmt.Errorf("queue finding: load %s: %w", path, err)
 		}
 	}
@@ -899,6 +911,9 @@ func (c *HandcarController) QueueAllFindings(state HandcarState, ctx *livetempla
 // and any half-typed draft or comment being edited — exactly as it was.
 func (c *HandcarController) appendQueued(state HandcarState, cms ...Comment) (HandcarState, error) {
 	n := len(state.Comments)
+	for i := range cms {
+		state.sign(&cms[i])
+	}
 	state.Comments = append(state.Comments, cms...)
 	if err := c.persist(state.Comments); err != nil {
 		state.Comments = state.Comments[:n]
@@ -945,6 +960,9 @@ func findingSnippet(d *gitdiff.FileDiff, f checks.Finding) string {
 // CopyCheckToUserFolder copies a built-in rule into the user's checks folder so it
 // can be edited (the copy replaces the built-in by ID). The watcher picks it up.
 func (c *HandcarController) CopyCheckToUserFolder(state HandcarState, ctx *livetemplate.Context) (HandcarState, error) {
+	if err := ownerOnly(ctx); err != nil {
+		return state, err
+	}
 	id := ctx.GetString("id")
 	data, ok := checks.Builtin(id)
 	if !ok || c.ChecksDir == "" {
@@ -969,6 +987,9 @@ func (c *HandcarController) CopyCheckToUserFolder(state HandcarState, ctx *livet
 
 // SetEditor saves the editor used by "Open in editor" links.
 func (c *HandcarController) SetEditor(state HandcarState, ctx *livetemplate.Context) (HandcarState, error) {
+	if err := ownerOnly(ctx); err != nil {
+		return state, err
+	}
 	ed := ctx.GetString("editor")
 	if _, _, ok := editorScheme(ed); !ok && ed != EditorCustom && ed != "" {
 		return state, fmt.Errorf("unknown editor %q", ed)
@@ -1054,6 +1075,9 @@ func (c *HandcarController) RunJudges(state HandcarState, ctx *livetemplate.Cont
 // a file (path; "" = the open file) — the judge's calibration label. Choosing
 // the same answer again takes it back.
 func (c *HandcarController) LabelJudgment(state HandcarState, ctx *livetemplate.Context) (HandcarState, error) {
+	if err := ownerOnly(ctx); err != nil {
+		return state, err
+	}
 	path, id, label := ctx.GetString("path"), ctx.GetString("id"), ctx.GetString("label")
 	if path == "" {
 		path = state.SelectedFile

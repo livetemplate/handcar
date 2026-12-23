@@ -69,7 +69,7 @@ func (c *HandcarController) SelectFile(state HandcarState, ctx *livetemplate.Con
 	// Keep any unsaved composer text as a draft before leaving this file (#105) —
 	// navigating away isn't clicking Save, so the note shouldn't be lost.
 	state = c.materializeDraft(state)
-	diff, err := c.loadDiffCached(state.Base, path)
+	diff, err := c.loadDiffFor(&state, path)
 	if err != nil {
 		return state, fmt.Errorf("load diff %s: %w", path, err)
 	}
@@ -207,13 +207,13 @@ func (c *HandcarController) ToggleViewed(state HandcarState, ctx *livetemplate.C
 	if state.ViewedFiles[path] {
 		return c.MarkUnread(state, ctx)
 	}
-	marks := LoadFileMarks(c.viewedPath())
+	marks := LoadFileMarks(c.viewedPath(state.Person))
 	if sha := c.fileSHA(path); sha != "" {
 		marks[path] = FileMark{SHA: sha, At: time.Now().UTC()}
 		delete(state.SinceLook, path) // viewing it settles what changed since
 		c.applySinceLook(&state)
 	}
-	if err := saveFileMarks(c.viewedPath(), marks); err != nil {
+	if err := saveFileMarks(c.viewedPath(state.Person), marks); err != nil {
 		return state, fmt.Errorf("toggleViewed: %w", err)
 	}
 	c.applyViewed(&state)

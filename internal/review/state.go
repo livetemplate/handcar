@@ -24,6 +24,17 @@ type HandcarState struct {
 	CSVPath   string `json:"csv_path"   lvt:"persist"`
 	Version   string `json:"version"    lvt:"persist"`
 
+	// Person is the guest whose tab this is in a shared review, "" for the owner
+	// (share.go). Shareable: the server can make a link. The rest is the Share
+	// dialog: the links made so far, and the name typed when it was refused.
+	Person     string  `json:"person"`
+	PageHost   string  `json:"page_host"` // the host this tab reached the page by (applyLive)
+	Shareable  bool    `json:"shareable"`
+	ShareOpen  bool    `json:"share_open"`
+	ShareError string  `json:"share_error"`
+	ShareDraft string  `json:"share_draft"`
+	Shares     []Share `json:"shares"`
+
 	// External (proxy) mode — `handcar --external <url>`. When true the
 	// session reviews a live local website framed through the reverse proxy
 	// instead of files in a repo: there is no git diff and no file list, and
@@ -475,6 +486,8 @@ type HandcarState struct {
 	// SessionApproved is set with SessionEnded by Approve and end (#278); it picks
 	// the banner wording.
 	SessionApproved bool `json:"session_approved"`
+	// EndedBy names who ended the review, in the tabs of everyone else.
+	EndedBy string `json:"ended_by"`
 
 	// EditingCommentID is set when the user has tapped Edit on an existing
 	// comment. The composer label changes to "Editing comment on L28"

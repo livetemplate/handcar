@@ -86,7 +86,7 @@ drops its words together and keeps the icons.
 
 The toolbar keeps what acts on the whole review: Search, Annotations, the
 Library and the Queue as buttons, and two menus. **View** has Understand and
-Focus. **Settings** has the color scheme and mode, Shortcuts and the Guide.
+Focus. **Settings** has **Share review**, the color scheme and mode, Shortcuts and the Guide.
 While a live site shows, the toolbar also has **Boxes** for the site's
 annotations.
 
@@ -197,6 +197,31 @@ annotations, the filter stays as that small chip, so it's always one click away.
 to open a search palette. It matches file names and line contents across the
 changed files, and a toggle searches every file. Picking a result opens the
 file and jumps to the line, revealing it even if it's inside a folded region.
+
+## Review with someone else
+
+Someone on your network can review with you, in the same session.
+
+1. Open **Settings** in the toolbar and choose **Share review**. On a phone it is
+   in the ⋯ menu. In a review of a live site alone, it is **Share** in the top bar.
+2. Type their name and tap **Get link**.
+3. Copy the link with the button beside it, and send it to them.
+
+Their comments show up on your page as they save them, under the name you typed.
+Yours show up on theirs. Your agent works on both the same way.
+
+You both comment, reply, resolve, decide on suggestions, answer questions, and
+approve or end the review. The other person cannot:
+
+- edit files or restore a version (an accepted suggestion still changes the file)
+- open your Library, change your settings, or start commands on your machine
+- change the words of your comments, or delete them; you cannot change theirs
+
+Each of you keeps your own drafts, theme, view settings and **Viewed** marks.
+handcar learns your writing preferences from your comments only.
+
+The link stops working when the review stops. After a restart, share it again.
+A link per person keeps the names right, so make one for each.
 
 ## Editing
 

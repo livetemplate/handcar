@@ -352,6 +352,9 @@ func (c *HandcarController) ExitVersionView(state HandcarState, ctx *livetemplat
 // (4) return to the live diff + nudge a refresh. The rollback is itself a new
 // version, so it too is undoable.
 func (c *HandcarController) RestoreVersion(state HandcarState, ctx *livetemplate.Context) (HandcarState, error) {
+	if err := ownerOnly(ctx); err != nil {
+		return state, err
+	}
 	if c.Versions == nil || state.SelectedFile == "" {
 		return state, nil
 	}
@@ -401,6 +404,7 @@ func (c *HandcarController) ToggleAgentPause(state HandcarState, ctx *livetempla
 	paused := !state.AgentPaused
 	c.setAgentPaused(paused)
 	state.AgentPaused = paused
+	c.peersChanged()
 	if !paused {
 		c.scheduleEmit() // resume flushes the batch accumulated while paused
 	}
@@ -414,6 +418,7 @@ func (c *HandcarController) ToggleAgentPause(state HandcarState, ctx *livetempla
 func (c *HandcarController) ResumeAgent(state HandcarState, ctx *livetemplate.Context) (HandcarState, error) {
 	c.setAgentPaused(false)
 	state.AgentPaused = false
+	c.peersChanged()
 	c.scheduleEmit() // release: flush the held batch
 	return state, nil
 }

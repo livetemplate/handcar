@@ -100,7 +100,7 @@ func TestE2E_ToolbarButtons(t *testing.T) {
 	//    buttons, the rest in two menus, View (Understand, Focus) and Settings
 	//    (scheme, mode, Shortcuts, Guide), which leave room for a run's step and
 	//    the next step's button.
-	if got := evalStr(`[...document.querySelectorAll('header.bar .toolbar-inline .tb-menu > .tb-dropdown-panel')].map(p => p.getAttribute('aria-label') + ':' + [...p.querySelectorAll('.menu-item')].map(i => i.name || 'guide').join(',')).join(' ')`); got != "View:toggleUnderstand,toggleFocusMode Settings:cycleScheme,cycleTheme,toggleKeyboardHelp,guide" {
+	if got := evalStr(`[...document.querySelectorAll('header.bar .toolbar-inline .tb-menu > .tb-dropdown-panel')].map(p => p.getAttribute('aria-label') + ':' + [...p.querySelectorAll('.menu-item')].map(i => i.name || 'guide').join(',')).join(' ')`); got != "View:toggleUnderstand,toggleFocusMode Settings:openShare,cycleScheme,cycleTheme,toggleKeyboardHelp,guide" {
 		t.Fatalf("the toolbar's menus = %q%s", got, diag())
 	}
 	for _, name := range []string{"openSearch", "toggleFocusMode", "toggleCommentList", "toggleUnderstand", "cycleScheme", "cycleTheme", "toggleKeyboardHelp"} {

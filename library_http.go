@@ -53,7 +53,7 @@ func libraryReviewHandler(libraryDir string) http.HandlerFunc {
 // the learnings or write them): a cross-site page or a DNS-rebinding one gets 403.
 func guardLibraryRoute(h http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if !sameOriginNavigation(r) && !carriesLinkKey(r) {
+		if review.GuestOf(r.Context()) != "" || (!sameOriginNavigation(r) && !carriesLinkKey(r)) {
 			http.Error(w, "use the Library's own links", http.StatusForbidden)
 			return
 		}

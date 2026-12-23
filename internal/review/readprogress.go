@@ -212,9 +212,9 @@ func (c *HandcarController) unmarkViewed(state *HandcarState, path string) error
 	if !state.ViewedFiles[path] && !state.ChangedSinceViewed[path] {
 		return nil
 	}
-	marks := LoadFileMarks(c.viewedPath())
+	marks := LoadFileMarks(c.viewedPath(state.Person))
 	delete(marks, path)
-	if err := saveFileMarks(c.viewedPath(), marks); err != nil {
+	if err := saveFileMarks(c.viewedPath(state.Person), marks); err != nil {
 		return err
 	}
 	c.applyViewed(state)

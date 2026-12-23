@@ -53,9 +53,14 @@ const proxyBeaconJS = `<script>(function(){
   // can do both — the parent can't (cross-origin reads/scroll are blocked).
   function scrollToFrac(f){var h=document.documentElement.scrollHeight;window.scrollTo({top:Math.max(0,f*h-80),behavior:'smooth'});}
   addEventListener('message',function(e){
+    if(e.source!==parent)return;
     var d=e.data; if(!d||d.__handcarFocus!==true)return;
     var y=typeof d.y==='number'?d.y:0;
-    if(d.url && d.url!==rel()){ try{sessionStorage.setItem('__handcarFocusY',String(y));}catch(_){} location.href=d.url; return; }
+    // Another reviewer may have written the url: only a page of this site opens,
+    // never a javascript: one or another host.
+    var to=null; try{to=d.url?new URL(d.url,location.origin):null;}catch(_){return;}
+    if(to && to.origin!==location.origin)return;
+    if(d.url && d.url!==rel()){ try{sessionStorage.setItem('__handcarFocusY',String(y));}catch(_){} location.href=to.href; return; }
     scrollToFrac(y);
   });
   try{var py=sessionStorage.getItem('__handcarFocusY');if(py!==null){sessionStorage.removeItem('__handcarFocusY');setTimeout(function(){scrollToFrac(parseFloat(py));},60);}}catch(_){}

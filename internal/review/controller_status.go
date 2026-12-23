@@ -1,7 +1,6 @@
 package review
 
 import (
-	"errors"
 	"fmt"
 	"log/slog"
 	"os"
@@ -229,16 +228,15 @@ func (c *HandcarController) applyLLMStatus(state *HandcarState) {
 	c.applyAgentCursor(state)
 }
 
-// OnConnect captures the connecting group's Session so the background llm-status
-// watcher can fan updates out to every open tab. It also refreshes the status
+// OnConnect refreshes the status
 // fields from the file: LLMState is not persisted, so the restored connect-time
 // state has it blank, and the connect render must reflect the current file (the
 // same value the initial GET/SSR rendered) or a tab that opened mid-work would
 // desync from its own server-rendered DOM.
 func (c *HandcarController) OnConnect(state HandcarState, ctx *livetemplate.Context) (HandcarState, error) {
-	c.sessionMu.Lock()
-	c.session = ctx.Session()
-	c.sessionMu.Unlock()
+	if ctx != nil {
+		state.Person = ctx.UserID()
+	}
 	c.applyLLMStatus(&state)
 	// Same reasoning as applyLLMStatus above: the view prefs are no longer
 	// lvt:"persist", so the restored connect-time state has them zeroed — reload
@@ -247,10 +245,10 @@ func (c *HandcarController) OnConnect(state HandcarState, ctx *livetemplate.Cont
 	c.applyUIPrefs(&state)
 	// A site that attached, or a question about running one, between the page's
 	// first render and this connect had no connection to broadcast to (the
-	// session above is set only now). Take it from the controller here, as Mount
+	// tab subscribes only now). Take it from the controller here, as Mount
 	// does, or the tab shows neither until it is reloaded.
 	c.applyLive(&state, ctx)
-	state.SiteRunAsk = c.pendingSiteRun()
+	c.askSiteRun(&state)
 	return state, nil
 }
 
@@ -570,22 +568,5 @@ func (c *HandcarController) WatchLLMStatus(stop <-chan struct{}, poll time.Durat
 			lastPresence = presenceKey
 			c.broadcast("LLMStatusChanged")
 		}
-	}
-}
-
-// broadcast dispatches action to every open tab of the session (each re-runs it
-// against its own state). No tab connected yet, or none open right now
-// (ErrSessionDisconnected), is not an error: a later tab reads current state on
-// Mount.
-func (c *HandcarController) broadcast(action string) {
-	c.sessionMu.Lock()
-	session := c.session
-	c.sessionMu.Unlock()
-	if session == nil {
-		return
-	}
-	if err := session.TriggerAction(action, nil); err != nil &&
-		!errors.Is(err, livetemplate.ErrSessionDisconnected) {
-		slog.Warn("broadcast: TriggerAction failed", "action", action, "err", err)
 	}
 }

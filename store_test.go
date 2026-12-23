@@ -142,6 +142,10 @@ func TestSeedFromLegacyStore(t *testing.T) {
 		[]byte("{\"target_id\":\"ca1\",\"author\":\"agent\",\"body\":\"renamed it\",\"at\":1}\n"+
 			"{\"target_id\":\"cb1\",\"author\":\"agent\",\"body\":\"other file\",\"at\":2}\n"))
 
+	// Who wrote a guest's comment: without it, their words pass for the owner's.
+	mustWriteFile(t, filepath.Join(root, ".handcar", "people.jsonl"),
+		[]byte("{\"id\":\"ca1\",\"person\":\"Sara\"}\n{\"id\":\"cb1\",\"person\":\"Li\"}\n"))
+
 	target := filepath.Join(storeDirFor(root, filepath.Join(root, "a.md")), "comments.csv")
 	if err := seedFromLegacyStore(target, root, "a.md"); err != nil {
 		t.Fatalf("seed: %v", err)
@@ -164,6 +168,7 @@ func TestSeedFromLegacyStore(t *testing.T) {
 		{"processed.jsonl", "ca1", "cb1"},
 		{"answered.jsonl", "ca1", "cb1"},
 		{"agent-replies.jsonl", "renamed it", "other file"},
+		{"people.jsonl", "Sara", "Li"},
 	} {
 		b, err := os.ReadFile(filepath.Join(store, tc.name))
 		if err != nil {

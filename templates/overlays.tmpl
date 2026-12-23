@@ -73,6 +73,58 @@
   {{end}}
 </div>
 {{- end -}}
+{{/* The Share dialog (share.go): a name in, a link out. Copy is lvt-fx:copy
+     (handlers/src/copy.ts); one tap on the link selects all of it (CSS). */}}
+{{define "shareDialog" -}}
+<div
+  class="share-backdrop{{if .ShareOpen}} is-open{{end}}"
+  lvt-on:click="closeShare"
+  aria-hidden="true"
+></div>
+<div
+  class="share-modal{{if .ShareOpen}} is-open{{end}}"
+  role="dialog"
+  aria-label="Share this review"
+  aria-modal="true"
+>
+  {{if .ShareOpen}}
+  <div class="kbd-help-head">
+    <strong>Share this review</strong>
+    <form method="POST">
+      <button type="submit" name="closeShare" class="outline close-btn" aria-label="Close">{{template "iconClose16"}}</button>
+    </form>
+  </div>
+  <div class="share-body">
+    <form method="POST" class="share-form" data-key="share-form-{{len .Shares}}" lvt-form:preserve>
+      <label for="share-name">Reviewer's name</label>
+      <div class="share-row">
+        <input
+          type="text"
+          id="share-name"
+          name="reviewer"
+          value="{{.ShareDraft}}"
+          maxlength="40"
+          placeholder="Sara"
+          autocomplete="off"
+          required
+          lvt-autofocus
+          {{if .ShareError}}aria-invalid="true" aria-describedby="share-error"{{end}}
+        >
+        <button type="submit" name="shareReview" class="contrast">Get link</button>
+      </div>
+      {{with .ShareError}}<small id="share-error" class="share-error" role="alert">{{.}}</small>{{end}}
+    </form>
+    {{range .Shares}}
+    <section class="share-person" data-key="share-{{.Name}}">
+      <strong>Link for {{.Name}}</strong>
+      {{range .Links}}<div class="share-link"><small>{{.Network}}</small><div class="share-url"><code>{{.URL}}</code><button type="button" class="outline share-copy" lvt-fx:copy="{{.URL}}" lvt-ignore-attrs title="Copy the link" aria-label="Copy the link"><span class="copy-idle">{{template "iconCopy"}}</span><span class="copy-done" role="status">{{template "iconCheck"}}</span></button></div></div>{{end}}
+    </section>
+    {{end}}
+    <p class="share-note">{{if .Shares}}{{end}}Each link is for one person: whoever opens it can {{if .ExternalMode}}use this site{{else}}read these files{{end}} and comment under that name, until this review stops.{{if not .ExternalMode}} They cannot edit files or change your settings.{{end}}</p>
+  </div>
+  {{end}}
+</div>
+{{- end -}}
 {{define "kbdHelp" -}}
 <div
   class="kbd-help-backdrop{{if .KeyHelpOpen}} is-open{{end}}"

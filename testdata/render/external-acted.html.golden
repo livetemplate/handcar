@@ -64,7 +64,11 @@
       >End session</button>
     </form></span>
 </header>
-<div class="banner-slot" data-key="banners"></div><div class="layout layout-external" data-key="layout">
+<div class="banner-slot" data-key="banners">
+
+
+
+</div><div class="layout layout-external" data-key="layout">
   <main class="viewer ext-viewer">
     <div class="preview-stage ext-stage"
          lvt-fx:proxy-bridge="setProxyURL"
@@ -359,6 +363,19 @@
 <footer class="app-footer" role="contentinfo"><small>handcar v · external mode · <code>http://localhost:3000</code></small></footer>
 
 
+<div
+  class="share-backdrop"
+  lvt-on:click="closeShare"
+  aria-hidden="true"
+></div>
+<div
+  class="share-modal"
+  role="dialog"
+  aria-label="Share this review"
+  aria-modal="true"
+>
+  
+</div>
 
 <dialog id="confirm-end-session"><article><header><strong>End session?</strong></header><p><small>Your agent stops watching and handcar stops, and the agent asks you what comes next. To approve instead, use <strong>Approve</strong>. This can't be undone.</small></p><footer>
     <form method="POST">

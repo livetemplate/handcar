@@ -101,9 +101,21 @@
           type="button"
           class="tb-btn tb-menu-trigger"
           aria-haspopup="menu"
-          title="Settings: color scheme, mode, shortcuts and the guide"
+          title="Settings: {{if .CanShare}}share, {{end}}color scheme, mode, shortcuts and the guide"
         >{{template "iconSettings"}}<span class="tb-word">Settings</span><span class="tb-caret">{{template "iconChevronDown"}}</span></button>
         <div class="tb-dropdown-panel" role="menu" aria-label="Settings">
+          {{- if .CanShare}}
+          <form method="POST">
+            <button
+              type="submit"
+              name="openShare"
+              class="menu-item"
+              role="menuitem"
+              title="Give someone on your network a link to this review"
+            ><span class="menu-icon">{{template "iconShare"}}</span><span class="menu-label">Share review</span></button>
+          </form>
+          {{- end}}
+          {{- with .Person}}<div class="menu-info menu-person">You comment as {{.}}</div>{{end}}
           <form method="POST">
             <button
               type="submit"

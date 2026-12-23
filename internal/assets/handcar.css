@@ -2356,6 +2356,44 @@ html { scroll-padding-top: calc(var(--pr-bar-h) + 0.5rem); }
 .kbd-help-list dt { margin: 0; flex: 0 0 5rem; }
 .kbd-help-list dd { margin: 0; flex: 1; font-size: 0.92rem; }
 .kbd-help-list kbd { display: inline-block; min-width: 1.4rem; text-align: center; padding: 0.15rem 0.4rem; font-size: 0.82rem; }
+/* The Share dialog: the help overlay's frame around a name and its links. */
+.share-backdrop { position: fixed; inset: 0; z-index: 65; background: rgba(0, 0, 0, 0.35); display: none; }
+.share-backdrop.is-open { display: block; }
+.share-modal {
+  position: fixed; z-index: 70; top: 50%; left: 50%; transform: translate(-50%, -50%);
+  width: min(520px, calc(100% - 2rem)); max-height: 80vh; overflow-y: auto;
+  background: var(--pico-background-color);
+  border: 1px solid var(--pico-muted-border-color); border-radius: 10px;
+  box-shadow: 0 10px 40px rgba(0, 0, 0, 0.25);
+  display: none; flex-direction: column;
+}
+.share-modal.is-open { display: flex; }
+.share-body { padding: 0.9rem 1rem; }
+.share-form { margin: 0 0 0.9rem; }
+.share-form label { margin: 0 0 0.3rem; font-size: 0.88rem; }
+.share-row { display: flex; gap: 0.5rem; }
+/* 16px: a smaller font makes iOS zoom the page when the box takes focus. */
+.share-row input { flex: 1; min-width: 0; margin: 0; font-size: 16px; }
+.share-row button { width: auto; margin: 0; white-space: nowrap; }
+.share-error { display: block; margin-top: 0.35rem; color: var(--pr-del); }
+.share-person { margin: 0 0 0.9rem; font-size: 0.9rem; }
+.share-link { margin-top: 0.35rem; }
+.share-link small { display: block; color: var(--pico-muted-color); }
+.share-link code {
+  display: block; padding: 0.45rem 0.6rem; overflow-wrap: anywhere; font-size: 0.82rem;
+  -webkit-user-select: all; user-select: all; cursor: pointer;
+}
+.share-url { display: flex; align-items: center; gap: 0.4rem; }
+.share-url code { flex: 1; min-width: 0; }
+.share-copy {
+  flex: none; display: inline-flex; align-items: center; justify-content: center;
+  width: 2.25rem; height: 2.25rem; margin: 0; padding: 0;
+}
+.share-copy span { display: inline-flex; }
+.share-copy .copy-done, .share-copy[data-copied] .copy-idle { display: none; }
+.share-copy[data-copied] .copy-done { display: inline-flex; color: var(--pr-add); }
+.share-note { margin: 0; font-size: 0.82rem; color: var(--pico-muted-color); }
+.comment-author { color: var(--text-strong); overflow-wrap: anywhere; }
 /* In-button shortcut hint (issue #89): a small monospace chip echoing the key
    that fires the same action (e.g. Focus `.`), single-sourced from the keymap
    via KeyHint. currentColor + color-mix means one rule reads well on every
@@ -2981,6 +3019,7 @@ html { scroll-padding-top: calc(var(--pr-bar-h) + 0.5rem); }
 .ext-sidebar-head .close-btn { width: auto; padding: 0.2rem 0.45rem; margin: 0; }
 .ext-sidebar-body { padding: 0.6rem 0.8rem; }
 .ext-anno { margin-bottom: 0.6rem; }
+.ext-anno .ic-actions { flex-wrap: wrap; }
 .ext-anno.is-focused { outline: 2px solid var(--accent, #4361ee); outline-offset: 2px; border-radius: 6px; }
 .anno-locate-form { margin: 0; }
 .anno-locate { display: block; width: 100%; text-align: left; background: none; border: 0; padding: 0.1rem 0; margin: 0; color: inherit; cursor: pointer; }
@@ -2992,6 +3031,9 @@ html { scroll-padding-top: calc(var(--pr-bar-h) + 0.5rem); }
 .pin-layer .area-overlay.is-focused { border: 3px solid var(--ann, var(--accent, #4361ee)); z-index: 6; animation: pin-pulse 1.4s ease-out 2; }
 @keyframes pin-pulse { 0% { box-shadow: 0 0 0 0 rgba(67,97,238,0.55); } 70% { box-shadow: 0 0 0 12px rgba(67,97,238,0); } 100% { box-shadow: 0 0 0 0 rgba(67,97,238,0); } }
 .ext-composer { margin-top: 0.6rem; }
+.share-btn { display: inline-flex; align-items: center; gap: 0.35rem; width: auto; padding: 0.25rem 0.6rem; margin: 0; font-size: 0.85rem; }
+.ext-person { align-self: center; max-width: 9rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+@media (max-width: 900px) { .share-word { display: none; } }
 .bar-external { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: 0.5rem 0.8rem; }
 .bar-external .ext-target { font-size: 0.85rem; color: var(--pico-muted-color, #666); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .bar-external .ext-page { font-family: var(--jbm); }
@@ -4853,7 +4895,7 @@ header.bar .tb-menu-trigger.is-on { color: var(--accent); border-color: var(--ac
   header.bar form:has(> .search-btn) > .search-btn { width: 100%; justify-content: flex-start; }
   header.bar .title { display: flex; flex: 1 1 0; min-width: 0; }
   /* Live is written before the title slot; it shows after it, with the rest. */
-  header.bar form:has(> .live-toggle), header.bar .toolbar-inline, header.bar .library-form, header.bar .library-form ~ * { order: 1; }
+  header.bar form:has(> .live-toggle), header.bar .toolbar-inline, header.bar .toolbar-inline ~ * { order: 1; }
   /* A field, not a button: the page's own surface, lighter than the buttons. */
   header.bar form:has(> .search-btn) > .search-btn:not(.tb-dropdown-panel *):not(:hover):not(:focus-visible) { background: var(--surface); }
   header.bar .search-btn .tb-word { color: var(--pico-muted-color); font-weight: 400; }
