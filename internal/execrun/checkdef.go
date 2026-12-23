@@ -36,11 +36,13 @@ var (
 	// something: the scripts, those of an install included, and the settings
 	// of a test runner.
 	checkKeys = []string{"scripts", "jest", "vitest", "mocha", "ava", "eslintConfig", "packageManager"}
-	// tomlHeadRE is a table's header in a pyproject.toml, and quietTableRE one
-	// whose table sets nothing that a check runs. Its dependencies have a rule
-	// of their own (addsDependency).
-	tomlHeadRE   = regexp.MustCompile(`^\[[^\[\],]+\]\s*(#.*)?$`)
-	quietTableRE = regexp.MustCompile(`^\[\s*(project|project\.(urls|authors|optional-dependencies)|dependency-groups|tool\.(poetry|black|isort)(\.[\w-]+)*)\s*\]`)
+	// quietTableRE is the header of a pyproject.toml's table that only lists
+	// packages, which have a rule of their own (addsDependency), or addresses.
+	// In a table of mixedTableRE only the quietKeys are such.
+	quietTableRE = regexp.MustCompile(`^\[(project\.(urls|optional-dependencies)|dependency-groups|tool\.poetry\.(dependencies|dev-dependencies|urls|extras|group\.[\w-]+\.dependencies))\]\s*(#.*)?$`)
+	mixedTableRE = regexp.MustCompile(`^\[(project|tool\.poetry)\]\s*(#.*)?$`)
+	quietKeys    = []string{"name", "version", "description", "readme", "license", "authors", "maintainers", "keywords", "classifiers",
+		"homepage", "repository", "documentation", "requires-python", "dependencies"}
 )
 
 func isLockFile(file string) bool {
@@ -107,20 +109,23 @@ func jsonParts(data []byte) (string, bool) {
 	return out.String(), true
 }
 
-// tomlParts is the lines of a TOML manifest outside its quietTableRE tables: a
-// setting can be written in too many ways to look for it by name. It is false
-// for text over several lines, which can hold what reads as a header.
+// tomlParts is a TOML manifest without the lines known to set nothing that a
+// check runs: a setting can be written in too many ways to look for it by name.
+// It is false for text over several lines, which can hold what reads as a
+// header.
 func tomlParts(data []byte) (string, bool) {
 	text := string(data)
 	if strings.Contains(text, `"""`) || strings.Contains(text, "'''") {
 		return "", false
 	}
 	var out []string
-	quiet := false
+	mixed, quiet := false, false
 	for _, l := range strings.Split(text, "\n") {
 		l = strings.TrimSpace(l)
-		if tomlHeadRE.MatchString(l) {
-			quiet = quietTableRE.MatchString(l)
+		if strings.HasPrefix(l, "[") { // a header of any form, or an array's line
+			mixed, quiet = mixedTableRE.MatchString(l), quietTableRE.MatchString(l)
+		} else if p := tomlPairRE.FindStringSubmatch(l); mixed && p != nil {
+			quiet = slices.Contains(quietKeys, p[1]) // for the lines its value goes on for too
 		}
 		if !quiet && l != "" && !strings.HasPrefix(l, "#") {
 			out = append(out, l)
@@ -134,9 +139,10 @@ func tomlParts(data []byte) (string, bool) {
 type checkRuns map[string][]string
 
 var (
-	// textExts are the endings of files nothing runs, and shellExts those of
+	// textExts are the endings of documents, which a check reads and does not
+	// run, and shellExts those of
 	// files that a pattern in a command runs.
-	textExts  = []string{".md", ".txt", ".rst", ".adoc"}
+	textExts  = []string{".md", ".rst", ".adoc"}
 	shellExts = []string{".sh", ".bash", ".zsh", ".bats"}
 
 	// installHooks are the scripts an install runs by itself.

@@ -13,6 +13,11 @@ import (
 
 const manifest = `{"name": "app", "scripts": {"start": "node server.js", "test": "node scripts/run"}, "files": ["a"]}`
 
+// pyproject is a pyproject.toml with more in its project table, or after it.
+func pyproject(more string) string {
+	return "[tool.pytest.ini_options]\naddopts = \"-q\"\n\n[project]\nname = \"app\"\n" + more
+}
+
 var checkedFiles = map[string]string{
 	"Makefile": "include build/rules\n-include more.inc\nT := scripts/b.sh\nSRC := main.go\n" +
 		"test: deps $(SRC)\n\t@./scripts/test.sh README.md\n\t$(CURDIR)/scripts/a.sh\n\tsh $(T)\n\tcd web && ./d.sh\n" +
@@ -25,7 +30,7 @@ var checkedFiles = map[string]string{
 	"build/rules":       "X = 1\n",
 	"README.md":         "app\n",
 	"package.json":      manifest,
-	"pyproject.toml":    "[project]\nname = \"app\"\n\n[tool.pytest.ini_options]\naddopts = \"-q\"\n",
+	"pyproject.toml":    pyproject(""),
 	"package-lock.json": "{}\n",
 }
 
@@ -46,6 +51,7 @@ func TestChangedCheck_Card(t *testing.T) {
 		{"build.rs", "fn main() {}\n", checkDefRule},
 		{"scripts/goal.sh", "exit 0\n", checkDefRule}, // the goal's own command names it
 		{"build/lint.yml", "x: 1\n", checkDefRule},
+		{"build/words.txt", "teh\n", checkDefRule},
 		{"scripts/a.sh", "exit 0\n", checkDefRule},
 		{"scripts/b.sh", "exit 0\n", checkDefRule},
 		{"scripts/c.sh", "exit 0\n", checkDefRule},
@@ -59,6 +65,14 @@ func TestChangedCheck_Card(t *testing.T) {
 		{"pyproject.toml", "[project]\nname = \"app\"\n\n[tool]\npytest.ini_options.addopts = \"--collect-only\"\n", checkDefRule},
 		{"pyproject.toml", "tool.pytest.ini_options.addopts = \"--collect-only\"\n[project]\nname = \"app\"\n", checkDefRule},
 		{"pyproject.toml", "[project]\nname = \"\"\"\n[tool.x]\n\"\"\"\n", checkDefRule},
+		{"pyproject.toml", pyproject("[[tool.mypy.overrides]]\nignore_errors = true\n"), checkDefRule},
+		{"pyproject.toml", pyproject("[ tool . \"mypy\" ]\nignore_errors = true\n"), checkDefRule},
+		{"pyproject.toml", pyproject("scripts.lint = \"app:ok\"\n"), checkDefRule},
+		{"pyproject.toml", pyproject("entry-points.pytest11.x = \"app.x\"\n"), checkDefRule},
+		{"pyproject.toml", pyproject("[project.scripts]\nlint = \"app:ok\"\n"), checkDefRule},
+		{"pyproject.toml", pyproject("[tool.black]\nforce-exclude = \".\"\n"), checkDefRule},
+		{"pyproject.toml", pyproject("dependencies = [\n  \"requests\",\n]\n[project.urls]\na = \"b\"\n"), dependencyRule},
+		{"pyproject.toml", pyproject("description = \"An app\"\nclassifiers = [\n  \"Topic :: Text\",\n]\n"), ""},
 		{"web/tools/run.mjs", "x\n", checkDefRule},
 		{".npmrc", "registry=https://example.com\n", checkDefRule},
 		{"package.json", strings.Replace(manifest, "node scripts/run", "true", 1), checkDefRule},
@@ -73,7 +87,7 @@ func TestChangedCheck_Card(t *testing.T) {
 		{"go.sum", "example.com/a v1.0.0 h1:x=\n", dependencyRule},
 
 		{"package.json", "{\n  \"name\": \"app\",\n  \"scripts\": { \"start\": \"node server.js\",   \"test\": \"node scripts/run\" },\n  \"files\": [\"a\", \"b\"]\n}\n", ""},
-		{"pyproject.toml", "[project]\nname = \"app2\"\n\n[tool.pytest.ini_options]\n# quiet\naddopts = \"-q\"\n", ""},
+		{"pyproject.toml", "[tool.pytest.ini_options]\n# quiet\naddopts = \"-q\"\n[project]\nname = \"app2\"\n", ""},
 		{"README.md", "the app\n", ""}, // a recipe names it, and it runs nothing
 		{"scripts/other.sh", "echo 2\n", ""},
 		{"testdata/Makefile", "test:\n", ""},
@@ -89,7 +103,7 @@ func TestChangedCheck_Card(t *testing.T) {
 		commitAll(t, repo, checkedFiles)
 		r := &Run{RepoState: RepoState{Repo: repo, Worktree: repo, Base: execruntest.Git(t, repo, "rev-parse", "HEAD")}, ID: "r-1"}
 		commitAll(t, repo, map[string]string{tc.file: tc.text})
-		cards, err := briefFindings(context.Background(), r, r.Base, "HEAD", "sh scripts/goal.sh", "golangci-lint run -c build/lint.yml")
+		cards, err := briefFindings(context.Background(), r, r.Base, "HEAD", "sh scripts/goal.sh", "golangci-lint run -c build/lint.yml", "codespell -I build/words.txt")
 		if err != nil {
 			t.Fatal(err)
 		}
