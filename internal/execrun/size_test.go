@@ -348,7 +348,7 @@ var commandFiles = map[string]string{
 		"install-check: test\n\techo\nlint fmt:\n\tgolangci-lint run   # all of it\ndeploy:\n\tscp x y:\n",
 	".github/workflows/ci.yml": "on: push\njobs:\n  t:\n    steps:\n      - run: CGO_ENABLED=1 go test -race ./...\n      - run: |\n          make test\n          make lint\n          make fmt\n          make deploy\n" +
 		"          make install-check\n          make test deploy\n          npm run test:unit\n          npm run ship\n          npm run test:gone\n          npm test\n          go vet ./... && go install .\n" +
-		"          go test ./... && ./ship.sh\n          go build -o app release\n",
+		"          go test ./... && ./ship.sh\n          go build -o app release\n          FOO=bar  pytest -q\n          GOFLAGS=-mod=mod go list\n",
 	"CLAUDE.md":    "Run it with `GOWORK=off`. First `go install .`, or `make install`.\n\n```sh\n$ go vet ./...\ncurl example.com\n```\n",
 	"README.md":    "Use `go build ./cmd/app` or `pytest -q`.\n",
 	"package.json": `{"scripts": {"test:unit": "vitest", "ship": "x", "test": "vitest"}}`,
@@ -368,7 +368,7 @@ func TestSmallGoal_RunsOnlyKnownCommands(t *testing.T) {
 	for _, cmd := range []string{
 		"go test ./...", "GOWORK=off go test ./...", "go test -race ./...", "CGO_ENABLED=1 go test -race ./...", "golangci-lint run",
 		"go vet ./...", "go build ./cmd/app", "pytest -q", "make test", "make lint", "npm run test:unit", "npm test",
-		"./scripts/check.sh", "GOWORK=off ./scripts/check.sh", "A=1 ./b.sh",
+		"./scripts/check.sh", "GOWORK=off ./scripts/check.sh", "A=1 ./b.sh", "FOO=bar pytest -q", "GOWORK=off CGO_ENABLED=1 go vet ./...",
 	} {
 		if why := k.refuses(cmd, kept); why != "" {
 			t.Errorf("%q is refused: %s", cmd, why)
@@ -382,6 +382,8 @@ func TestSmallGoal_RunsOnlyKnownCommands(t *testing.T) {
 		"go build -o app release",    // only the word does
 		"go test ./...; rm -rf /", "go test ./... | tee x", "go test ./... > x", "go test $(x)", "go test `x`", "go test ./...\nrm x", "go test ./... &",
 		"./scripts/check.sh; rm x", "",
+		// The files hold each word, on another command.
+		"GOFLAGS=-mod=mod go test ./...", "FOO=bar make test", "GOWORK=off FOO=bar pytest -q", "FOO=bar ./scripts/check.sh", "GOWORK=/tmp/go.work go test ./...",
 	} {
 		if k.refuses(cmd, kept) == "" {
 			t.Errorf("%q is let through", cmd)

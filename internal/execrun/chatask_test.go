@@ -143,6 +143,9 @@ func TestChatMerge_YesMerges(t *testing.T) {
 		answered <- s.store.AnswerInChat(s.id, q.ID, mergeIt, "yes, go ahead")
 	}()
 	_, _, err := s.call(true)
+	for errors.Is(err, ErrActive) { // the look above held the lock at that moment
+		_, _, err = s.call(true)
+	}
 	if aerr := <-answered; aerr != nil || err != nil {
 		t.Fatalf("answer: %v, run: %v", aerr, err)
 	}

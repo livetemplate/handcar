@@ -21,7 +21,7 @@ type Measured struct {
 	// kindGenerated), and LeftLines their changed lines.
 	Left      map[string]int
 	LeftLines int
-	// Dependencies are the lines that add one, and Binary the files whose
+	// Dependencies are the lines that add one and the lock files, and Binary the files whose
 	// change nobody can read as lines.
 	Dependencies, Binary []string
 }
@@ -164,6 +164,10 @@ func countChange(files []fileChange, generated map[string]bool) Measured {
 	}
 	for _, f := range files {
 		if leftOut(f.path, nil) != "" {
+			continue
+		}
+		if isLockFile(f.path) {
+			m.Dependencies = append(m.Dependencies, f.path)
 			continue
 		}
 		for _, l := range f.added {
