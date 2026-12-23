@@ -12,7 +12,6 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
-	"crypto/subtle"
 	_ "embed"
 	"encoding/base64"
 	"encoding/hex"
@@ -34,6 +33,7 @@ import (
 	"github.com/livetemplate/handcar/internal/assets"
 	"github.com/livetemplate/handcar/internal/execrun"
 	"github.com/livetemplate/handcar/internal/library"
+	"github.com/livetemplate/handcar/internal/openlink"
 	"github.com/livetemplate/handcar/internal/proxy"
 	rq "github.com/livetemplate/handcar/internal/review"
 )
@@ -152,8 +152,6 @@ func (s *Server) current(r *execrun.Run) (review, bool) {
 
 func (s *Server) cookie() string { return "handcar-run-" + digest(s.Token) }
 
-func equal(a, b string) bool { return subtle.ConstantTimeCompare([]byte(a), []byte(b)) == 1 }
-
 // sameOrigin reports whether a request that changes something, or opens a
 // socket, comes from a page of this server. The pages' "same-origin"
 // referrer policy keeps the Origin on a form they post: "no-referrer" made it
@@ -171,19 +169,12 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Referrer-Policy", "same-origin")
 	reading := r.Method == http.MethodGet || r.Method == http.MethodHead
 	upgrade := r.Header.Get("Upgrade") != ""
-	if c, err := r.Cookie(s.cookie()); err != nil || !equal(c.Value, s.Token) {
-		q := r.URL.Query()
-		if !reading || !equal(q.Get("token"), s.Token) {
-			http.Error(w, "Forbidden: open the run's address as handcar printed it.", http.StatusForbidden)
-			return
-		}
-		http.SetCookie(w, &http.Cookie{Name: s.cookie(), Value: s.Token, Path: "/", HttpOnly: true, SameSite: http.SameSiteStrictMode})
-		q.Del("token")
-		dest := "/" + strings.TrimLeft(r.URL.EscapedPath(), "/")
-		if rest := q.Encode(); rest != "" {
-			dest += "?" + rest
-		}
-		http.Redirect(w, r, dest, http.StatusSeeOther)
+	admitted, answered := openlink.Admit(w, r, s.cookie(), s.Token)
+	if answered {
+		return
+	}
+	if !admitted {
+		http.Error(w, "Forbidden: open the run's address as handcar printed it.", http.StatusForbidden)
 		return
 	}
 	if (!reading || upgrade) && !sameOrigin(r) {

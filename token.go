@@ -12,6 +12,7 @@ import (
 	"os"
 	"strings"
 
+	"github.com/livetemplate/handcar/internal/openlink"
 	"github.com/livetemplate/handcar/internal/proxy"
 )
 
@@ -74,34 +75,18 @@ func (t launchToken) url(base string) string {
 	return u.String()
 }
 
-// guard admits a request that carries the token, by cookie or (for a GET or
-// HEAD) in the query, and refuses everything else with 403. A query token is
-// swapped for the cookie with a 303 to the same URL minus the token, so the
-// token leaves the address bar at once.
+// guard admits a request that carries the token's cookie, turns the printed
+// link into that cookie (openlink.Admit), and refuses everything else with 403.
 func (t launchToken) guard(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if c, err := r.Cookie(t.cookie); err == nil && equal(c.Value, t.value) {
+		admitted, answered := openlink.Admit(w, r, t.cookie, t.value)
+		switch {
+		case answered:
+		case admitted:
 			next.ServeHTTP(w, r)
-			return
+		default:
+			http.Error(w, "Forbidden: open the URL handcar printed; it carries this session's token.", http.StatusForbidden)
 		}
-		if q := r.URL.Query(); readOnly(r) && equal(q.Get(tokenParam), t.value) {
-			http.SetCookie(w, &http.Cookie{
-				Name:     t.cookie,
-				Value:    t.value,
-				Path:     "/",
-				HttpOnly: true,
-				SameSite: http.SameSiteStrictMode,
-			})
-			q.Del(tokenParam)
-			// One leading slash: "//host/x" would redirect off-site.
-			dest := "/" + strings.TrimLeft(r.URL.EscapedPath(), "/")
-			if rest := q.Encode(); rest != "" {
-				dest += "?" + rest
-			}
-			http.Redirect(w, r, dest, http.StatusSeeOther)
-			return
-		}
-		http.Error(w, "Forbidden: open the URL handcar printed; it carries this session's token.", http.StatusForbidden)
 	})
 }
 

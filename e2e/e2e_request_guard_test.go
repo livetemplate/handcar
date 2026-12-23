@@ -90,6 +90,59 @@ func TestE2E_TokenRequired(t *testing.T) {
 	}
 }
 
+// A link tapped in another site or app: the browser keeps the SameSite=Strict
+// cookie from that whole navigation, redirects included. The review must open
+// all the same, and open again on a reload.
+func TestE2E_LinkFromAnotherSiteOpens(t *testing.T) {
+	p := bootChromeAgainstRepo(t, setupFixtureRepo(t), 1200, 800)
+	diag := captureDiag(t, p)
+	base := baseURL(p.url)
+
+	other := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/html")
+		fmt.Fprintf(w, "<!doctype html><title>chat</title><a id=\"review\" href=\"%s\">review</a> <a id=\"bare\" href=\"%s/\">bare</a>", p.url, base)
+	}))
+	defer other.Close()
+	// localhost and 127.0.0.1 are two sites; ports do not count.
+	chat := strings.Replace(other.URL, "127.0.0.1", "localhost", 1)
+
+	ctx, cancel := within(p, 60*time.Second)
+	defer cancel()
+	p.ctx = ctx
+	open := func(link string) {
+		t.Helper()
+		if err := chromedp.Run(ctx, chromedp.Navigate(chat), chromedp.Click(link, chromedp.ByQuery)); err != nil {
+			t.Fatalf("tap %s: %v%s", link, err, diag())
+		}
+	}
+	// The page changes under the check, so an error only means "not yet".
+	eventually := func(expr, what string) {
+		t.Helper()
+		for end := time.Now().Add(15 * time.Second); time.Now().Before(end); time.Sleep(100 * time.Millisecond) {
+			var ok bool
+			if chromedp.Run(ctx, chromedp.Evaluate(expr, &ok)) == nil && ok {
+				return
+			}
+		}
+		var loc string
+		_ = chromedp.Run(ctx, chromedp.Location(&loc))
+		t.Fatalf("%s: never; at %s%s", what, loc, diag())
+	}
+	reviewOpen := `location.href.split('#')[0] === '` + base + `/' && !!document.querySelector('header.bar')`
+
+	open("#review")
+	eventually(reviewOpen, "the link from another site opens the review")
+	if err := chromedp.Run(ctx, chromedp.Reload()); err != nil {
+		t.Fatalf("reload: %v%s", err, diag())
+	}
+	eventually(reviewOpen, "the review opens again on a reload")
+
+	// The cookie stays Strict: with it in the browser, another site's link
+	// that carries no token still gets nothing.
+	open("#bare")
+	eventually(`document.body.textContent.includes('`+tokenRefused+`')`, "a link with no token is refused")
+}
+
 // A page on another port of the same host is same-site, so the browser sends
 // the cookie with its request: the origin check is what refuses the action.
 func TestE2E_CrossOriginActionBlocked(t *testing.T) {
