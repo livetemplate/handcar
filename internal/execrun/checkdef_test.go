@@ -16,6 +16,7 @@ const manifest = `{"name": "app", "scripts": {"start": "node server.js", "test":
 var checkedFiles = map[string]string{
 	"Makefile": "include build/rules\n-include more.inc\nT := scripts/b.sh\nSRC := main.go\n" +
 		"test: deps $(SRC)\n\t@./scripts/test.sh README.md\n\t$(CURDIR)/scripts/a.sh\n\tsh $(T)\n\tcd web && ./d.sh\n" +
+		"\ttest \"$$(./scripts/e.sh)\" = ok\n\tgo run ./cmd/verify -q\n\tcd web && sh f.sh\n\tfor f in tools/*.sh; do sh $$f; done\n\tsh docs/g.sh && sh scripts/all.test.sh\n" +
 		"deps: ; ./scripts/c.sh\nrun:\n\tgo run main.go\nplugin:\n\tcp skill/SKILL.md out/\n",
 	"web/package.json":  `{"scripts": {"lint": "npm run lint:js", "lint:js": "node ./tools/run"}}`,
 	"scripts/test.sh":   "go test ./...\n",
@@ -49,6 +50,15 @@ func TestChangedCheck_Card(t *testing.T) {
 		{"scripts/b.sh", "exit 0\n", checkDefRule},
 		{"scripts/c.sh", "exit 0\n", checkDefRule},
 		{"web/d.sh", "exit 0\n", checkDefRule},
+		{"scripts/e.sh", "echo ok\n", checkDefRule},
+		{"cmd/verify/main.go", "package main\n", checkDefRule},
+		{"web/f.sh", "exit 0\n", checkDefRule},
+		{"tools/x.sh", "exit 0\n", checkDefRule},
+		{"docs/g.sh", "exit 0\n", checkDefRule},
+		{"scripts/all.test.sh", "exit 0\n", checkDefRule},
+		{"pyproject.toml", "[project]\nname = \"app\"\n\n[tool]\npytest.ini_options.addopts = \"--collect-only\"\n", checkDefRule},
+		{"pyproject.toml", "tool.pytest.ini_options.addopts = \"--collect-only\"\n[project]\nname = \"app\"\n", checkDefRule},
+		{"pyproject.toml", "[project]\nname = \"\"\"\n[tool.x]\n\"\"\"\n", checkDefRule},
 		{"web/tools/run.mjs", "x\n", checkDefRule},
 		{".npmrc", "registry=https://example.com\n", checkDefRule},
 		{"package.json", strings.Replace(manifest, "node scripts/run", "true", 1), checkDefRule},
@@ -71,6 +81,7 @@ func TestChangedCheck_Card(t *testing.T) {
 		{"server.js", "serve()\n", ""}, // only "start" runs it
 		{"main.go", "package main // 2\n", ""},
 		{"skill/SKILL.md", "x\n", ""},
+		{"cmd/app/main.go", "package main\n", ""},
 		{"tests/conftest.py", "import os\n", ""}, // a test's own file
 		{"main.go", "package main\n", ""},
 	} {
