@@ -1044,19 +1044,6 @@ can accept or reject it. Do not modify files directly.">Fix grammar &amp; spelli
   
   <p class="kbd-help-usage"><a href="/_usage" target="_blank" rel="noopener">Open the usage guide ↗</a></p>
 </div>
-<div
-  class="share-backdrop"
-  lvt-on:click="closeShare"
-  aria-hidden="true"
-></div>
-<div
-  class="share-modal"
-  role="dialog"
-  aria-label="Share this review"
-  aria-modal="true"
->
-  
-</div>
 
 
 <div
@@ -1082,6 +1069,19 @@ can accept or reject it. Do not modify files directly.">Fix grammar &amp; spelli
 </footer>
 
 
+<div
+  class="share-backdrop"
+  lvt-on:click="closeShare"
+  aria-hidden="true"
+></div>
+<div
+  class="share-modal"
+  role="dialog"
+  aria-label="Share this review"
+  aria-modal="true"
+>
+  
+</div>
 
 
 <dialog id="confirm-quit"><article><header><strong>Quit handcar?</strong></header><p><small>Stops the handcar server and closes the review. Saved comments are already written to the CSV; this can't be undone from the browser.</small></p><footer>

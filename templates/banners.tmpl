@@ -105,8 +105,8 @@
 </div>
 {{end}}
 {{- end -}}
-{{define "statusBanners" -}}
-{{if .Quitting}}
+{{/* The review is over, or its server is stopping: on the live-site-only page too. */}}
+{{define "endedBanner"}}{{if .Quitting}}
 <div class="banner-stopping" role="status">
   Server stopping… you can close this tab.
 </div>
@@ -118,7 +118,10 @@
 </div>
 {{end}}
 
-{{if .Flash}}
+{{end}}
+
+{{define "statusBanners" -}}
+{{template "endedBanner" $}}{{if .Flash}}
 <div
   class="toast flash-toast"
   role="status"

@@ -203,9 +203,9 @@ file and jumps to the line, revealing it even if it's inside a folded region.
 Someone on your network can review with you, in the same session.
 
 1. Open **Settings** in the toolbar and choose **Share review**. On a phone it is
-   in the ⋯ menu.
+   in the ⋯ menu. In a review of a live site alone, it is **Share** in the top bar.
 2. Type their name and tap **Get link**.
-3. Copy the link and send it to them.
+3. Copy the link with the button beside it, and send it to them.
 
 Their comments show up on your page as they save them, under the name you typed.
 Yours show up on theirs. Your agent works on both the same way.

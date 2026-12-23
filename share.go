@@ -24,6 +24,9 @@ import (
 // a review listens.
 type sharing struct {
 	bindHost, publicURL string
+	// needsSite: the review is of the live site alone, so an address that
+	// cannot show the site gets no link.
+	needsSite bool
 
 	mu     sync.Mutex
 	guests []guest
@@ -88,14 +91,16 @@ func (s *sharing) addSite(srv *http.Server, port int) {
 	defer s.mu.Unlock()
 	s.site.srv, s.site.port = srv, port
 	for ip := range s.page.on {
-		s.listenSite(ip)
+		_ = s.listenSite(ip)
 	}
 }
 
-func (s *sharing) listenSite(ip string) {
-	if err := s.site.listen(ip, false); err != nil {
+func (s *sharing) listenSite(ip string) error {
+	err := s.site.listen(ip, false)
+	if err != nil {
 		slog.Warn("the live site is not shared at this address", "addr", ip, "err", err)
 	}
+	return err
 }
 
 // share returns name's link, made now unless they already have one. It is the
@@ -170,7 +175,10 @@ func (s *sharing) bases() ([]review.ShareLink, error) {
 				failed = err
 				continue
 			}
-			s.listenSite(ip)
+			if err := s.listenSite(ip); err != nil && s.needsSite {
+				failed = err
+				continue
+			}
 			port = s.page.on[ip]
 		}
 		out = append(out, at(ip, port, network(a)))

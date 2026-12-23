@@ -73,6 +73,29 @@ func TestE2E_ShareReview(t *testing.T) {
 		t.Errorf("the dialog does not fit a phone%s", diag())
 	}
 	shareShot(t, owner, "share-dialog-phone.png")
+	// Copy, on a page over plain http: the clipboard API is not there.
+	plain := strings.Split(link, "?")[0] + "?token=" + readyToken(owner.url)
+	var copied struct {
+		Secure bool
+		Text   string
+	}
+	run(owner, "open the owner's page at the private address", chromedp.EmulateViewport(1200, 800), chromedp.Navigate(plain),
+		chromedp.WaitVisible(`#files-drawer button.file-btn`, chromedp.ByQuery))
+	waitLive(t, owner, "the owner's page at the private address", diag)
+	run(owner, "open Share there", chromedp.Click(`.tb-prefs .tb-menu-trigger`, chromedp.ByQuery),
+		chromedp.WaitVisible(`.tb-prefs button[name="openShare"]`, chromedp.ByQuery),
+		chromedp.Click(`.tb-prefs button[name="openShare"]`, chromedp.ByQuery),
+		chromedp.WaitVisible(`.share-copy`, chromedp.ByQuery),
+		chromedp.Evaluate(`document.addEventListener('copy', () => { window.copiedText = document.activeElement.value }); 0`, nil),
+		chromedp.Click(`.share-copy`, chromedp.ByQuery),
+		// A render in the same moment: it must leave the mark alone.
+		chromedp.Evaluate(`document.querySelector('.tb-prefs button[name="cycleTheme"]').click()`, nil))
+	waitFor(owner, `!!document.querySelector('.theme-root[data-mode]') && !!document.querySelector('.share-copy[data-copied]')`, "the button says copied, across a render")
+	shareShot(t, owner, "share-copied.png")
+	run(owner, "read what was copied", chromedp.Evaluate(`({Secure: isSecureContext, Text: window.copiedText || ''})`, &copied))
+	if copied.Secure || copied.Text != link {
+		t.Errorf("copied %+v; want %q from a page that is not a secure context%s", copied, link, diag())
+	}
 	run(owner, "close it", chromedp.EmulateViewport(1200, 800), chromedp.KeyEvent("\x1b"))
 	waitFor(owner, `!document.querySelector('.share-modal.is-open')`, "Esc closes the dialog")
 
@@ -146,6 +169,101 @@ func TestE2E_ShareReview(t *testing.T) {
 	// Sara may end the review. The owner's page says who did.
 	run(sara, "end the review", chromedp.Click(`.queue-trigger`, chromedp.ByQuery),
 		chromedp.WaitVisible(`.queue-end-btn`, chromedp.ByQuery), chromedp.Click(`.queue-end-btn`, chromedp.ByQuery),
+		chromedp.WaitVisible(`#confirm-end-session button[name="endSession"]`, chromedp.ByQuery),
+		chromedp.Click(`#confirm-end-session button[name="endSession"]`, chromedp.ByQuery))
+	waitFor(owner, `(document.querySelector('.banner-stopping')?.textContent || '').includes('Session ended by Sara')`, "the owner is told who ended it")
+}
+
+// A review of a live site alone, shared: the site runs on this machine's
+// loopback, and Sara reaches it, clicks around in it and comments on it through
+// her link.
+func TestE2E_ShareLiveSite(t *testing.T) {
+	app := newLiveApp(t)
+	owner := bootChromeExternal(t, app.srv.URL, 1200, 900, "--agent")
+	ownerDiag := captureDiag(t, owner)
+	sara := &runningPrereview{t: t, repo: owner.repo, store: owner.store, binary: owner.binary,
+		cmd: owner.cmd, stderr: owner.stderr, ctx: freshBrowser(t)}
+	ctx, cancel := within(sara, 90*time.Second)
+	t.Cleanup(cancel)
+	sara.ctx = ctx
+	saraDiag := captureDiag(t, sara)
+	diag := func() string { return "\n=== owner ===" + ownerDiag() + "\n=== Sara ===" + saraDiag() }
+	run := func(p *runningPrereview, what string, actions ...chromedp.Action) {
+		t.Helper()
+		if err := chromedp.Run(p.ctx, actions...); err != nil {
+			t.Fatalf("%s: %v%s", what, err, diag())
+		}
+	}
+	waitFor := func(p *runningPrereview, js, what string) {
+		t.Helper()
+		waitJSTrueDiag(t, p.ctx, js, 15*time.Second, what, diag)
+	}
+
+	annotateRegion(t, owner, "the owner's box", diag)
+	var link string
+	run(owner, "share", chromedp.Click(`.bar-external button[name="openShare"]`, chromedp.ByQuery),
+		chromedp.WaitVisible(`#share-name`, chromedp.ByQuery),
+		chromedp.SendKeys(`#share-name`, "Sara", chromedp.ByQuery),
+		chromedp.Click(`button[name="shareReview"]`, chromedp.ByQuery),
+		chromedp.WaitVisible(`.share-link code`, chromedp.ByQuery),
+		chromedp.Text(`.share-link code`, &link, chromedp.ByQuery))
+	if strings.Contains(link, "127.0.0.1") {
+		t.Fatalf("Sara's link is this machine's own: %q", link)
+	}
+	waitFor(owner, `document.querySelector('#share-name').value === ''`, "the name box is empty for the next person")
+	shareShot(t, owner, "share-live-dialog.png")
+	run(owner, "close it", chromedp.Click(`button[name="closeShare"]`, chromedp.ByQuery))
+	waitFor(owner, `!document.querySelector('.share-modal.is-open')`, "the dialog closes")
+
+	// Sara's frame shows the site, at the address she reached.
+	sara.url = link
+	before := app.hitCount("/")
+	annotateRegion(t, sara, "a box from Sara", diag)
+	if app.hitCount("/") == before {
+		t.Errorf("Sara's page never reached the site%s", diag())
+	}
+	var page struct {
+		Host, Frame, Who string
+		Share            bool
+	}
+	run(sara, "read Sara's page", chromedp.Evaluate(`({Host: location.hostname, Frame: new URL(document.querySelector('.ext-frame').src).hostname,
+		Who: document.querySelector('.ext-person')?.textContent || '', Share: !!document.querySelector('[name="openShare"]')})`, &page))
+	if page.Frame != page.Host || page.Who != "Sara" || page.Share {
+		t.Errorf("Sara's page: %+v; want the site at her page's host, her name, no Share%s", page, diag())
+	}
+
+	// Each sees both boxes, named, and may change only their own.
+	card := func(body, author string, mine bool) string {
+		return `[...document.querySelectorAll('.ext-anno')].some(c => c.textContent.includes(` + jsStr(body) + `) &&
+			(c.querySelector('.comment-author')?.textContent || '') === ` + jsStr(author) + ` &&
+			!!c.querySelector('[name="editComment"]') === ` + map[bool]string{true: "true", false: "false"}[mine] + ` &&
+			!!c.querySelector('[name="deleteComment"]') === ` + map[bool]string{true: "true", false: "false"}[mine] + `)`
+	}
+	waitFor(owner, card("a box from Sara", "Sara", false), "the owner sees Sara's box live, named")
+	waitFor(owner, card("the owner's box", "", true), "the owner's own box has no name")
+	waitFor(sara, card("the owner's box", "owner", false), "Sara sees the owner's box")
+	waitFor(sara, card("a box from Sara", "Sara", true), "Sara's own box")
+	shareShot(t, owner, "share-live-owner.png")
+
+	// The marker of someone else's box shows it; it opens no editor.
+	run(owner, "tap Sara's marker", chromedp.Evaluate(`[...document.querySelectorAll('.pin-btn')].find(b => b.title.includes('a box from Sara')).click()`, nil))
+	waitFor(owner, `!!document.querySelector('.pin-layer .area-overlay.is-focused') && !document.querySelector('.composer')`, "the box is shown, with no editor")
+	waitFor(owner, `(document.querySelector('.ext-sidebar.is-open .ext-anno.is-focused')?.textContent || '').includes('a box from Sara')`, "and its comment beside it")
+	shareShot(t, owner, "share-live-marker.png")
+
+	run(sara, "a phone", chromedp.EmulateViewport(390, 844), chromedp.Sleep(300*time.Millisecond))
+	shareShot(t, sara, "share-live-phone-guest.png")
+	run(owner, "a phone", chromedp.EmulateViewport(390, 844), chromedp.Sleep(300*time.Millisecond))
+	shareShot(t, owner, "share-live-phone-owner.png")
+	for who, p := range map[string]*runningPrereview{"owner": owner, "Sara": sara} {
+		var wide bool
+		run(p, "measure the bar", chromedp.Evaluate(`[...document.querySelectorAll('.bar-external button, .ext-person')].some(b => { const r = b.getBoundingClientRect(); return r.width > 0 && (r.right > innerWidth + 1 || r.left < 0); })`, &wide))
+		if wide {
+			t.Errorf("%s: a control is off a phone's screen%s", who, diag())
+		}
+	}
+
+	run(sara, "end the review", chromedp.Click(`button[commandfor="confirm-end-session"]`, chromedp.ByQuery),
 		chromedp.WaitVisible(`#confirm-end-session button[name="endSession"]`, chromedp.ByQuery),
 		chromedp.Click(`#confirm-end-session button[name="endSession"]`, chromedp.ByQuery))
 	waitFor(owner, `(document.querySelector('.banner-stopping')?.textContent || '').includes('Session ended by Sara')`, "the owner is told who ended it")

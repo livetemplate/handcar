@@ -29,6 +29,7 @@ import {
   teardownURLHashForRoot,
   teardownViewportReportForRoot,
 } from "./directives";
+import { handleCopyDirectives } from "./copy";
 import { handleEditorDirectives, teardownEditorForRoot } from "./editor";
 import { mermaidHandler } from "./mermaid";
 import { handleResizeDirectives, teardownResizeForRoot } from "./resize";
@@ -114,6 +115,11 @@ export const handlers: LowLevelHandler[] = [
     selectors: ["[lvt-spy]"],
     setup: ({ scanRoot }) => setupSpy(scanRoot),
     teardown: (root) => teardownSpy(root),
+  },
+  {
+    name: "lvt-fx:copy",
+    selectors: ["[lvt-fx\\:copy]"],
+    setup: ({ scanRoot }) => handleCopyDirectives(scanRoot),
   },
 ];
 

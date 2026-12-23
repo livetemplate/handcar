@@ -437,13 +437,29 @@
       </fieldset>
     </form>
   </footer></article></dialog>
+=== endedBanner ===
+{{if .Quitting}}
+<div class="banner-stopping" role="status">
+  Server stopping… you can close this tab.
+</div>
+{{end}}
+
+{{if .SessionEnded}}
+<div class="banner-stopping" role="status">
+  {{if .RunStep}}{{if .SessionApproved}}{{with .NextStep}}{{.}}: the agent goes on. {{else}}Approved: the agent goes on. {{end}}{{end}}<a href="/_run/">Open the run's timeline</a>{{else}}{{if .SessionApproved}}{{with .NextStep}}{{.}}: the agent goes on. {{else}}Approved: the agent goes on. {{end}}{{end}}Session ended{{with .EndedBy}} by {{.}}{{end}} — Claude has been notified. You can close this tab.{{end}}
+</div>
+{{end}}
+
+
 === explainButton ===
 {{if $.ExplainPending}}<span class="request-pending" title="The request is queued — the agent will answer shortly">Walkthrough requested…</span>{{else}}<form method="POST" style="margin:0"><button type="submit" name="requestExplain" class="outline" title="Ask the agent to walk you through the whole change">{{if $.HasExplanation}}Explain again{{else}}Explain this change{{end}}</button></form>{{end}}
 === externalBody ===
 
 <header class="bar bar-external">
   <span class="ext-target">handcar · annotating <code>{{.TargetURL}}</code>{{if .CurrentURL}} <span class="ext-page">{{.CurrentURL}}</span>{{end}}</span>
-  <span class="bar-actions">{{template "regionToggle" $}}<form method="POST" style="margin:0">
+  <span class="bar-actions">{{template "regionToggle" $}}{{if .CanShare}}<form method="POST" style="margin:0">
+      <button type="submit" name="openShare" class="outline secondary share-btn" title="Give someone on your network a link to this review" aria-label="Share review">{{template "iconShare"}}<span class="share-word">Share</span></button>
+    </form>{{end}}{{with .Person}}<small class="ext-person" title="You comment as {{.}}">{{.}}</small>{{end}}<form method="POST" style="margin:0">
       <button type="submit" name="toggleAnnotations" class="outline secondary anno-toggle" aria-pressed="{{if .AnnoDrawerOpen}}true{{else}}false{{end}}" title="Show/hide annotations">💬 {{len $.AllRegionComments}}</button>
     </form>{{if .AgentMode}}
     <form method="POST" style="margin:0">
@@ -454,7 +470,7 @@
       <button type="button" command="show-modal" commandfor="confirm-quit" class="contrast" title="Stop the handcar server">Quit</button>
     </form>{{end}}</span>
 </header>
-<div class="banner-slot" data-key="banners">{{template "skillNotice" $}}</div><div class="layout layout-external" data-key="layout">
+<div class="banner-slot" data-key="banners">{{template "endedBanner" $}}{{template "skillNotice" $}}</div><div class="layout layout-external" data-key="layout">
   <main class="viewer ext-viewer">
 {{template "liveStage" $}}
   </main>
@@ -462,17 +478,17 @@
     <header class="ext-sidebar-head"><strong>Annotations ({{len $.AllRegionComments}})</strong><form method="POST" style="margin:0">
         <button type="submit" name="toggleAnnotations" class="outline secondary close-btn" aria-label="Close annotations">{{template "iconClose16"}}</button>
       </form></header>
-    <div class="ext-sidebar-body">{{range $.AllRegionComments}}<div class="inline-comment ext-anno{{if .Resolved}} is-resolved{{end}}{{if eq $.FocusedCommentID .ID}} is-focused{{end}}" data-key="{{.ID}}" lvt-fx:animate="fade"><form method="POST" class="anno-locate-form">
+    <div class="ext-sidebar-body">{{range $.AllRegionComments}}<div class="inline-comment ext-anno{{if .Resolved}} is-resolved{{end}}{{if eq $.FocusedCommentID .ID}} is-focused{{end}}" data-key="{{.ID}}" lvt-fx:animate="fade"{{if eq $.ScrollToCommentID .ID}} lvt-fx:scroll="into-view"{{end}}><form method="POST" class="anno-locate-form">
           <input type="hidden" name="id" value="{{.ID}}">
-          <button type="submit" name="focusComment" class="anno-locate" title="Locate this region on the page"><span class="ext-page-link">📍 {{.URL}}</span>{{if .Resolved}} · <small class="resolved-badge">resolved</small>{{end}}{{if .Processed}} · {{template "processedBadge"}}{{end}}{{if eq (index $.CommentQueueStates .ID) "answered"}} · {{template "answeredBadge"}}{{end}}{{if eq .QueueState "queued"}} · {{template "queuedBadge"}}{{end}}{{if index $.AwaitingAgent .ID}} · {{template "awaitingBadge"}}{{end}}<span class="anno-body">{{.Body}}</span></button>
+          <button type="submit" name="focusComment" class="anno-locate" title="Locate this region on the page">{{template "byline" .}}<span class="ext-page-link">📍 {{.URL}}</span>{{if .Resolved}} · <small class="resolved-badge">resolved</small>{{end}}{{if .Processed}} · {{template "processedBadge"}}{{end}}{{if eq (index $.CommentQueueStates .ID) "answered"}} · {{template "answeredBadge"}}{{end}}{{if eq .QueueState "queued"}} · {{template "queuedBadge"}}{{end}}{{if index $.AwaitingAgent .ID}} · {{template "awaitingBadge"}}{{end}}<span class="anno-body">{{.Body}}</span></button>
         </form>{{template "thread" (index $.ThreadViews .ID)}}{{if eq $.ReplyingID .ID}}{{template "replyForm" $}}{{end}}<div class="ic-actions">
     <form method="POST">
       <input type="hidden" name="id" value="{{.ID}}">
       <button type="submit" name="toggleResolved" class="outline">{{if .Resolved}}Reopen{{else}}Resolve{{end}}</button>
-    </form>{{if ne $.ReplyingID .ID}}{{template "replyButton" .}}{{end}}{{if not .Resolved}}<form method="POST">
+    </form>{{if ne $.ReplyingID .ID}}{{template "replyButton" .}}{{end}}{{if not (or .Resolved .NotMine)}}<form method="POST">
       <input type="hidden" name="id" value="{{.ID}}">
       <button type="submit" name="editComment" class="outline">Edit</button>
-    </form>{{end}}<button type="button" class="secondary outline" command="show-modal" commandfor="confirm-delete-{{.ID}}">Delete</button>{{template "deleteDialogTagged" .}}</div></div>{{else}}<p class="empty"><small>No annotations yet — tap Annotate, then drag a box on the page.</small></p>{{end}}</div>
+    </form>{{end}}{{if not .NotMine}}<button type="button" class="secondary outline" command="show-modal" commandfor="confirm-delete-{{.ID}}">Delete</button>{{template "deleteDialogTagged" .}}{{end}}</div></div>{{else}}<p class="empty"><small>No annotations yet — tap Annotate, then drag a box on the page.</small></p>{{end}}</div>
   </aside>
 </div>
 <footer class="app-footer" role="contentinfo"><small>handcar{{if ne .Version "dev"}} v{{.Version}}{{end}} · external mode · <code>{{.TargetURL}}</code></small></footer>
@@ -812,7 +828,6 @@
 {{template "tocOverlay" $}}
 
 {{template "kbdHelp" $}}
-{{template "shareDialog" $}}
 
 {{if not .ExternalMode}}
 {{template "searchPalette" $}}
@@ -822,6 +837,7 @@
 </footer>
 {{end}}
 
+{{template "shareDialog" $}}
 
 {{if .AgentMode}}{{template "endSessionDialog" .}}{{template "nextStepDialog" .}}{{end}}
 {{if not .AgentMode}}{{template "quitDialog" .}}{{end}}
@@ -831,6 +847,9 @@
 <script defer src="/handcar-handlers.js"></script>
 </body>
 </html>
+
+
+
 
 
 
@@ -1025,6 +1044,8 @@
 <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2" stroke-linecap="round" fill="none" /></svg>
 === iconComments ===
 <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M4 5h16a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H9l-4 4v-4H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1z" stroke="currentColor" stroke-width="1.6" fill="none" stroke-linejoin="round" /></svg>
+=== iconCopy ===
+<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15H4a1 1 0 0 1-1-1V5a2 2 0 0 1 2-2h9a1 1 0 0 1 1 1v1"/></svg>
 === iconDiff ===
 <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M4 4h7v16H4zM13 4h7v16h-7z" stroke="currentColor" stroke-width="1.6" fill="none" stroke-linejoin="round" /><path d="M6 11h3M6 13h3M16 9v6M14 12h4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" /></svg>
 === iconEdit ===
@@ -1276,7 +1297,7 @@
     <div class="preview-stage ext-stage{{if $.ShowBoxes}} show-boxes{{end}}" lvt-fx:proxy-bridge="setProxyURL" data-page="{{$.CurrentURL}}" data-key="ext-stage"{{with $.FocusedComment}} data-focus-token="{{$.FocusSeq}}" data-focus-url="{{.URL}}" data-focus-y="{{.Area.Y}}"{{end}}>
       
       <iframe class="ext-frame" src="{{.ProxyBaseURL}}" title="Live preview of {{.TargetURL}}" lvt-ignore></iframe>
-      <div class="pin-layer" data-pin-layer data-key="pin-layer">{{range $.RegionComments}}<div class="area-overlay {{index $.AnnotationColors .ID}}{{if .Resolved}} is-resolved{{end}}{{if index $.AgentActedLabels .ID}} is-acted{{end}}{{if eq $.FocusedCommentID .ID}} is-focused{{end}}" data-id="{{.ID}}" data-key="pin-{{.ID}}" style="left:{{.Area.PercentX}};top:{{.Area.PercentY}};width:{{.Area.PercentW}};height:{{.Area.PercentH}};"><button type="button" class="pin-btn" lvt-on:click="{{if $.Combined}}openAnnotations{{else}}editComment{{end}}" data-id="{{.ID}}" title="{{with index $.AgentActedLabels .ID}}{{.}} — {{end}}{{.Body}}" aria-label="{{if $.Combined}}Open{{else}}Edit{{end}} annotation {{index $.AnnotationNumbers .ID}}">{{index $.AnnotationNumbers .ID}}</button>{{if eq $.FocusedCommentID .ID}}{{template "annotationBar" .}}{{end}}</div>{{end}}{{if eq $.CommentMode "region"}}<div class="area-overlay area-overlay-pending" data-key="pin-pending" style="left:{{$.SelectionArea.PercentX}};top:{{$.SelectionArea.PercentY}};width:{{$.SelectionArea.PercentW}};height:{{$.SelectionArea.PercentH}};"></div>{{end}}</div>
+      <div class="pin-layer" data-pin-layer data-key="pin-layer">{{range $.RegionComments}}<div class="area-overlay {{index $.AnnotationColors .ID}}{{if .Resolved}} is-resolved{{end}}{{if index $.AgentActedLabels .ID}} is-acted{{end}}{{if eq $.FocusedCommentID .ID}} is-focused{{end}}" data-id="{{.ID}}" data-key="pin-{{.ID}}" style="left:{{.Area.PercentX}};top:{{.Area.PercentY}};width:{{.Area.PercentW}};height:{{.Area.PercentH}};"><button type="button" class="pin-btn" lvt-on:click="{{if or $.Combined .NotMine}}openAnnotations{{else}}editComment{{end}}" data-id="{{.ID}}" title="{{with index $.AgentActedLabels .ID}}{{.}} — {{end}}{{.Body}}" aria-label="{{if or $.Combined .NotMine}}Open{{else}}Edit{{end}} annotation {{index $.AnnotationNumbers .ID}}">{{index $.AnnotationNumbers .ID}}</button>{{if eq $.FocusedCommentID .ID}}{{template "annotationBar" .}}{{end}}</div>{{end}}{{if eq $.CommentMode "region"}}<div class="area-overlay area-overlay-pending" data-key="pin-pending" style="left:{{$.SelectionArea.PercentX}};top:{{$.SelectionArea.PercentY}};width:{{$.SelectionArea.PercentW}};height:{{$.SelectionArea.PercentH}};"></div>{{end}}</div>
       {{if and .RegionSelectArmed $.LiveShowing}}<div class="region-overlay" lvt-fx:region-select="selectRegion" data-surface="page" data-key="ext-region-overlay"></div>{{end}}
     </div>
     {{if and $.LiveShowing (eq $.CommentMode "region")}}{{template "composer" $}}{{end}}
@@ -1676,7 +1697,7 @@
     </form>
   </div>
   <div class="share-body">
-    <form method="POST" class="share-form" lvt-form:preserve>
+    <form method="POST" class="share-form" data-key="share-form-{{len .Shares}}" lvt-form:preserve>
       <label for="share-name">Reviewer's name</label>
       <div class="share-row">
         <input type="text" id="share-name" name="reviewer" value="{{.ShareDraft}}" maxlength="40" placeholder="Sara" autocomplete="off" required lvt-autofocus {{if .ShareError}}aria-invalid="true" aria-describedby="share-error"{{end}}>
@@ -1687,10 +1708,10 @@
     {{range .Shares}}
     <section class="share-person" data-key="share-{{.Name}}">
       <strong>Link for {{.Name}}</strong>
-      {{range .Links}}<div class="share-link"><small>{{.Network}}</small><code>{{.URL}}</code></div>{{end}}
+      {{range .Links}}<div class="share-link"><small>{{.Network}}</small><div class="share-url"><code>{{.URL}}</code><button type="button" class="outline share-copy" lvt-fx:copy="{{.URL}}" lvt-ignore-attrs title="Copy the link" aria-label="Copy the link"><span class="copy-idle">{{template "iconCopy"}}</span><span class="copy-done" role="status">{{template "iconCheck"}}</span></button></div></div>{{end}}
     </section>
     {{end}}
-    <p class="share-note">{{if .Shares}}Tap a link to select it, then copy it. {{end}}Each link is for one person: whoever opens it can read these files and comments under that name, until this review stops. They cannot edit files or change your settings.</p>
+    <p class="share-note">{{if .Shares}}{{end}}Each link is for one person: whoever opens it can {{if .ExternalMode}}use this site{{else}}read these files{{end}} and comment under that name, until this review stops.{{if not .ExternalMode}} They cannot edit files or change your settings.{{end}}</p>
   </div>
   {{end}}
 </div>
@@ -1782,19 +1803,7 @@
 === sourceBadge ===
 <small class="source-badge" title="Imported from {{.Name}}">{{if .URL}}<a href="{{.URL}}" target="_blank" rel="noopener noreferrer">{{.Name}}</a>{{else}}{{.Name}}{{end}}{{with .Author}} · {{.}}{{end}}</small>
 === statusBanners ===
-{{if .Quitting}}
-<div class="banner-stopping" role="status">
-  Server stopping… you can close this tab.
-</div>
-{{end}}
-
-{{if .SessionEnded}}
-<div class="banner-stopping" role="status">
-  {{if .RunStep}}{{if .SessionApproved}}{{with .NextStep}}{{.}}: the agent goes on. {{else}}Approved: the agent goes on. {{end}}{{end}}<a href="/_run/">Open the run's timeline</a>{{else}}{{if .SessionApproved}}{{with .NextStep}}{{.}}: the agent goes on. {{else}}Approved: the agent goes on. {{end}}{{end}}Session ended{{with .EndedBy}} by {{.}}{{end}} — Claude has been notified. You can close this tab.{{end}}
-</div>
-{{end}}
-
-{{if .Flash}}
+{{template "endedBanner" $}}{{if .Flash}}
 <div class="toast flash-toast" role="status" lvt-fx:auto-click="3000:clearFlash">
   <span class="toast-msg">{{.Flash}}</span>
   <form method="POST" class="toast-dismiss-form">

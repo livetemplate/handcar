@@ -602,6 +602,7 @@ func runExternal(externalURL, outDir, host string, explicitHost bool, port int, 
 	}
 
 	token := newLaunchToken()
+	token.guests = &sharing{bindHost: bindHost, needsSite: true}
 	if err := privateOutput(os.Stdout); err != nil {
 		fmt.Fprintf(os.Stderr, "handcar: %v\n", err)
 	}
@@ -625,6 +626,7 @@ func runExternal(externalURL, outDir, host string, explicitHost bool, port int, 
 		SkillSyncs:   skillSyncs,
 		Emitter:      emitter,
 		ShutdownReq:  shutdownReq,
+		ShareWith:    token.guests.share,
 	}
 	initial := &review.HandcarState{
 		ExternalMode: true,
@@ -653,6 +655,7 @@ func runExternal(externalURL, outDir, host string, explicitHost bool, port int, 
 		return err
 	}
 	uiSrv := &http.Server{Handler: guardedHandler(token, mux, nil), ReadHeaderTimeout: 10 * time.Second}
+	token.guests.serves(uiSrv, uiPort)
 
 	uiURL := fmt.Sprintf("http://%s:%d", bindHost, uiPort)
 	links := runningRecord{PID: os.Getpid(), Store: store, Target: externalURL, Ready: token.url(uiURL), StartedAt: time.Now().UTC()}

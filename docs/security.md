@@ -48,7 +48,7 @@ The link handcar prints carries a token: 32 random bytes, new for each launch, i
 - **Accepting a suggestion still changes the file.** A guest can accept or revert an edit that your agent proposed. handcar then writes it, or your agent does.
 - **A guest's approval counts.** Your agent goes on as if you approved, and in a `handcar exec` run that can mean a push or a merge. The `end` event names the guest. handcar does not keep it as your own approval of a plan.
 - **A guest's comments reach your agent** like yours do, with their name. Share only with someone you would let give your agent instructions.
-- **A guest can use the live site** when the review shows one, through the same proxy as you.
+- **A guest can use the live site** when the review shows one, through the same proxy as you. That holds for a site that listens on your machine only, and for everything the site lets a visitor do.
 - **The first link opens a port.** A review on `127.0.0.1` starts to listen on this machine's private addresses then, and does so until it stops. Every request there still needs a token.
 - **The link travels over plain HTTP.** On a network you do not trust, someone who can read the traffic can take the token. Use a VPN there.
 - **A link ends with the review.** You cannot cancel one link on its own. To cancel all of them, stop the review and start it again.

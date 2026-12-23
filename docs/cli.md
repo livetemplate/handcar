@@ -1371,8 +1371,10 @@ flag. The address in the link depends on where the review listens:
 If the link does not open for the other person, check that a firewall on your
 machine allows incoming connections to handcar.
 
-A session that reviews only a live site (`--external` with no path) cannot be
-shared. A folder reviewed together with its live site can.
+A live site is shared with the review, and a review of a live site alone
+(`--external` with no path) has **Share** in its top bar. The other person
+browses the site through handcar, so a site on your `localhost` works for them
+too.
 
 ### Behind a proxy or in a sandbox
 

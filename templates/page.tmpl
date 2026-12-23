@@ -317,7 +317,6 @@
      bindings near the top of the body — so the help can't drift from the shortcuts.
      Mirrors the TOC modal's backdrop + dialog structure. */}}
 {{template "kbdHelp" $}}
-{{template "shareDialog" $}}
 {{/* Search palette (cmd+k, issue #91). Backdrop + modal driven by SearchOpen,
      mirroring the keyboard-help overlay. Repo mode only. The head + body render
      only while open so the input is created fresh on open (reliable lvt-autofocus);
@@ -334,6 +333,7 @@
 </footer>
 {{end}}
 
+{{template "shareDialog" $}}
 {{/* Confirm dialogs for the session terminators (#58), rendered ONCE here at the
      top level — outside every <form> — so the toolbar/overflow/external triggers
      can all open them by id. End session shows in agent mode; Quit in standalone.

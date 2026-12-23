@@ -37,8 +37,15 @@ func (c *HandcarController) ToggleCommentList(state HandcarState, ctx *livetempl
 
 // OpenAnnotations opens the Annotations page on the live site's annotations, from a
 // tap on an annotation's marker. With an id, that
-// annotation's card scrolls into view.
+// annotation's card scrolls into view. A review of a live site alone has no
+// such page: its sidebar opens instead, beside the box.
 func (c *HandcarController) OpenAnnotations(state HandcarState, ctx *livetemplate.Context) (HandcarState, error) {
+	if c.ExternalMode {
+		state.AnnoDrawerOpen = true
+		focusRegion(&state, ctx.GetString("id"))
+		state.ScrollToCommentID = state.FocusedCommentID
+		return state, nil
+	}
 	c.openCommentList(&state, CommentFilterAnnotations)
 	clearScrollTargets(&state)
 	state.ScrollToCommentID = ctx.GetString("id")

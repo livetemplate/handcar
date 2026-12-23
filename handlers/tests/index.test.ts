@@ -18,6 +18,7 @@ describe("handcar's handler registration", () => {
       "lvt-fx:preview-bridge",
       "lvt-fx:url-hash",
       "lvt-spy",
+      "lvt-fx:copy",
     ]);
   });
 

@@ -2383,6 +2383,15 @@ html { scroll-padding-top: calc(var(--pr-bar-h) + 0.5rem); }
   display: block; padding: 0.45rem 0.6rem; overflow-wrap: anywhere; font-size: 0.82rem;
   -webkit-user-select: all; user-select: all; cursor: pointer;
 }
+.share-url { display: flex; align-items: center; gap: 0.4rem; }
+.share-url code { flex: 1; min-width: 0; }
+.share-copy {
+  flex: none; display: inline-flex; align-items: center; justify-content: center;
+  width: 2.25rem; height: 2.25rem; margin: 0; padding: 0;
+}
+.share-copy span { display: inline-flex; }
+.share-copy .copy-done, .share-copy[data-copied] .copy-idle { display: none; }
+.share-copy[data-copied] .copy-done { display: inline-flex; color: var(--pr-add); }
 .share-note { margin: 0; font-size: 0.82rem; color: var(--pico-muted-color); }
 .comment-author { color: var(--text-strong); overflow-wrap: anywhere; }
 /* In-button shortcut hint (issue #89): a small monospace chip echoing the key
@@ -3010,6 +3019,7 @@ html { scroll-padding-top: calc(var(--pr-bar-h) + 0.5rem); }
 .ext-sidebar-head .close-btn { width: auto; padding: 0.2rem 0.45rem; margin: 0; }
 .ext-sidebar-body { padding: 0.6rem 0.8rem; }
 .ext-anno { margin-bottom: 0.6rem; }
+.ext-anno .ic-actions { flex-wrap: wrap; }
 .ext-anno.is-focused { outline: 2px solid var(--accent, #4361ee); outline-offset: 2px; border-radius: 6px; }
 .anno-locate-form { margin: 0; }
 .anno-locate { display: block; width: 100%; text-align: left; background: none; border: 0; padding: 0.1rem 0; margin: 0; color: inherit; cursor: pointer; }
@@ -3021,6 +3031,9 @@ html { scroll-padding-top: calc(var(--pr-bar-h) + 0.5rem); }
 .pin-layer .area-overlay.is-focused { border: 3px solid var(--ann, var(--accent, #4361ee)); z-index: 6; animation: pin-pulse 1.4s ease-out 2; }
 @keyframes pin-pulse { 0% { box-shadow: 0 0 0 0 rgba(67,97,238,0.55); } 70% { box-shadow: 0 0 0 12px rgba(67,97,238,0); } 100% { box-shadow: 0 0 0 0 rgba(67,97,238,0); } }
 .ext-composer { margin-top: 0.6rem; }
+.share-btn { display: inline-flex; align-items: center; gap: 0.35rem; width: auto; padding: 0.25rem 0.6rem; margin: 0; font-size: 0.85rem; }
+.ext-person { align-self: center; max-width: 9rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+@media (max-width: 900px) { .share-word { display: none; } }
 .bar-external { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: 0.5rem 0.8rem; }
 .bar-external .ext-target { font-size: 0.85rem; color: var(--pico-muted-color, #666); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .bar-external .ext-page { font-family: var(--jbm); }

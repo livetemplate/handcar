@@ -1084,19 +1084,6 @@
   
   <p class="kbd-help-usage"><a href="/_usage" target="_blank" rel="noopener">Open the usage guide ↗</a></p>
 </div>
-<div
-  class="share-backdrop"
-  lvt-on:click="closeShare"
-  aria-hidden="true"
-></div>
-<div
-  class="share-modal"
-  role="dialog"
-  aria-label="Share this review"
-  aria-modal="true"
->
-  
-</div>
 
 
 <div
@@ -1122,6 +1109,19 @@
 </footer>
 
 
+<div
+  class="share-backdrop"
+  lvt-on:click="closeShare"
+  aria-hidden="true"
+></div>
+<div
+  class="share-modal"
+  role="dialog"
+  aria-label="Share this review"
+  aria-modal="true"
+>
+  
+</div>
 
 <dialog id="confirm-end-session"><article><header><strong>End session?</strong></header><p><small>Your agent stops watching and handcar stops, and the agent asks you what comes next. To approve instead, use <strong>Approve</strong>. This can't be undone.</small></p><footer>
     <form method="POST">

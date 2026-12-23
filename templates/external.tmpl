@@ -12,6 +12,12 @@
   </span>
   <span class="bar-actions">
     {{- template "regionToggle" $ -}}
+    {{- if .CanShare -}}
+    <form method="POST" style="margin:0">
+      <button type="submit" name="openShare" class="outline secondary share-btn" title="Give someone on your network a link to this review" aria-label="Share review">{{template "iconShare"}}<span class="share-word">Share</span></button>
+    </form>
+    {{- end -}}
+    {{- with .Person}}<small class="ext-person" title="You comment as {{.}}">{{.}}</small>{{end -}}
     {{- /* annotation-count toggle */ -}}
     <form method="POST" style="margin:0">
       <button
@@ -58,7 +64,7 @@
     {{- end -}}
   </span>
 </header>
-<div class="banner-slot" data-key="banners">{{template "skillNotice" $}}</div><div class="layout layout-external" data-key="layout">
+<div class="banner-slot" data-key="banners">{{template "endedBanner" $}}{{template "skillNotice" $}}</div><div class="layout layout-external" data-key="layout">
   <main class="viewer ext-viewer">
 {{template "liveStage" $}}
   </main>
@@ -87,6 +93,7 @@
         "
         data-key="{{.ID}}"
         lvt-fx:animate="fade"
+        {{- if eq $.ScrollToCommentID .ID}} lvt-fx:scroll="into-view"{{end}}
       >
         {{- /* locate form */ -}}
         <form method="POST" class="anno-locate-form">
@@ -96,7 +103,7 @@
             name="focusComment"
             class="anno-locate"
             title="Locate this region on the page"
-          ><span class="ext-page-link">📍 {{.URL}}</span>
+          >{{template "byline" .}}<span class="ext-page-link">📍 {{.URL}}</span>
           {{- if .Resolved}} · <small class="resolved-badge">resolved</small>{{end}}
           {{- if .Processed}} · {{template "processedBadge"}}{{end}}
           {{- if eq (index $.CommentQueueStates .ID) "answered"}} · {{template "answeredBadge"}}{{end}}
@@ -120,7 +127,7 @@
           {{- if ne $.ReplyingID .ID -}}
           {{template "replyButton" .}}
           {{- end -}}
-          {{- if not .Resolved -}}
+          {{- if not (or .Resolved .NotMine) -}}
           <form method="POST">
       <input type="hidden" name="id" value="{{.ID}}">
       <button
@@ -130,13 +137,14 @@
       >Edit</button>
     </form>
           {{- end -}}
+          {{- if not .NotMine -}}
           <button
       type="button"
       class="secondary outline"
       command="show-modal"
       commandfor="confirm-delete-{{.ID}}"
     >Delete</button>
-          {{- template "deleteDialogTagged" . -}}
+          {{- template "deleteDialogTagged" .}}{{end -}}
         </div></div>
       {{- else -}}
       <p class="empty"><small>No annotations yet — tap Annotate, then drag a box on the page.</small></p>
