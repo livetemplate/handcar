@@ -428,13 +428,16 @@ yourself.
 `handcar exec` takes a prompt or an issue link and starts a **run**: work on
 one change, in a git worktree of its own, on its own branch. Your checkout is
 left alone: no branch switch and no file write. The run stops where your
-judgment is needed, starting with the goal. It ends with the change sent for
-review the way your team sends changes.
+judgment is needed. It ends with the change sent for review the way your team
+sends changes.
 
-**When the run stops for you.** A run stops three times: at the goal, at a
-decision marked high, and at one review before the merge. Between them it goes
-on by itself. It commits the work once the goal's commands pass, opens a pull
-request, and fixes what bots, checks and people say on it. See
+**When the run stops for you.** It depends on the size of the change, which
+handcar works out from the task. A small change stops once: the agent asks you
+in the chat before the merge. A large change stops three times: at the goal, at
+a decision marked high, and at one review before the merge. Between its stops a
+run goes on by itself. It commits the work once the goal's commands pass, opens
+a pull request, and fixes what bots, checks and people say on it. See
+[How big the change is](#how-big-the-change-is) and
 [When you review](#when-you-review).
 
 **A folder with no git repository.** A run needs one. From an agent session,
@@ -472,11 +475,13 @@ review: the agent records what each found and fixed, and `exec` takes the work
 to you only once that record names every one.
 
 ```
-handcar exec [--agent] [--repo <dir>] [--host <ip>] [--notify <webhook>] [--review before-merge|before-push] [--ask high|medium|all] [--no-plan] [--no-open] [--no-watch] [--check-timeout <duration>] [--max-rounds <n>] <prompt or issue URL>
+handcar exec [--agent] [--size small|large] [--ask-nothing] [--repo <dir>] [--host <ip>] [--notify <webhook>] [--review before-merge|before-push] [--ask high|medium|all] [--no-plan] [--no-open] [--no-watch] [--check-timeout <duration>] [--max-rounds <n>] <prompt or issue URL>
 handcar exec next <run-id>
 handcar exec pause <run-id> --reason "<why>"
 handcar exec ask <run-id> --file <questions.json>
 handcar exec goal <run-id> --file <new goal> --reason "<why>"
+handcar exec answer <run-id> --question <id> --pick "<option>" --words "<what the user wrote>"
+handcar exec size <run-id> small|large [--ask-nothing]
 handcar exec stack <run-id> [--for 30m]
 handcar exec resume [--agent] <run-id>
 handcar exec list [--json]
@@ -504,6 +509,80 @@ page, and keeps the worktree, the branch and the approvals. Like `abandon`, it
 leaves the ticket as the run last moved it and prints the command that puts it
 back. `resume` and `next` on a detached run say there is nothing to continue,
 and print the command that adopts its worktree to make it a run again.
+
+### How big the change is
+
+A small change opens no goal, plan or code page, unless something goes wrong. A
+large change opens them.
+
+At the start, the agent reads the task and the code and writes down facts.
+handcar compares them with these limits:
+
+| | Small |
+|---|---|
+| Repositories | 1 |
+| Fixes, each a separate problem | 2 at most |
+| Code files | 5 at most |
+| Changed lines of code | 300 at most |
+| New dependency | None |
+| Changes user behavior, a public API, stored data or security | No |
+
+If the agent is not sure, the change is large. A run started with `--no-watch` or
+`--review before-push`, or in a repository where handcar opens no pull request, is
+large too.
+
+For a small change, handcar writes the goal from the task. The agent tells you
+what it will do:
+
+```text
+SIZE   small: 2 fixes, about 180 lines in 2 code files. No goal or plan page.
+       Done when: the install checks run only at a release.
+       handcar runs: go test ./...
+       You are asked here before the merge. For a plan first, say "make it large".
+```
+
+No person approved that goal, so handcar runs only a check command that you let run
+here before, or that is in the repository's own Makefile, CI files or guides.
+
+**The merge question.** The agent asks it in the chat, and the run's page shows
+it too. The first answer counts, and a later commit needs a new answer:
+
+```text
+Adds a retry to the upload.
+Merge pull request 412 at commit 1eb3e43? 2 code files, 60 lines. Run r-7f3a.
+Passed: `go test ./...`.
+Merge it | Not yet | Change something | Show me the change
+```
+
+**The push question.** The agent asks before the push only when the change is
+risky. A change is risky when it changes a CI file, weakens or deletes a test, or
+turns off a lint rule. It is also risky when no command checks it. The agent also
+asks before it posts a reply on the pull request.
+
+**A change that grows.** handcar counts the finished change before the push and
+before the merge. Moved lines do not count, and neither do up to 1,000 lines of
+tests and docs. If the change is over a limit or adds a dependency, it becomes
+large and you review the code. No goal or plan page opens then.
+
+**Set the size yourself.** Your word beats the limits. Say it to your agent, or
+pass the flag:
+
+| You say | Flag | What happens |
+|---|---|---|
+| "plan this first" | `--size large` | The goal and plan page opens first. |
+| "just do it" | `--size small` | No page opens. If the change grows past a limit, the merge question says so. |
+| "ask me nothing" | `--size small --ask-nothing` | handcar merges when the checks pass. A risky change, or one over a limit, still asks. After an answer that is not a yes, handcar asks before the merge again. |
+| "do it here" | none | No run starts. The agent works in the chat, without handcar's checks. |
+
+`handcar exec size <run-id> large` changes the size while the run works. Before the
+first commit, a small change made large opens the goal and plan page, and its work
+stays. After that, the review before the merge opens.
+
+`small` is refused when handcar cannot open, watch and merge one pull request for
+the change: for example with several repositories, `--no-watch` or
+`--review before-push`. It is also refused for a run that starts from your own
+plan, or from a branch that has commits. The command says why. If the open review
+has comments the agent has not worked, the size stays until it has.
 
 ### Plain English before you see it
 
@@ -681,7 +760,7 @@ with no release, the run pauses and asks.
 
 ### When you review
 
-`--review` says when you review the work.
+`--review` says when you review the work of a large change.
 
 | | `--review before-merge` (default) | `--review before-push` |
 |---|---|---|
@@ -770,7 +849,8 @@ With `--review before-push`, each kind of comment goes as below. With the
 default, a person's comment is fixed and pushed with no stop, like a bot's,
 and shown at the review before the merge. A round that posts a reply still
 opens the code review first, because a reply is read by others and answers
-text someone else wrote.
+text someone else wrote. For a small change, the agent asks you about the reply
+in the chat.
 
 - **A bot or a failed check.** The agent fixes it and commits, and `exec`
   pushes with no review. This happens only when the goal's commands pass and no
@@ -785,9 +865,9 @@ text someone else wrote.
   a hook that fails sends the work back. **Change it** on the card sends it back
   too. Nothing is pushed or posted before you approve. Without a message from
   the agent, the round goes through **Commit** and the last review instead.
-- **Nothing left to answer.** `exec` opens a merge review with the pull
-  request's text. Under the text it lists comments not dealt with yet and
-  checks still running. **Merge** merges with those in view: only something
+- **Nothing left to answer.** For a small change, the agent asks you in the chat.
+  For a large one, `exec` opens a merge review with the pull request's text.
+  Under the text it lists comments not dealt with yet and checks still running. **Merge** merges with those in view: only something
   new, or a new push, sends the run back to watching. It updates the text,
   squash-merges that commit, and removes the run's branch and worktree. A
   worktree that holds a file in no commit is kept. **End session** leaves the
@@ -841,7 +921,9 @@ too, and you answer wherever you are:
 - **An exec run is building there:** the run pauses, and the paused question
   asks the agent's questions first. The terminal prints them and says to answer
   on the run's page. Your answers go to the agent with its next task.
-- **Neither:** the picker opens in the terminal, as before.
+- **A small change's run asks to push or to merge:** the picker opens in the
+  terminal, and the run's page shows the same question. The first answer counts.
+- **None of these:** the picker opens in the terminal, as before.
 
 The terminal shows the question as text, not as a picker: a picker could not
 be closed once you answered on the page.
@@ -894,9 +976,9 @@ stop, and it works the same from your phone.
   step as one button, such as **Commit**. Tapping the button opens the
   timeline. On a phone the step is first in the ⋯ menu. **End session** is in
   the Queue menu.
-- When nothing waits, it shows the run's timeline, with the goal, the plan and
-  the agent's decisions. Each step shows when it started. The timeline updates
-  by itself on each device where it is open. It does not reload. When the next
+- When nothing waits, it shows the run's timeline, with the size of the change,
+  the goal, the plan and the agent's decisions. A small change has no plan. Each
+  step shows when it started. The timeline updates by itself on each device where it is open. It does not reload. When the next
   review is ready, the page opens it. If your browser does not, tap **Open what
   is waiting**.
 - A new round starts each time the work goes back a step, for example when
@@ -930,15 +1012,16 @@ call prints one task and returns:
 ```console
 $ handcar exec --agent "sign the user out when a token refresh fails"
 RUN    r-7f3a   worktree /home/u/app-r-7f3a   branch exec/r-7f3a
-DO     plan-draft
-       Draft the plan for this task. Change no file in the repository.
+DO     size
+       Size this task. Change no file in the repository.
        …
        Then run:  handcar exec next r-7f3a
 ```
 
 The agent does the task and runs `handcar exec next <run-id>`. `exec` checks
 the result and prints the next task. A task that was not done well comes back
-with what to fix. The stages so far:
+with what to fix. After the size, a small change goes to the build at step 4, and
+steps 6 and 8 open no page. These are the stages of a large change:
 
 1. **Plan draft.** The agent writes `plan.md`: the steps, the files, what it
    decided and how it will know the work is right.
@@ -1143,8 +1226,13 @@ The stages and the reviews are the same as in a session. What differs:
 
 - **Each task is a new run of the agent** (`claude -p`), given only the task's
   text. The build gets the goal you approved and, with a plan review, the plan
-  you approved; it never gets the transcript of the run that read the issue.
-- **The goal and plan drafts run read-only** (`--permission-mode plan`). The
+  you approved. For a small change it gets the goal written from the task, which
+  nobody approved; `--size large` lets you approve the goal first. The build never
+  gets the transcript of the run that read the issue.
+- **A small change is asked about on the run's page**, since there is no chat.
+- **`exec size` only records the size.** The `exec` that works on the run takes it
+  up. If none is running, continue the run with `exec resume`.
+- **The size, goal and plan tasks run read-only** (`--permission-mode plan`). The
   agent answers with the text and `exec` saves it. The build, the commit and
   the answers to your comments run in `auto` mode. `exec` never bypasses
   permissions.

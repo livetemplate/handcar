@@ -60,7 +60,7 @@ func (d Deps) build(ctx context.Context, r *Run) (Stage, error) {
 			repos = append(repos, st.Name)
 		}
 	}
-	data := map[string]any{"Run": r.ID, "Cmd": Command, "Repos": strings.Join(repos, ", "), "Dir": r.Dir(), "GoalPath": d.path(r, goalFile), "PlanPath": "", "Checks": []string(nil), "DecisionsPath": d.path(r, decisionsFile), "PlanFirst": r.PlanFirst, "M4": r.M4, "Choices": r.choicesTask(),
+	data := map[string]any{"Run": r.ID, "Cmd": Command, "Repos": strings.Join(repos, ", "), "Dir": r.Dir(), "GoalPath": d.path(r, goalFile), "PlanPath": "", "Checks": []string(nil), "DecisionsPath": d.path(r, decisionsFile), "PlanFirst": r.PlanFirst, "M4": r.M4, "FromTask": r.GoalFromTask, "TellSize": r.GoalFromTask && r.GoalRuns == 0 && d.session(), "Choices": r.choicesTask(),
 		"Stack": r.Stack, "Evidence": d.path(r, evidenceDir),
 		"BuildRules": r.rulesFor(whenBuild), "ReviewRules": r.rulesFor(whenReview), "HouseChecks": d.houseChecks(r)}
 	if !r.NoPlan {
@@ -108,7 +108,11 @@ func (d Deps) check(ctx context.Context, r *Run) (Stage, error) {
 		return "", err
 	}
 	if g.Hash() != r.GoalHash {
-		return r.Pause("The goal was changed after you approved it. Nothing was checked against the changed goal."), nil
+		since := "after you approved it"
+		if r.GoalFromTask {
+			since = "after handcar wrote it from the task"
+		}
+		return r.Pause("The goal was changed " + since + ". Nothing was checked against the changed goal."), nil
 	}
 	if _, unseen, err := d.lockedChanges(ctx, r); err != nil {
 		return "", err
@@ -450,6 +454,9 @@ func (d Deps) paused(ctx context.Context, r *Run) (next Stage, err error) {
 		next, err = d.pausedOn(ctx, r, onPage)
 		return err
 	})
+	if err == nil && r.small() {
+		r.MergeDeclined = "" // whatever they picked, the chat asks about the merge again
+	}
 	return next, err
 }
 

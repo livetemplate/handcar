@@ -234,6 +234,45 @@ func TestExecCmd_HelpStartsNoRun(t *testing.T) {
 	}
 }
 
+// TestExecCmd_Size: --size sets the run's size, and a pair of flags that does
+// not go together starts nothing.
+func TestExecCmd_Size(t *testing.T) {
+	repo := execRepo(t)
+	for name, tc := range map[string]struct {
+		args []string
+		want string
+	}{
+		"another size":              {[]string{"--size", "tiny"}, "--size takes small or large"},
+		"no plan":                   {[]string{"--size", "large", "--no-plan"}, "does not go with --no-plan"},
+		"small with a plan":         {[]string{"--size", "small", "--plan", "p.md"}, "does not go with --plan"},
+		"small without a watch":     {[]string{"--size", "small", "--no-watch"}, "does not go with --no-watch"},
+		"small, each push reviewed": {[]string{"--size", "small", "--review", "before-push"}, "does not go with --review before-push"},
+		"no question on large":      {[]string{"--size", "large", "--ask-nothing"}, "--ask-nothing needs --size small"},
+		"no question, no size":      {[]string{"--ask-nothing"}, "--ask-nothing needs --size small"},
+	} {
+		var out bytes.Buffer
+		if err := runExec(append(tc.args, "--repo", repo, "fix it"), &out); err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("%s: err = %v, want it to contain %q", name, err, tc.want)
+		}
+	}
+	// A branch with commits of its own is refused before a run is made.
+	wt := filepath.Join(filepath.Dir(repo), "mine")
+	execruntest.Git(t, repo, "worktree", "add", "-q", "-b", "mine", wt)
+	execruntest.Git(t, wt, "commit", "-q", "--allow-empty", "-m", "mine")
+	if err := runExec([]string{"--size", "small", "--adopt", wt, "fix it"}, io.Discard); err == nil || !strings.Contains(err.Error(), "commits of its own") {
+		t.Errorf("adopted commits: %v", err)
+	}
+	if got := strings.TrimSpace(execOut(t, "list", "--json")); got != "[]" {
+		t.Fatalf("a refused pair of flags started a run: %s", got)
+	}
+	// This repository has no pull requests, so its change cannot be small.
+	out := execOut(t, "--agent", "--size", "small", "--ask-nothing", "--repo", repo, "fix it")
+	r := onlyRun(t)
+	if r.Size != execrun.SizeSmall || r.SizeBy != "user" || !r.AskNothing || !strings.Contains(out, "You said that this change is small, and it cannot be") {
+		t.Errorf("run = %+v\n%s", r, out)
+	}
+}
+
 // In a session the first call hands the calling agent the plan draft: a DO
 // line, the task, and the command to run when it is done.
 func TestExecCmd_AgentGetsATask(t *testing.T) {
@@ -301,5 +340,180 @@ func TestExec_HeadlessStartsClaude(t *testing.T) {
 	if !strings.Contains(out, "AGENT  goal-draft   started (read-only") || !strings.Contains(out, "STOP   The agent's work at goal-draft was not accepted 3 times in a row") ||
 		!strings.Contains(out, "handcar exec resume "+r.ID) || strings.Contains(out, "DO     ") {
 		t.Errorf("out:\n%s", out)
+	}
+}
+
+// githubRun is a large run at its plan draft, in a repository on GitHub, and
+// the function that changes the run as saved.
+func githubRun(t *testing.T) (execrun.Store, string, func(func(*execrun.Run))) {
+	t.Helper()
+	repo := execRepo(t)
+	execruntest.Git(t, repo, "remote", "add", "origin", "https://github.com/acme/app.git")
+	execOut(t, "--agent", "--size", "large", "--repo", repo, "fix the login")
+	store, err := execRuns()
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := onlyRun(t).ID
+	return store, id, func(change func(*execrun.Run)) {
+		t.Helper()
+		r, err := store.Load(id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		change(r)
+		if err := store.Save(r); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func execErr(t *testing.T, want string, args ...string) {
+	t.Helper()
+	var out bytes.Buffer
+	if err := runExec(args, &out); err == nil || !strings.Contains(err.Error(), want) {
+		t.Errorf("exec %v: err = %v, want it to contain %q\n%s", args, err, want, out.String())
+	}
+}
+
+// `exec answer` records the user's answer while the `exec next` that waits for
+// it holds the run's lock. An old question is refused.
+func TestExecCmd_Answer(t *testing.T) {
+	store, id, _ := githubRun(t)
+	const q = `{"id":"exec-chat-ab12cd34","steps":[{"id":"next","prompt":"Merge it?","options":[{"label":"Merge it"},{"label":"Not yet"}]}]}`
+	if err := os.WriteFile(filepath.Join(store.Dir(id), execrun.QuestionFile), []byte(q), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	unlock, err := flock.TryLock(filepath.Join(store.Dir(id), "exec.lock"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer unlock()
+	execErr(t, "--words", "answer", id, "--question", "exec-chat-ab12cd34", "--pick", "Merge it")
+	execErr(t, "--question", "answer", id, "--pick", "Merge it", "--words", "yes")
+	execErr(t, "no longer asks that question", "answer", id, "--question", "exec-chat-00000000", "--pick", "Merge it", "--words", "yes")
+	execErr(t, "is not an option", "answer", id, "--question", "exec-chat-ab12cd34", "--pick", "Yes", "--words", "yes")
+	out := execOut(t, "answer", id, "--question", "exec-chat-ab12cd34", "--pick", "Not yet", "--words", "wait for list --help")
+	if !strings.Contains(out, "ANSWER Not yet.") || !strings.Contains(out, "exec next "+id) {
+		t.Errorf("answer said:\n%s", out)
+	}
+	data, _ := os.ReadFile(filepath.Join(store.Dir(id), execrun.AnswerFile))
+	var a execrun.PageAnswer
+	if err := json.Unmarshal(data, &a); err != nil || a.ID != "exec-chat-ab12cd34" || a.Words != "wait for list --help" || a.Steps["next"].Picked[0] != "Not yet" {
+		t.Errorf("recorded %s: %v", data, err)
+	}
+	execErr(t, "no longer asks that question", "answer", id, "--question", "exec-chat-ab12cd34", "--pick", "Merge it", "--words", "yes")
+}
+
+// `exec size` takes a run that stands at a review on to what comes next, and
+// only records the size while the agent has work in hand.
+func TestExecCmd_SizeDuringARun(t *testing.T) {
+	store, id, set := githubRun(t)
+	execErr(t, "one run id, then small or large", "size", id)
+	execErr(t, "small or large", "size", id, "tiny")
+	execErr(t, "goes with small only", "size", id, "large", "--ask-nothing")
+	execErr(t, "no such run", "size", "r-0000", "small")
+
+	rv := filepath.Join(t.TempDir(), "review")
+	if err := os.MkdirAll(rv, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	file := func(path, text string) {
+		t.Helper()
+		if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	comments := filepath.Join(rv, "comments.csv")
+	open := func(stage execrun.Stage, goal string) func(*execrun.Run) {
+		return func(r *execrun.Run) {
+			r.Stage, r.Size, r.GoalHash, r.SkipChecks, r.Handed, r.ReviewStore, r.ReviewLink = stage, execrun.SizeLarge, goal, true, true, rv, "http://127.0.0.1:1/?token=t"
+		}
+	}
+	file(filepath.Join(store.Dir(id), "goal.md"), "## Done when\n- It works.\n\n## Must stay true\n- All else.\n")
+	for _, tc := range []struct {
+		stage execrun.Stage
+		goal  string
+		next  execrun.Stage
+		does  string
+	}{
+		{execrun.StageGoalReview, "", execrun.StageSize, "DO     size"},
+		{execrun.StagePlanReview, "", execrun.StageSize, "DO     size"},
+		{execrun.StageCodeReview, "approved", execrun.StageCodeReview, "DO     ask"},
+	} {
+		set(open(tc.stage, tc.goal))
+		if tc.stage == execrun.StageCodeReview {
+			file(filepath.Join(onlyRun(t).Worktree, "b.go"), "package b\n")
+		}
+		// Comments the agent has not worked would be lost with the review.
+		file(comments, "id,file,from_line,to_line,side,body,created_at,resolved\nc1,goal.md,1,1,new,Why?,2026-01-02T03:04:05Z,false\n")
+		execErr(t, "has 1 comment that you have not worked", "size", id, "small")
+		if err := os.Remove(comments); err != nil {
+			t.Fatal(err)
+		}
+		out := execOut(t, "size", id, "small")
+		if r := onlyRun(t); r.Stage != tc.next || r.Size != execrun.SizeSmall || r.SizeBy != "user" || !strings.Contains(out, tc.does) || !strings.Contains(out, "replaces the task you had") {
+			t.Fatalf("at %s: stage %q size %q\n%s", tc.stage, r.Stage, r.Size, out)
+		}
+	}
+
+	// A process that waits at the review takes the size up itself.
+	set(open(execrun.StageGoalReview, ""))
+	unlock, err := flock.TryLock(filepath.Join(store.Dir(id), "exec.lock"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out := execOut(t, "size", id, "small"); !strings.Contains(out, "SIZE   recorded: small. The `exec` that waits") {
+		t.Errorf("with a waiting process:\n%s", out)
+	}
+	unlock()
+
+	// During a build it is only recorded: the work is not taken as done.
+	set(func(r *execrun.Run) {
+		r.Stage, r.Size, r.GoalHash, r.GoalFromTask = execrun.StageBuild, execrun.SizeSmall, "x", true
+	})
+	out := execOut(t, "size", id, "large")
+	if r := onlyRun(t); r.Stage != execrun.StageBuild || !strings.Contains(out, "SIZE   recorded: large. The run takes it up at its next step.") || strings.Contains(out, "DO ") {
+		t.Errorf("during a build: stage %q\n%s", r.Stage, out)
+	}
+
+	// A person at a terminal gets no agent's task: headless, the size is
+	// recorded, and the command says how the run goes on.
+	set(open(execrun.StageGoalReview, ""))
+	set(func(r *execrun.Run) { r.InSession = false })
+	out = execOut(t, "size", id, "small")
+	if r := onlyRun(t); r.Stage != execrun.StageGoalReview || strings.Contains(out, "DO ") || !strings.Contains(out, "exec resume "+id) {
+		t.Errorf("headless: stage %q\n%s", r.Stage, out)
+	}
+	set(func(r *execrun.Run) { r.InSession = true })
+
+	// Small needs one repository, before the approval and after it.
+	set(open(execrun.StageGoalReview, ""))
+	file(filepath.Join(store.Dir(id), "plan.md"), "# Plan\n\n## Repositories\n\n1. app\n2. client\n")
+	execErr(t, "its plan names 2 repositories", "size", id, "small")
+	set(func(r *execrun.Run) {
+		r.Stage, r.GoalHash, r.More = execrun.StageCodeReview, "x", []*execrun.RepoState{{Name: "client"}}
+	})
+	execErr(t, "more than one repository", "size", id, "small")
+}
+
+// While an `exec next` waits for an answer it holds the run's lock. Abandon
+// and detach ask it to close the run.
+func TestExecCmd_CloseAWaitingRun(t *testing.T) {
+	store, id, _ := githubRun(t)
+	unlock, err := flock.TryLock(filepath.Join(store.Dir(id), "exec.lock"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer unlock()
+	execErr(t, "stop it there first", "abandon", id)
+	execErr(t, "stop it there first", "detach", id)
+	if err := os.WriteFile(filepath.Join(store.Dir(id), execrun.QuestionFile), []byte(`{"id":"exec-chat-ab12cd34","steps":[{"id":"next","prompt":"Merge it?"}]}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for verb, stage := range map[string]string{"abandon": "abandoned", "detach": "detached"} {
+		if out := execOut(t, verb, id); !strings.Contains(out, "closes it in a moment, as "+stage) {
+			t.Errorf("%s said:\n%s", verb, out)
+		}
 	}
 }

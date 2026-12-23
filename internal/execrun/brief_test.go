@@ -52,7 +52,7 @@ func TestBrief_Rules(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cards, err := briefFindings(context.Background(), r, tree)
+	cards, err := briefFindings(context.Background(), r, r.from(), tree)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -480,7 +480,7 @@ func TestBrief_RepositorySettingsHideNothing(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cards, err := briefFindings(context.Background(), r, tree)
+	cards, err := briefFindings(context.Background(), r, r.from(), tree)
 	if err != nil {
 		t.Fatal(err)
 	}

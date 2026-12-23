@@ -120,6 +120,7 @@ const (
 func Actions(d Deps) map[Stage]Action {
 	acts := map[Stage]Action{
 		StageInput:      d.input,
+		StageSize:       d.size,
 		StageGoalDraft:  d.goalDraft,
 		StageGoalReview: d.goalReview,
 		StagePlanDraft:  d.planDraft,
@@ -136,9 +137,18 @@ func Actions(d Deps) map[Stage]Action {
 		StagePaused:     d.paused,
 	}
 	for st, act := range acts {
-		acts[st] = d.learnFirst(act)
+		acts[st] = d.sessionFirst(d.learnFirst(d.sizeFirst(act)))
 	}
 	return acts
+}
+
+// sessionFirst keeps with the run who does its work now: `exec size` and the
+// run's page read it when no agent is at hand.
+func (d Deps) sessionFirst(act Action) Action {
+	return func(ctx context.Context, r *Run) (Stage, error) {
+		r.InSession = d.session()
+		return act(ctx, r)
+	}
 }
 
 func (d Deps) path(r *Run, name string) string { return filepath.Join(d.Store.Dir(r.ID), name) }
@@ -193,10 +203,10 @@ func (d Deps) input(ctx context.Context, r *Run) (Stage, error) {
 	} else {
 		fmt.Fprintf(d.Out, "RUN    %s   workspace %s: %s\n", r.ID, r.Workspace, strings.Join(Repositories(r.Workspace), ", "))
 	}
-	if r.PlanFirst {
-		return StagePlanDraft, nil
+	if r.needsSize() {
+		return StageSize, nil
 	}
-	return StageGoalDraft, nil
+	return r.firstDraft(), nil
 }
 
 // do has the agent carry out the stage's task t, unless the calling agent says
@@ -246,7 +256,7 @@ func again(r *Run, problems ...string) (Stage, error) {
 var draftKeys = []string{
 	"InputPath", "GoalPath", "Dir", "Output", "Repos", "PlanPath", "SeedPlan", "Skills", "Guide",
 	"SendResearch", "HostResearch", "HostContract", "HouseRules", "KnownRules", "SendRules", "Merge",
-	"Writing", "SkillFiles", "Checked",
+	"Writing", "SkillFiles", "Checked", "Small",
 }
 
 // draftFill is the inputs of a draft prompt: set, over every key empty.
@@ -289,6 +299,8 @@ func (d Deps) draft(ctx context.Context, r *Run, name, promptName string, kind T
 		"Merge": r.mergeNote(),
 		// The run pushes with no last review (the commit task).
 		"GoesOn": yes(r.goesOn()),
+		// Nobody has to approve the work of a small change (the commit task).
+		"Small": yes(r.small()),
 	})
 	maps.Copy(fill, d.writingFill(name))
 	if r.M4 && promptName == "plan-draft" {
@@ -440,7 +452,8 @@ func (d Deps) goalReview(ctx context.Context, r *Run) (Stage, error) {
 // acceptGoal takes g as the run's goal, as the reviewer just approved it: its
 // hash, its locked files, and what they answered on asked, the question the
 // page put to them: whether its commands are run and, when it asked, the
-// stack to try the change in.
+// stack to try the change in. At the size stage it is the goal handcar wrote
+// from the task, which no one approved.
 func (d Deps) acceptGoal(ctx context.Context, r *Run, g Goal, asked *review.QuestionSet) error {
 	// The question the reviewer saw listed the draft's commands. If the goal
 	// they approved names different ones (it was edited during the review),
@@ -462,6 +475,7 @@ func (d Deps) acceptGoal(ctx context.Context, r *Run, g Goal, asked *review.Ques
 	if r.Stack != "" {
 		fmt.Fprintf(d.Out, "STACK  the change is tried in `%s` before the code review\n", r.Stack)
 	}
+	r.GoalFromTask = r.Stage == StageSize
 	r.GoalHash, r.GoalText, r.Locked, r.LockedFirst = g.Hash(), g.Text, lockedFiles(g, r.Dir()), nil
 	if len(r.Locked) > 0 {
 		// Said out loud: the lock is read from the goal's wording, and the
@@ -472,10 +486,14 @@ func (d Deps) acceptGoal(ctx context.Context, r *Run, g Goal, asked *review.Ques
 		}
 		fmt.Fprintf(d.Out, "GOAL   a change to these "+what+": %s\n", strings.Join(slices.Sorted(maps.Keys(r.Locked)), ", "))
 	}
+	how := "approved"
+	if r.GoalFromTask {
+		how = "written from the task"
+	}
 	if checks := g.Checks(); len(checks) > 0 && !r.SkipChecks {
-		fmt.Fprintf(d.Out, "GOAL   approved; %d check(s) will be run: `%s`\n", len(checks), strings.Join(checks, "`, `"))
+		fmt.Fprintf(d.Out, "GOAL   %s; %d check(s) will be run: `%s`\n", how, len(checks), strings.Join(checks, "`, `"))
 	} else {
-		fmt.Fprintln(d.Out, "GOAL   approved; no command will be run to check it")
+		fmt.Fprintf(d.Out, "GOAL   %s; no command will be run to check it\n", how)
 	}
 	return nil
 }
@@ -999,7 +1017,7 @@ func (d Deps) review(ctx context.Context, r *Run, o OpenRequest, ask *review.Que
 		batch["Store"], batch["Cmd"] = r.ReviewStore, Command
 		t.Batch = prompt("batch", batch)
 	}
-	if err := d.do(ctx, r, t); err != nil {
+	if err := d.doReview(ctx, r, t); err != nil {
 		return ReviewOutcome{}, err
 	}
 	out, err := d.Reviews.Outcome(r.ReviewStore)
@@ -1013,6 +1031,10 @@ func (d Deps) review(ctx context.Context, r *Run, o OpenRequest, ask *review.Que
 	}
 	if err == nil && out.State == ReviewApproved {
 		r.learnFrom(r.ReviewStore)
+	}
+	if err == nil && out.State == ReviewEndedUnapproved {
+		r.ChatShow = false // a small change is asked about in the chat again
+		d.askFromNow(r)
 	}
 	if err == nil && out.State != ReviewOpen {
 		d.paceAnswers(ctx, r)

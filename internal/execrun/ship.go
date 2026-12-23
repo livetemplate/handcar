@@ -35,8 +35,26 @@ func (d Deps) codeReview(ctx context.Context, r *Run) (Stage, error) {
 	if d.pendingChange(r) {
 		return d.changeGoalFrom(r, StageCodeReview), nil
 	}
+	// A small change is asked about in the chat. What is handed out then is
+	// that question, and no review whose end is read below.
+	waiting := r.Handed && d.Next
+	if d.inChat(r) {
+		r.Handed = false
+	}
 	if !(r.Handed && d.Next) {
 		r.SendCard = d.sendText(r, nil)
+	}
+	var m Measured
+	if !r.Handed {
+		var err error
+		if m, err = d.recount(ctx, r); err != nil {
+			return "", err
+		}
+		if !r.small() {
+			if err := d.Store.dropChat(r); err != nil {
+				return "", err
+			}
+		}
 	}
 	// The work and what would be sent are exactly what the reviewer already
 	// approved here: they are not asked a second time.
@@ -52,20 +70,28 @@ func (d Deps) codeReview(ctx context.Context, r *Run) (Stage, error) {
 				return "", err
 			}
 			if !r.briefHolds() {
+				r.codeSeen()
 				note := "Skipped the code review: the work is as you approved it."
 				fmt.Fprintf(d.Out, "CODE   %s\n", note)
 				d.Store.record(r.ID, Entry{Note: note})
-				return d.goOn(ctx, r)
+				return d.goOn(ctx, r, true)
 			}
 		}
 	}
 	// A run reviewed before the merge stops here only for a card the
 	// reviewer must answer.
-	if r.goesOn() && !r.Handed {
+	if r.goesOn() && !r.Handed && !r.ChatShow {
 		if _, err := d.briefQuestions(ctx, r); err != nil {
 			return "", err
 		}
+		chat := d.inChat(r)
+		if chat {
+			if next, show, err := d.pushInChat(ctx, r, m, waiting); err != nil || !show {
+				return next, err
+			}
+		}
 		switch why := d.unchecked(r); {
+		case chat: // the user asked for the page
 		case why != "":
 			// As for a bot's fix: what no command checked is not pushed unseen.
 			fmt.Fprintf(d.Out, "CODE   %s You review the work before it is pushed.\n", why)
@@ -73,8 +99,13 @@ func (d Deps) codeReview(ctx context.Context, r *Run) (Stage, error) {
 			// A reply is posted where others read it, and what it answers was
 			// written by someone else: the reviewer reads it first.
 			fmt.Fprintln(d.Out, "CODE   This round posts a reply on the pull request. You review it before it is posted.")
+		case r.grownUnseen() != "":
+			// The run opened no page for a small change, and this one is not.
+			fmt.Fprintf(d.Out, "CODE   This change is not small: %s. You review the work before it is pushed.\n", r.grownUnseen())
+		case r.small() && len(r.openRisks()) > 0:
+			fmt.Fprintf(d.Out, "CODE   %s: %s You review the work before it is pushed.\n", upperFirst(r.openRisks()[0].Rule), r.openRisks()[0].where()+".")
 		case !r.briefHolds():
-			return d.goOn(ctx, r)
+			return d.goOn(ctx, r, false)
 		}
 	}
 	out, err := d.openWorkReview(ctx, r, r.Worktree)
@@ -108,6 +139,7 @@ func (d Deps) codeReview(ctx context.Context, r *Run) (Stage, error) {
 		return StageCodeReview, err
 	}
 	r.Ship, r.CodeApproved, r.SeenTree, r.SeenSend, r.SeenMerge = ship, tree, tree, r.SendCard, r.MergeTip
+	r.codeSeen()
 	// The reply this review's card showed is the one that may be posted.
 	r.ReplySeen = ""
 	if reply := d.reply(r); reply != "" && strings.Contains(r.SendCard, reply) {
@@ -166,6 +198,7 @@ func (d Deps) briefVerdict(ctx context.Context, r *Run, tree string) (Stage, err
 	// The cards the review carried are answered first: a late card does not
 	// take the reviewer's answers to them away.
 	if back, hold := d.briefAfterApproval(ctx, r); back != nil {
+		d.askFromNow(r)
 		r.Notes = append([]string{"The reviewer asked for changes on the decisions brief:"}, back...)
 		fmt.Fprintf(d.Out, "BRIEF  %d change(s) asked; back to the build\n", len(back))
 		return StageBuild, nil
@@ -696,6 +729,14 @@ func (d Deps) pushReview(ctx context.Context, r *Run) (Stage, error) {
 		d.fixSend(ctx, r) // fixed as the page is built: the page shows it, and sending uses it
 	}
 	r.SendWords = sendWords(r.SendWay)
+	if reply := d.reply(r); d.inChat(r) && r.PushApproved == "" && reply != "" && hashBytes([]byte(reply)) != r.ReplySeen {
+		// A small change's reply is asked about in the chat.
+		waiting := r.Handed && d.Next
+		r.Handed = false
+		if next, _, err := d.replyInChat(ctx, r, reply, waiting); err != nil || next != "" {
+			return next, err
+		}
+	}
 	file := d.path(r, pushFile)
 	// A run that goes on sends with no last review, but never a reply the
 	// reviewer has not read: the one a code review's card showed them, word

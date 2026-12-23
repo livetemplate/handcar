@@ -872,39 +872,28 @@ func TestE2E_MobileDrawer(t *testing.T) {
 		t.Error("drawer should auto-close after selecting a file")
 	}
 
-	// Reopen via hamburger, verify open, then close via the X button.
-	var openAfterReopen, drawerOpenAfterX bool
-	if err := chromedp.Run(p.ctx,
-		chromedp.Click(`.hamburger`, chromedp.ByQuery),
-		chromedp.Sleep(200*time.Millisecond),
-		chromedp.Evaluate(`document.querySelector('#files-drawer').classList.contains('is-open')`, &openAfterReopen),
-		chromedp.Click(`#files-drawer .close-btn`, chromedp.ByQuery),
-		chromedp.Sleep(300*time.Millisecond),
-		chromedp.Evaluate(`document.querySelector('#files-drawer').classList.contains('is-open')`, &drawerOpenAfterX),
-	); err != nil {
-		t.Fatalf("close via X: %v\nstderr: %s", err, p.stderr.String())
-	}
-	if !openAfterReopen {
-		t.Fatal("drawer didn't re-open after second hamburger tap; can't validate X close")
-	}
-	if drawerOpenAfterX {
-		t.Error("X close-btn didn't close the drawer")
-	}
-
-	// Reopen, then close by tapping the backdrop. The backdrop has
-	// `lvt-on:click="closeFiles"` so any click on it dispatches the action.
-	var drawerOpenAfterBackdrop bool
-	if err := chromedp.Run(p.ctx,
-		chromedp.Click(`.hamburger`, chromedp.ByQuery),
-		chromedp.Sleep(200*time.Millisecond),
-		chromedp.Evaluate(`document.querySelector('.drawer-backdrop.open').click()`, nil),
-		chromedp.Sleep(400*time.Millisecond),
-		chromedp.Evaluate(`document.querySelector('#files-drawer').classList.contains('is-open')`, &drawerOpenAfterBackdrop),
-	); err != nil {
-		t.Fatalf("close via backdrop: %v\nstderr: %s", err, p.stderr.String())
-	}
-	if drawerOpenAfterBackdrop {
-		t.Error("backdrop tap didn't close the drawer")
+	// Reopen via hamburger, then close via the X button, and again via the
+	// backdrop. A click goes to where its target is at that moment, so one sent
+	// while the drawer still slides in misses the button: wait until it rests.
+	const (
+		open   = `(d => d.classList.contains('is-open') && !d.getAnimations().some(a => a.playState === 'running'))(document.querySelector('#files-drawer'))`
+		closed = `!document.querySelector('#files-drawer').classList.contains('is-open')`
+	)
+	diag := func() string { return "\nstderr: " + p.stderr.String() }
+	for what, tap := range map[string]chromedp.Action{
+		"the X button": chromedp.Click(`#files-drawer .close-btn`, chromedp.ByQuery),
+		// The backdrop has `lvt-on:click="closeFiles"`, so any click on it
+		// dispatches the action.
+		"the backdrop": chromedp.Evaluate(`document.querySelector('.drawer-backdrop.open').click()`, nil),
+	} {
+		if err := chromedp.Run(p.ctx, chromedp.Click(`.hamburger`, chromedp.ByQuery)); err != nil {
+			t.Fatalf("reopen for %s: %v%s", what, err, diag())
+		}
+		waitJSDiag(t, p, open, "the drawer opens again for "+what, diag)
+		if err := chromedp.Run(p.ctx, tap); err != nil {
+			t.Fatalf("tap %s: %v%s", what, err, diag())
+		}
+		waitJSDiag(t, p, closed, what+" closes the drawer", diag)
 	}
 }
 

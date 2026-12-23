@@ -112,7 +112,7 @@ func TestAskHook_PausesTheRun(t *testing.T) {
 	lib := os.Getenv("HANDCAR_LIBRARY_DIR")
 	t.Setenv("HANDCAR_ASK", "")
 	store := execrun.Store{Root: filepath.Join(lib, "runs")}
-	r, err := store.Create(repo, "a task", execrun.Options{})
+	r, err := store.Create(repo, "a task", execrun.Options{Size: execrun.SizeLarge})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -136,6 +136,52 @@ func TestAskHook_PausesTheRun(t *testing.T) {
 	stderr.Reset()
 	if err := runAskHook(strings.NewReader(askInput(t, repo)), &stderr); err != nil || stderr.Len() > 0 {
 		t.Errorf("HANDCAR_ASK=terminal: err %v stderr %q", err, stderr.String())
+	}
+}
+
+// A small run's own question is for the chat: the picker opens for it, also
+// while a review shows the agent's folder. Any other question goes on that
+// review as before.
+func TestAskHook_RunQuestionPasses(t *testing.T) {
+	repo := execRepo(t)
+	t.Setenv("HANDCAR_ASK", "")
+	store, err := execRuns()
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, err := store.Create(repo, "a task", execrun.Options{Size: execrun.SizeSmall})
+	if err != nil {
+		t.Fatal(err)
+	}
+	mustWriteFile(t, filepath.Join(repo, "a.txt"), []byte("two\n"))
+	rv := t.TempDir()
+	seedRecord(t, rv, serverRecord{PID: os.Getpid(), Addr: pidServer(t, os.Getpid())})
+	rec, _ := json.Marshal(runningRecord{PID: os.Getpid(), Store: rv, Repo: repo, Ready: "http://127.0.0.1:1/?token=t"})
+	mustWriteFile(t, runningPath(runningDir(), rv), rec)
+
+	question := filepath.Join(store.Dir(r.ID), execrun.QuestionFile)
+	ask := func(id, text string) (string, error) {
+		t.Helper()
+		mustWriteFile(t, question, []byte(`{"id":"`+id+`","steps":[{"id":"next","prompt":"Merge it?","options":[{"label":"Merge it"},{"label":"Not yet"}]}]}`))
+		var stderr bytes.Buffer
+		err := runAskHook(strings.NewReader(strings.Replace(askInput(t, repo), "Pick A or B?", text, 1)), &stderr)
+		return stderr.String(), err
+	}
+	if out, err := ask("exec-chat-ab12", "Merge pull request 431? 1 code file. Run "+r.ID+"."); err != nil || out != "" {
+		t.Errorf("the run's own question: err %v, stderr %q", err, out)
+	}
+	for name, q := range map[string][2]string{
+		"names no run":         {"exec-chat-ab12", "Merge it?"},
+		"names another run":    {"exec-chat-ab12", "Merge it? Run r-0000."},
+		"the run asks a pause": {"exec-paused-1", "Go on with run " + r.ID + "?"},
+	} {
+		if out, err := ask(q[0], q[1]); !errors.Is(err, errHookAsked) || !strings.Contains(out, "on the review page") {
+			t.Errorf("%s: err %v, stderr %q", name, err, out)
+		}
+	}
+	mustWriteFile(t, filepath.Join(store.Dir(r.ID), execrun.AnswerFile), []byte(`{"id":"exec-chat-ab12"}`))
+	if _, err := ask("exec-chat-ab12", "Merge it? Run "+r.ID+"."); !errors.Is(err, errHookAsked) {
+		t.Errorf("an answered question still passes: %v", err)
 	}
 }
 

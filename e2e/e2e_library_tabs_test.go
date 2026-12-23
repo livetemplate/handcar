@@ -94,6 +94,31 @@ func TestE2E_LibraryTabsUnderLoad(t *testing.T) {
 	}
 }
 
+// TestE2E_LibraryTabHeldWhileFirstLearningArrives: the first proposed learning
+// adds "1 new" to the Learnings tab. The tabs after it must not move, or a
+// click held at that moment is released on another tab and lost.
+func TestE2E_LibraryTabHeldWhileFirstLearningArrives(t *testing.T) {
+	repo := setupFixtureRepoChecks(t, "notes.md")
+	past := seedReviewStore(t, filepath.Join(t.TempDir(), "notes"),
+		csv.Row{ID: "c1", File: "plan.md", FromLine: 4, ToLine: 4, Body: "Drop “basically”: it adds nothing.", CreatedAt: time.Now().Add(-48 * time.Hour)})
+	p := bootChromeAgainstRepo(t, repo, 1200, 800, "--agent")
+	diag := captureDiag(t, p)
+	p.waitReadyAt(1200, 800)
+	if err := chromedp.Run(p.ctx,
+		chromedp.Click(`.library-trigger`, chromedp.ByQuery),
+		chromedp.WaitVisible(libTabOn("learnings"), chromedp.ByQuery),
+	); err != nil {
+		t.Fatalf("open the Library: %v%s", err, diag())
+	}
+	holdClick(t, p, libTabButton("checks"), diag, func() {
+		if _, err := learnProposeErr(p, "--text", "Cut filler.", "--scope", "Technical docs", "--evidence", past+":c1"); err != nil {
+			t.Fatalf("propose a learning: %v%s", err, diag())
+		}
+		waitJSDiag(t, p, "!!document.querySelector('.lib-tabs .ck-new')", "the Learnings tab shows the new learning", diag)
+	})
+	waitJSDiag(t, p, "!!document.querySelector('"+libTabOn("checks")+"')", "the checks tab shows after a click held while the learning came in", diag)
+}
+
 func libTabButton(tab string) string {
 	return `.lib-tabs form:has(input[value="` + tab + `"]) button`
 }
@@ -105,6 +130,13 @@ func libTabOn(tab string) string { return libTabButton(tab) + `.is-on` }
 // releases at once, so a re-render between the two can't swallow its click.
 func humanClick(t *testing.T, p *runningPrereview, sel string, diag func() string) {
 	t.Helper()
+	holdClick(t, p, sel, diag, func() { time.Sleep(150 * time.Millisecond) })
+}
+
+// holdClick presses the button on the centre of sel, runs held, and releases
+// it at the same point.
+func holdClick(t *testing.T, p *runningPrereview, sel string, diag func() string, held func()) {
+	t.Helper()
 	var r struct{ X, Y float64 }
 	if err := chromedp.Run(p.ctx, chromedp.Evaluate(`(() => { const b = document.querySelector('`+sel+`'); b.scrollIntoView({block: 'center', inline: 'center'}); const r = b.getBoundingClientRect(); return { X: r.left + r.width / 2, Y: r.top + r.height / 2 }; })()`, &r)); err != nil {
 		t.Fatalf("find %s: %v%s", sel, err, diag())
@@ -112,9 +144,13 @@ func humanClick(t *testing.T, p *runningPrereview, sel string, diag func() strin
 	if err := chromedp.Run(p.ctx,
 		cdpinput.DispatchMouseEvent(cdpinput.MouseMoved, r.X, r.Y),
 		cdpinput.DispatchMouseEvent(cdpinput.MousePressed, r.X, r.Y).WithButton(cdpinput.Left).WithClickCount(1),
-		chromedp.Sleep(150*time.Millisecond),
+	); err != nil {
+		t.Fatalf("press %s: %v%s", sel, err, diag())
+	}
+	held()
+	if err := chromedp.Run(p.ctx,
 		cdpinput.DispatchMouseEvent(cdpinput.MouseReleased, r.X, r.Y).WithButton(cdpinput.Left).WithClickCount(1),
 	); err != nil {
-		t.Fatalf("click %s: %v%s", sel, err, diag())
+		t.Fatalf("release %s: %v%s", sel, err, diag())
 	}
 }

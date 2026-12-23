@@ -193,6 +193,7 @@ func (r *Run) shownAnyway() string {
 // the reviewer has answered it.
 func (r *Run) freshDrafts() {
 	r.DraftTries, r.ReadText, r.NoReader, r.GoalNotes, r.Findings = nil, "", "", nil, nil
+	r.ReaderState = ReaderState{} // a reader still out has the old text
 }
 
 // skillFiles is where the learned skills ids are on this machine, for an agent

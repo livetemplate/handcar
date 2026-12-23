@@ -7,7 +7,7 @@ You review the diff your agent wrote, or you let handcar run the whole loop from
 - The working tree before a commit, as a diff.
 - Someone else's pull request, with its GitHub review comments brought in.
 - A plan the agent wrote, before it builds anything.
-- A run: the goal, the plan, the code and the pull request text, each at its own stop.
+- A run of a large change: the goal, the plan, the code and the pull request text.
 
 One-off work, such as a review, stays on a review page. Work that ends in commits becomes a run in a git worktree of its own, and your checkout is left alone.
 
@@ -35,6 +35,6 @@ The agent prints a link. Open it on your computer or on your phone.
 1. You comment on a line, a range of lines or a phrase of the diff.
 2. The agent reads each comment when you save it. It fixes the code, marks the comment done and replies with what it changed.
 3. In a run, handcar runs the goal's commands itself after each round. The work reaches you only when they pass.
-4. Nothing is committed or pushed until you allow it at the code review and approve the last review.
+4. Nothing is merged without your yes. For a small change, the agent asks you in the chat. For a large one, you approve a review page.
 
 The stops of a run are in the [README](../../README.md#how-a-run-works). Every command and flag is in the [CLI reference](../cli.md).

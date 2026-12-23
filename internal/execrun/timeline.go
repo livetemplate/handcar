@@ -57,6 +57,10 @@ func moveBack(r *Run, from int, next Stage) *Back {
 	}
 	b := &Back{Why: backWhy[Steps[from].Name], Detail: strings.Join(r.Notes, "\n")}
 	switch {
+	case next == StagePlanDraft && r.Size == SizeLarge && r.SizeBy == sizeByUser:
+		b.Why = "you made the change large"
+	case next == StageSize:
+		b.Why = "you made the change small"
 	case r.Stage == StageGoalChange:
 		b.Why = "the goal changed"
 	case r.Stage == StagePaused:
@@ -129,7 +133,7 @@ var Steps = []struct {
 	Name   string
 	Stages []Stage
 }{
-	{"Plan and goal", []Stage{StageInput, StagePlanDraft, StageGoalDraft, StageGoalReview, StagePlanReview}},
+	{"Plan and goal", []Stage{StageInput, StageSize, StagePlanDraft, StageGoalDraft, StageGoalReview, StagePlanReview}},
 	{"Build", []Stage{StageBuild}},
 	{"Checks", []Stage{StageCheck}},
 	{"Code review", []Stage{StageCodeReview}},
@@ -137,6 +141,20 @@ var Steps = []struct {
 	{"Last review", []Stage{StagePushReview}},
 	{"Pull request", []Stage{StageWatch, StageFix}},
 	{"Merge", []Stage{StageMerge, StageDone}},
+}
+
+// StepName is the name of step i of Steps, as run r's page shows it. A run
+// whose goal nobody approved drafted no plan, so its first step says what it
+// was instead.
+func (r *Run) StepName(i int) string {
+	switch {
+	case i > 0:
+	case r.small():
+		return "Small change"
+	case r.GoalFromTask:
+		return "Goal" // it became large after the work was done
+	}
+	return Steps[i].Name
 }
 
 // StepOf is the index in Steps of the step run r is at. A pause and a goal

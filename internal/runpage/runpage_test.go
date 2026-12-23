@@ -49,7 +49,7 @@ type page struct {
 
 func newPage(t *testing.T) *page {
 	store := execrun.Store{Root: t.TempDir()}
-	r, err := store.Create(execruntest.GitRepo(t), "fix the login", execrun.Options{})
+	r, err := store.Create(execruntest.GitRepo(t), "fix the login", execrun.Options{Size: execrun.SizeLarge})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -446,6 +446,56 @@ func TestRunPage_ReviewTheCode(t *testing.T) {
 	data, _ = os.ReadFile(filepath.Join(p.store.Dir(p.id), execrun.AnswerFile))
 	if json.Unmarshal(data, &got) != nil || got.ID != q.ID || !got.Review || len(got.Steps) != 0 {
 		t.Errorf("the request written: %s", data)
+	}
+}
+
+// A small run's page says how big the change is and who said so, and has no
+// plan. Its question is not a pause's, and the page says so.
+func TestRunPage_SmallChange(t *testing.T) {
+	p := newPage(t)
+	const planLink = `href="/_run/plan"`
+	if _, _, body := p.do("GET", "/?token=secret", ""); !strings.Contains(body, "Large change, as you said.") || !strings.Contains(body, planLink) || !strings.Contains(body, "<b>Plan and goal</b>") {
+		t.Fatalf("a large run's page:\n%s", body)
+	}
+	r, err := p.store.Load(p.id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.InSession = true
+	r.Stage, r.Size, r.SizeBy, r.SizeWhy, r.NoPlan, r.GoalFromTask = execrun.StageMerge, execrun.SizeSmall, "handcar", "the login gives up", true, true
+	if err := p.store.Save(r); err != nil {
+		t.Fatal(err)
+	}
+	dir := p.store.Dir(p.id)
+	for name, text := range map[string]string{
+		"plan.md":            "# Plan\n\n## Progress\n- [ ] Of the large change it was\n",
+		execrun.QuestionFile: `{"id":"exec-chat-ab12","steps":[{"id":"next","prompt":"Merge it?","options":[{"label":"Merge it"},{"label":"Not yet"}]}]}`,
+	} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	_, _, body := p.do("GET", "/_run/", "")
+	for _, want := range []string{"Small change, sized by handcar: the login gives up.", "<b>Small change</b>", "Waiting on you · Merge", "<small>waiting for you</small>", "You can answer here or in the chat. The first answer counts."} {
+		if !strings.Contains(body, want) {
+			t.Errorf("the page lacks %q", want)
+		}
+	}
+	for _, not := range []string{planLink, "steps done", "Plan and goal", "are the agent's instructions"} {
+		if strings.Contains(body, not) {
+			t.Errorf("the page shows %q", not)
+		}
+	}
+	if t.Failed() {
+		t.Log(body)
+	}
+	// Headless there is no chat to answer in.
+	r.InSession = false
+	if err := p.store.Save(r); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, body = p.do("GET", "/_run/", ""); !strings.Contains(body, "You can answer here. Review the code opens") || strings.Contains(body, "in the chat") {
+		t.Errorf("headless, the page names a chat:\n%s", body)
 	}
 }
 

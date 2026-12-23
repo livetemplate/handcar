@@ -97,13 +97,18 @@ func LocalLink(link string) bool {
 // link holds its access token, so it goes out only when it is private;
 // otherwise the notice says how to get it.
 func (d Deps) notifyReview(ctx context.Context, r *Run, rv Review) {
-	link, hint := rv.Link(), ""
-	if !PrivateLink(link) {
-		link, hint = "", " (`"+Command+" links` prints the link)"
-	}
 	summary := reviewSummary[r.Stage]
 	if r.PlanFirst && r.Stage == StageGoalReview {
 		summary = "The goal and plan are ready for your review."
+	}
+	d.notifyAt(ctx, r, rv, summary)
+}
+
+// notifyAt sends summary with the link of rv, when it has one that is private.
+func (d Deps) notifyAt(ctx context.Context, r *Run, rv Review, summary string) {
+	link, hint := rv.Link(), ""
+	if link != "" && !PrivateLink(link) {
+		link, hint = "", " (`"+Command+" links` prints the link)"
 	}
 	d.notify(ctx, r, summary, link, hint)
 }

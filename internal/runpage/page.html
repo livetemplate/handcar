@@ -12,8 +12,9 @@
 {{end}}<style>
 html,body{margin:0;padding:0}
 /* The review paints its layout, not the body; this page has no layout, so the
-   themed wrapper is a box that fills the screen. */
-.theme-root{display:block;min-height:100vh;background:var(--surface);color:var(--pico-color);font-family:var(--sans)}
+   themed wrapper is a box that fills the screen. It does not shrink to it: the
+   body is a flex column, and a long page would lose its background. */
+.theme-root{display:block;flex:none;min-height:100vh;background:var(--surface);color:var(--pico-color);font-family:var(--sans)}
 header.bar.rp-bar{flex-wrap:nowrap}
 .rp-bar .rp-run{flex:1 1 0;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:.8rem;color:var(--text-muted)}
 .rp-bar form{margin:0}
@@ -33,7 +34,9 @@ header.bar.rp-bar{flex-wrap:nowrap}
 .rp-status{margin:0 0 .8rem;padding:.6rem .8rem;border-left:3px solid var(--border-strong);border-radius:var(--radius-md);background:color-mix(in srgb,var(--accent) 6%,var(--surface))}
 .rp-status b{display:block;color:var(--text-strong)}
 .rp-status.is-you{border-left-color:var(--accent);background:color-mix(in srgb,var(--accent) 14%,var(--surface))}
-.rp-plan{margin:0 0 .8rem}
+.rp-plan,.rp-size{margin:0 0 .8rem}
+/* A question can name a whole commit id: it wraps on a phone. */
+.rp .question-prompt{overflow-wrap:anywhere}
 .rp-prog{height:6px;margin-top:.3rem;border-radius:999px;background:var(--border-strong);overflow:hidden}
 .rp-prog i{display:block;height:100%;background:var(--accent)}
 .rp .rp-go{display:block;width:100%;margin:0 0 1rem;text-align:center;font-weight:600}
@@ -92,6 +95,7 @@ header.bar.rp-bar{flex-wrap:nowrap}
 {{if and .Waiting (eq .FileName "questions.md")}}<a role="button" class="contrast rp-go" href="{{.Open}}" lvt-nav:no-intercept>Answer in the review</a>
 {{end}}{{else}}
 {{with .Status}}<div class="rp-status is-{{.Who}}" role="status"><b>{{.Head}}</b><small>{{.Detail}}</small></div>
+{{end}}{{with .Size}}<p class="rp-size"><small>{{.}}</small></p>
 {{end}}{{if .PlanTotal}}<details class="rp-plan rp-steps"><summary><small>Plan: {{.PlanDone}} of {{.PlanTotal}} steps done</small><div class="rp-prog" role="progressbar" aria-label="The plan's progress" aria-valuemin="0" aria-valuemax="{{.PlanTotal}}" aria-valuenow="{{.PlanDone}}"><i style="width:{{.PlanPercent}}%"></i></div></summary>
 <ol>{{range .PlanSteps}}<li class="{{.Class}}"><span class="m">{{.Mark}}</span><div>{{if .Added}}<span class="add" title="Added after you approved the plan">+</span> {{end}}{{if eq .Class "now"}}<b>{{.Text}}</b>{{else}}{{.Text}}{{end}}{{if .Added}}<br><small>added: {{.Reason}}</small>{{end}}</div></li>
 {{end}}</ol>
@@ -117,7 +121,7 @@ header.bar.rp-bar{flex-wrap:nowrap}
 </div>
 {{end}}{{with .Problem}}<p class="problem">{{.}}</p>
 {{end}}<div class="question-actions"><button type="submit">Send</button><button type="submit" name="review" value="1" class="secondary outline">Review the code</button></div>
-<small>Review the code opens this question beside the branch's code. Comments you leave there are the agent's instructions.</small>
+<small>{{if .ChatAsk}}You can answer here{{if .InChat}} or in the chat. The first answer counts{{end}}. Review the code opens the change on a review page.{{else}}Review the code opens this question beside the branch's code. Comments you leave there are the agent's instructions.{{end}}</small>
 </form>
 </div>
 {{else if and (eq .Stage "watch") (not .PR)}}<p>No host: the branch is pushed, and the run waits for someone to put the change on {{or .BaseBranch "its base branch"}}. The run never merges it.</p>
@@ -138,7 +142,7 @@ header.bar.rp-bar{flex-wrap:nowrap}
 {{with .Raised}}<form class="rp-raised" method="POST" action="/_run/ask" lvt-form:no-intercept><p>{{.}} <button type="submit" name="undo" value="1" class="rp-undo">Undo</button></p></form>
 {{end}}</div>
 {{end}}
-<nav><a href="/_run/goal" lvt-nav:no-intercept>Goal</a><a href="/_run/plan" lvt-nav:no-intercept>Plan</a><a href="/_run/decisions" lvt-nav:no-intercept>Decisions</a></nav>
+<nav><a href="/_run/goal" lvt-nav:no-intercept>Goal</a>{{if .HasPlan}}<a href="/_run/plan" lvt-nav:no-intercept>Plan</a>{{end}}<a href="/_run/decisions" lvt-nav:no-intercept>Decisions</a></nav>
 {{end}}
 </main>
 </div>

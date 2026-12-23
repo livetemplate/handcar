@@ -292,6 +292,29 @@ func TestSkillBodiesShareOrderingGuidance(t *testing.T) {
 	}
 }
 
+// TestSkillBodiesTeachTheSize: every agent is told that handcar sizes the work,
+// when to pass on a size the user gave, and how to ask a small run's question.
+func TestSkillBodiesTeachTheSize(t *testing.T) {
+	for name, body := range map[string]string{"skill/SKILL.md": skillMD, "skill/clients/body.md": clientBody} {
+		body = skillText(body)
+		for _, want := range []string{
+			"handcar sizes each task",
+			"at most 2 fixes, 5 code files and 300 lines",
+			"only when they said it for this task",
+			"--size large", "--size small --ask-nothing", "no run. do the work in the chat",
+			"handcar exec size <run-id> large|small",
+			"it replaces the task you had",
+			"start `exec next` as a background command. it waits for the answer",
+			"handcar exec answer <run-id> --question <id>",
+			"never answer for them",
+		} {
+			if !strings.Contains(body, want) {
+				t.Errorf("%s does not teach the size: %q", name, want)
+			}
+		}
+	}
+}
+
 // skillText lowercases a skill body and collapses whitespace, so a presence check
 // matches across markdown line wraps.
 func skillText(s string) string { return strings.ToLower(strings.Join(strings.Fields(s), " ")) }

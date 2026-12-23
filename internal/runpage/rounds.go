@@ -61,7 +61,7 @@ func rounds(run *execrun.Run, timeline []execrun.Entry, waiting bool, now time.T
 		}
 		at := parts[len(parts)-1].step
 		for _, i := range order {
-			rs := roundStep{Name: execrun.Steps[i].Name, Time: span(spent[i])}
+			rs := roundStep{Name: run.StepName(i), Time: span(spent[i])}
 			if last && i == at && !run.Stage.Closed() {
 				rs.Now = true
 				if waiting {
@@ -91,9 +91,9 @@ func rounds(run *execrun.Run, timeline []execrun.Entry, waiting bool, now time.T
 		if prev != "" && execrun.IsBack(e, prev) {
 			end(e.At, false)
 			rv := &out[len(out)-1]
-			rv.Back, rv.At = "Back to "+execrun.Steps[step].Name+": "+noReason, e.At.Local().Format("15:04")
+			rv.Back, rv.At = "Back to "+run.StepName(step)+": "+noReason, e.At.Local().Format("15:04")
 			if e.Back != nil {
-				rv.Back, rv.Detail = "Back to "+execrun.Steps[step].Name+": "+e.Back.Why, e.Back.Detail
+				rv.Back, rv.Detail = "Back to "+run.StepName(step)+": "+e.Back.Why, e.Back.Detail
 			}
 		}
 		if len(parts) == 0 || parts[len(parts)-1].step != step {

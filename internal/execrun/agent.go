@@ -74,6 +74,9 @@ const (
 	// TaskRead is starting a reader who has not seen the work: only a session
 	// agent is given it, when handcar cannot start the reader itself.
 	TaskRead
+	// TaskAsk is a question for the user in the chat: only a session agent is
+	// given it. Its text says which command waits for the answer.
+	TaskAsk
 )
 
 // Command is how to call this handcar, in what an agent or the reviewer is
@@ -126,10 +129,15 @@ func (s Session) Do(_ context.Context, t Task) error {
 		what = cmp.Or(t.What, "learn from the review you approved")
 	case TaskRead:
 		what = "start a new reader"
+	case TaskAsk:
+		what = "ask"
 	}
 	fmt.Fprintf(s.Out, "DO     %s\n", what)
-	body := taskText(t) + "\n\nThen run:  " + Command + " exec next " + t.Run
-	if t.Stage == StageBuild || t.Stage == StageCodeReview || t.Stage == StageFix {
+	body := taskText(t)
+	if t.Kind != TaskAsk {
+		body += "\n\nThen run:  " + Command + " exec next " + t.Run
+	}
+	if t.Kind != TaskAsk && (t.Stage == StageBuild || t.Stage == StageCodeReview || t.Stage == StageFix) {
 		// That call runs the goal's checks, which can take longer than an
 		// agent's command tool waits.
 		body += "\nRun it as a background command: it runs the goal's checks, which can take\nlonger than your command tool waits. Wait for it to finish, then do what it prints."

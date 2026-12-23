@@ -143,6 +143,39 @@ with handcar ("exec this", "handcar exec …"), start a run:
 handcar exec --agent "<the task in the user's words, or the issue URL>"
 ```
 
+### How big the change is
+
+handcar sizes each task, so do not ask the user whether they want a plan.
+
+- **A small change** is in one repository, and has at most 2 fixes, 5 code files
+  and 300 lines. It adds no dependency. It changes nothing in user behavior, a
+  public API, stored data or security. No goal or plan page opens: handcar
+  writes the goal, and the user is asked about the merge in the chat.
+- **A large change** is any other. The user approves a goal and plan page first.
+
+The user's word beats the limits. Pass it on only when they said it for this
+task:
+
+| The user says | You run |
+|---|---|
+| "plan this first", "make it large" | `handcar exec --agent --size large "<the task>"` |
+| "just do it", "make it small" | `handcar exec --agent --size small "<the task>"` |
+| "ask me nothing" | `handcar exec --agent --size small --ask-nothing "<the task>"` |
+| "do it here" | No run. Do the work in the chat, and say that handcar's checks do not run. |
+
+When they say it while a run works:
+
+```bash
+handcar exec size <run-id> large|small [--ask-nothing]
+```
+
+If this prints a new task, it replaces the task you had. Do not run `exec next`
+for the old one, also when its review ends. If it says `recorded`, go on with
+what you were doing. If it refuses because the open review has comments, work
+them first.
+
+### The tasks of a run
+
 `exec` makes a git worktree for the run and prints one task for you:
 
 ```
@@ -162,6 +195,22 @@ checks what you did and prints the next task. Repeat until it prints `STOP` or
 - **A review task** prints `READY`, `ALT` and `STORE`. Give the user the link as a
   Markdown link and work that review as this skill says (`watch`, `done`,
   `reply`) with that `STORE`, until its `end` event. Then run `exec next`.
+- **The `size` task** comes first, unless the user said that the change is large.
+  You write down facts about the task, and handcar decides. Write each fact as
+  it is. When you are not sure, say so: the change is then large.
+- **The `SIZE` lines** are for the user. Before you build a small change, tell
+  them in the chat what the lines say: the goal, the commands handcar runs, and
+  how to ask for a plan first.
+- **An `ask` task** holds a question of a small change: whether to merge it, to
+  push one that is risky, or to post a reply.
+  1. Start `exec next` as a background command. It waits for the answer.
+  2. Ask the user the question, word for word, in the chat.
+  3. Send their answer: `handcar exec answer <run-id> --question <id> --pick
+     "<option>" --words "<what they wrote>"`.
+
+  Send only an answer the user gave to this question. "Merge it when it is
+  green", said earlier, is not one. Never answer for them. If they want to drop
+  the work, run `handcar exec abandon <run-id>`.
 - **"Read this first"** above a task is what to act on before anything else:
   what was wrong with your last attempt, or what the reviewer told you to do.
 - **The build task** is the work itself. When you believe the goal holds, run
@@ -173,9 +222,9 @@ checks what you did and prints the next task. Repeat until it prints `STOP` or
   the user as each task says. Do not build a review's own address.
 - **`exec next` can take a long time** after a build or a code review, because
   it runs the goal's checks. Run it as a background command and wait for it.
-- **A run goes on by itself between its stops.** By default it stops for the
-  user at the goal, at a decision you marked high, and at one review before
-  the merge. So a code review or a last review may not open: do the task
+- **A run goes on by itself between its stops.** By default a large change stops
+  for the user at the goal, at a decision you marked high, and at one review
+  before the merge. So a code review or a last review may not open: do the task
   `exec next` prints, and do not ask the user for an approval it did not ask
   for. Mark each decision honestly: a run that goes on rests on your levels.
 - **A high decision names its kind**, as the build task says: `[high user]`,
@@ -212,10 +261,12 @@ checks what you did and prints the next task. Repeat until it prints `STOP` or
   they approve. Do not commit or push while you work: the review asks the
   reviewer whether you may commit, and nothing is committed unless they choose
   it there. Point them to that question before they approve.
-- **The commit task** comes only after the reviewer allowed the commit. It
-  asks you to commit the approved work in the worktree, with the repository's
+- **The commit task** comes only when the work can be committed. For a large
+  change, the reviewer allowed it or the run goes on by itself. For a small
+  change, the checks passed, or the user said yes to the push. The task
+  asks you to commit the work in the worktree, with the repository's
   commit hooks running, and to write the pull request's title and description.
-  Change no file while you do: a change sends the work back to the reviewer.
+  Change no file while you do: a change sends the work back.
   handcar makes no commit, and pushes nothing yet.
 - **The last review** shows the reviewer your commits and the pull request
   text on one page. Their comments can change the text above the marker line

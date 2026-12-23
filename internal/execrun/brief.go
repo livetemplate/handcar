@@ -123,9 +123,6 @@ var (
 	assertRE     = regexp.MustCompile(`\bassert|\bexpect\(|\brequire\.|\bt\.(Error|Fatal)|\.should\b`)
 	suppressRE   = regexp.MustCompile(`//\s*nolint|eslint-disable|#\s*noqa|@ts-ignore|#\[allow\(`)
 	ciFileRE     = regexp.MustCompile(`^(\.github/|\.githooks/)|^lefthook\.ya?ml$`)
-	depFileRE    = regexp.MustCompile(`(^|/)(go\.mod|package\.json|Cargo\.toml)$|(^|/)requirements[^/]*\.txt$`)
-	depLineRE    = regexp.MustCompile(`^\s*((require\s+)?[a-z0-9.-]+\.[a-z]+/\S+\s+v\d|"[^"]+":\s*"[\^~]?\d|[A-Za-z0-9_.-]+\s*(==|>=|~=)|[a-z0-9_-]+\s*=\s*"\d)`)
-	hunkRE       = regexp.MustCompile(`^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@(.*)$`)
 	decisionAtRE = regexp.MustCompile(`\s(\S+?):(\d+)\.?\s*$`)
 	// A decision's line: "[high] What was built; not what was not (2 hours to redo). file:12"
 	decisionLevelRE = regexp.MustCompile(`^\[(high|medium|low)(?:[ :,]+(user|data|api|design))?\]\s*`)
@@ -159,18 +156,18 @@ func anyChanged(ctx context.Context, r *Run, tree string) string {
 	return ""
 }
 
-// briefFindings is what exec's rules find in the diff between the run's base
+// The rules whose cards other code looks for by name. movedRule is a deleted
+// file whose content the work adds unchanged at another path.
+const (
+	dependencyRule    = "new dependency"
+	removedAssertRule = "removed assertion"
+	deletedRule       = "deleted file"
+	movedRule         = "moved file"
+)
+
+// briefFindings is what exec's rules find in the diff between the commit from
 // and the work's tree in the repository r is on.
-func briefFindings(ctx context.Context, r *Run, tree string) ([]BriefCard, error) {
-	// The work can hold a .gitattributes file, and the agent can write the
-	// repository's git settings. Neither may decide what these rules read:
-	// every file is read as text, with no outside diff program, and with the
-	// prefixes the reading below expects.
-	out, err := gitEnv(ctx, r.Worktree, safeGit, "-c", "core.quotePath=false", "diff-tree", "-r", "-p", "-U0", "--text",
-		"--no-ext-diff", "--no-textconv", "--no-color", "--no-renames", "--src-prefix=a/", "--dst-prefix=b/", r.from(), tree)
-	if err != nil {
-		return nil, err
-	}
+func briefFindings(ctx context.Context, r *Run, from, tree string) ([]BriefCard, error) {
 	var cards []BriefCard
 	var within string // the function or section git names for the hunk
 	// in is what tells a finding's line from another with the same text: where
@@ -187,15 +184,18 @@ func briefFindings(ctx context.Context, r *Run, tree string) ([]BriefCard, error
 	const high, medium = review.LevelHigh, review.LevelMedium
 	// Every changed path, a mode or binary change included, from git's own
 	// list: the line diff below has no header for those.
-	names, err := gitRaw(ctx, r.Worktree, safeGit, "diff-tree", "-r", "--name-status", "-z", "--no-renames", r.from(), tree)
+	changes, err := changedBlobs(ctx, r.Worktree, from, tree)
 	if err != nil {
 		return nil, err
 	}
-	fields := strings.Split(string(names), "\x00")
-	for i := 0; i+1 < len(fields); i += 2 {
-		status, path := fields[i], fields[i+1]
-		if status == "D" {
-			add("deleted file", medium, path, 0, "", "The work deletes this file.", "")
+	for _, c := range changes {
+		path := c.path
+		if zeroBlob(c.new) {
+			if to := movedTo(c, changes); to != "" {
+				add(movedRule, medium, path, 0, "", "The work moves this file, unchanged, to "+to+".", "")
+			} else {
+				add(deletedRule, medium, path, 0, "", "The work deletes this file.", "")
+			}
 		}
 		// In the one review of several repositories a path starts with its
 		// repository's name: the rule reads the path inside the repository.
@@ -206,68 +206,43 @@ func briefFindings(ctx context.Context, r *Run, tree string) ([]BriefCard, error
 		}
 	}
 	var file string
-	var deleted bool // a deleted file is one card, not one per line
-	var oldLn, newLn int
+	var deleted bool               // a deleted file is one card, not one per line
 	var removedAsserts []BriefCard // in this hunk, until an added assertion replaces them
 	flush := func() {
 		cards = append(cards, removedAsserts...)
 		removedAsserts = nil
 	}
-	// A hunk's header says how many lines follow it. Those are the work's
-	// lines whatever they start with: an added line "++ b/x" is no header.
-	var leftOld, leftNew int
-	for _, l := range strings.Split(out, "\n") {
-		body := leftOld > 0 || leftNew > 0
-		switch {
-		case body && strings.HasPrefix(l, `\`):
-			// "\ No newline at end of file"
-		case body && !(leftNew > 0 && strings.HasPrefix(l, "+")) && !(leftOld > 0 && strings.HasPrefix(l, "-")):
-			return nil, fmt.Errorf("the diff of %s is not as git writes it: %q", file, l)
-		case body && strings.HasPrefix(l, "+"):
-			leftNew--
-			text := l[1:]
+	err = walkDiff(ctx, r.Worktree, from, tree, diffReader{
+		file: func(name string, gone bool) {
+			flush()
+			file, deleted = name, gone
+		},
+		hunk: func(in string) {
+			flush()
+			within = in
+		},
+		line: func(added bool, n int, text string) {
+			if !added {
+				if !deleted && testFileRE.MatchString(file) && assertRE.MatchString(text) {
+					removedAsserts = append(removedAsserts, BriefCard{Rule: removedAssertRule, Level: high, File: file, Line: n, Side: "old", Text: "The work removes this assertion, and puts none in its place.", Key: lineKey(text), In: in(text)})
+				}
+				return
+			}
 			switch {
 			case testFileRE.MatchString(file) && skipRE.MatchString(text):
-				add("skipped test", high, file, newLn, "new", "This line skips a test.", text)
+				add("skipped test", high, file, n, "new", "This line skips a test.", text)
 			case suppressRE.MatchString(text):
-				add("lint suppression", high, file, newLn, "new", "This line turns a lint check off.", text)
-			case depFileRE.MatchString(file) && depLineRE.MatchString(text):
-				add("new dependency", medium, file, newLn, "new", "This line adds a dependency.", text)
+				add("lint suppression", high, file, n, "new", "This line turns a lint check off.", text)
+			case addsDependency(file, text):
+				add(dependencyRule, medium, file, n, "new", "This line adds a dependency.", text)
 			}
 			if testFileRE.MatchString(file) && assertRE.MatchString(text) {
 				removedAsserts = nil // an assertion took the removed one's place
 			}
-			newLn++
-		case body:
-			leftOld--
-			if !deleted && testFileRE.MatchString(file) && assertRE.MatchString(l[1:]) {
-				removedAsserts = append(removedAsserts, BriefCard{Rule: "removed assertion", Level: high, File: file, Line: oldLn, Side: "old", Text: "The work removes this assertion, and puts none in its place.", Key: lineKey(l[1:]), In: in(l[1:])})
-			}
-			oldLn++
-		case strings.HasPrefix(l, "diff --git "):
-			flush()
-			file, deleted = "", false
-		case strings.HasPrefix(l, "deleted file mode"):
-			deleted = true // the path follows on the "--- a/" line
-		case deleted && (strings.HasPrefix(l, "--- a/") || strings.HasPrefix(l, `--- "a/`)):
-			file = diffPath(strings.TrimPrefix(l, "--- "), "a/")
-		case strings.HasPrefix(l, "+++ b/") || strings.HasPrefix(l, `+++ "b/`):
-			file = diffPath(strings.TrimPrefix(l, "+++ "), "b/")
-		case hunkRE.MatchString(l):
-			flush()
-			m := hunkRE.FindStringSubmatch(l)
-			count := func(s string) int {
-				if s == "" {
-					return 1
-				}
-				n, _ := strconv.Atoi(s)
-				return n
-			}
-			oldLn, _ = strconv.Atoi(m[1])
-			newLn, _ = strconv.Atoi(m[3])
-			leftOld, leftNew = count(m[2]), count(m[4])
-			within = strings.TrimSpace(m[5])
-		}
+		},
+	})
+	if err != nil {
+		return nil, err
 	}
 	flush()
 	return cards, nil
@@ -478,7 +453,7 @@ func groupFindings(cards []BriefCard) []BriefCard {
 			var lines, ids []string
 			for _, m := range g {
 				line := "• " + m.where()
-				if m.Line > 0 {
+				if m.Key != "" {
 					line += "  " + m.Key
 				}
 				lines = append(lines, line)
@@ -769,13 +744,96 @@ func countAlike(items []string) []string {
 	return out
 }
 
-// cardsFor is the cards for the work at tree and the agent's decisions: what
-// the rules find in the diff, the scope card, and each decision.
-func (d Deps) cardsFor(ctx context.Context, r *Run, tree, decisions string) ([]BriefCard, error) {
-	found, err := briefFindings(ctx, r, tree)
+// lostTests is each check that a small run's pull request held and the work at
+// tree no longer has. No page shows a round's fix before it is pushed, and the
+// diff against the base, which found comes from, never held a test that the
+// same pull request added. The pushed commits after the reviewer's last
+// approval are each held against the work.
+func lostTests(ctx context.Context, r *Run, tree string, found []BriefCard) ([]BriefCard, error) {
+	if !r.small() || r.Opened == "" || r.Pushed == "" {
+		return nil, nil
+	}
+	start, base := r.Opened, r.Base
+	if ancestor(ctx, r, r.Opened, r.Reviewed) {
+		start = r.Reviewed
+	}
+	if r.MergeTip != "" {
+		base = r.MergeTip
+	}
+	list, err := git(ctx, r.Worktree, "rev-list", "--reverse", "--first-parent", start+".."+r.Pushed)
 	if err != nil {
 		return nil, err
 	}
+	blob := func(at, file string) string {
+		id, err := git(ctx, r.Worktree, "rev-parse", "--verify", "--quiet", at+":"+file)
+		if err != nil {
+			return ""
+		}
+		return id
+	}
+	key := func(c BriefCard) string { return c.Rule + "\x00" + c.File + "\x00" + c.Key }
+	seen := map[string]bool{}
+	for _, c := range found {
+		seen[key(c)] = true
+	}
+	var out []BriefCard
+	var gone []string
+	for _, commit := range append([]string{start}, strings.Fields(list)...) {
+		if commit == r.from() {
+			continue // found holds it
+		}
+		cards, err := briefFindings(ctx, r, commit, tree)
+		if err != nil {
+			return nil, err
+		}
+		cut, err := git(ctx, r.Worktree, "merge-base", commit, base)
+		if err != nil {
+			return nil, err
+		}
+		for _, c := range cards {
+			if seen[key(c)] {
+				continue
+			}
+			was, now := blob(base, c.File), blob(tree, c.File)
+			switch {
+			case c.Rule == removedAssertRule && (now != was || was == blob(cut, c.File)): // else the base removed it
+				seen[key(c)] = true
+				// Its line is in neither side of the review's diff.
+				c.Line, c.Side, c.Text = 0, "", "An earlier commit of this pull request had this assertion, and the work removes it: "+c.Key
+				if now == was {
+					c.Text, c.Key, c.File = c.Text+" ("+c.File+")", c.File+": "+c.Key, "" // the review does not show the file
+				}
+				out = append(out, c)
+			case c.deletedTest() && blob(cut, c.File) == "":
+				seen[key(c)] = true
+				gone = append(gone, c.File)
+			}
+		}
+	}
+	if gone != nil {
+		out = append(out, BriefCard{Rule: deletedRule, Level: review.LevelHigh, Text: "An earlier commit of this pull request had this test, and the work deletes it: " + strings.Join(gone, ", ") + "."})
+	}
+	return out, nil
+}
+
+// deletedTest reports whether c says that the work deletes a test, or a file
+// that tests read.
+func (c BriefCard) deletedTest() bool {
+	return c.Rule == deletedRule && leftOut(c.File, nil) == kindTest
+}
+
+// cardsFor is the cards for the work at tree and the agent's decisions: what
+// the rules find in the diff, the scope card, and each decision.
+func (d Deps) cardsFor(ctx context.Context, r *Run, tree, decisions string) ([]BriefCard, error) {
+	found, err := briefFindings(ctx, r, r.from(), tree)
+	if err != nil {
+		return nil, err
+	}
+	lost, err := lostTests(ctx, r, tree, found)
+	if err != nil {
+		return nil, err
+	}
+	found = append(found, lost...)
 	protected, err := protectedCards(ctx, r, tree)
 	if err != nil {
 		return nil, err
@@ -791,7 +849,7 @@ func (d Deps) cardsFor(ctx context.Context, r *Run, tree, decisions string) ([]B
 			continue // a promise is ruled on once, whatever else the work changes
 		}
 		c.Seen = tree
-		if c.File != "" && (c.Line > 0 || c.Rule == protectedRule) && c.Of == "" {
+		if c.File != "" && (c.Line > 0 || c.Rule == protectedRule || c.Rule == removedAssertRule) && c.Of == "" {
 			if blob, err := git(ctx, r.Worktree, "rev-parse", "--verify", "--quiet", tree+":"+c.File); err == nil && blob != "" {
 				c.Seen = blob
 			}
@@ -1108,6 +1166,7 @@ func (d Deps) lateCards(ctx context.Context, r *Run, tree string, late *briefLat
 		}
 		answer := func(id string) ([]string, string, error) { return a.Steps[id].Picked, a.Steps[id].Typed, nil }
 		if back, _ := d.judgeCards(ctx, r, ask, answer, func(string) bool { return false }); back != nil {
+			d.askFromNow(r)
 			r.Notes = append([]string{"The reviewer asked for changes on a decision you added during the review:"}, back...)
 			fmt.Fprintf(d.Out, "BRIEF  %d change(s) asked; back to the build\n", len(back))
 			return StageBuild, nil
