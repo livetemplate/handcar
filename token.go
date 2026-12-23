@@ -14,6 +14,7 @@ import (
 
 	"github.com/livetemplate/handcar/internal/openlink"
 	"github.com/livetemplate/handcar/internal/proxy"
+	"github.com/livetemplate/handcar/internal/review"
 )
 
 // tokenParam is the query parameter the printed URLs carry the launch token in.
@@ -37,6 +38,8 @@ type launchToken struct {
 	value  string
 	cookie string
 	files  string
+	// guests are the people the review is shared with, nil where it can't be.
+	guests *sharing
 }
 
 func newLaunchToken() launchToken {
@@ -85,6 +88,14 @@ func (t launchToken) guard(next http.Handler) http.Handler {
 		case admitted:
 			next.ServeHTTP(w, r)
 		default:
+			name, answered := t.guests.admit(w, r)
+			if answered {
+				return
+			}
+			if name != "" {
+				next.ServeHTTP(w, r.WithContext(review.WithGuest(r.Context(), name)))
+				return
+			}
 			http.Error(w, "Forbidden: open the URL handcar printed; it carries this session's token.", http.StatusForbidden)
 		}
 	})

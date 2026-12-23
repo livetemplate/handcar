@@ -12,6 +12,9 @@ func (s HandcarState) SkillReload() bool { return skills.AnyRefreshed(s.SkillNot
 // DismissSkillNotice hides the #208 skill notice for the rest of this launch,
 // on every tab that mounts after it.
 func (c *HandcarController) DismissSkillNotice(state HandcarState, ctx *livetemplate.Context) (HandcarState, error) {
+	if err := ownerOnly(ctx); err != nil {
+		return state, err
+	}
 	c.skillNoticeOff.Store(true)
 	state.SkillNotice = nil
 	return state, nil

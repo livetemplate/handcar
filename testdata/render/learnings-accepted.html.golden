@@ -837,6 +837,19 @@ tokens: [bullet]
   
   <p class="kbd-help-usage"><a href="/_usage" target="_blank" rel="noopener">Open the usage guide ↗</a></p>
 </div>
+<div
+  class="share-backdrop"
+  lvt-on:click="closeShare"
+  aria-hidden="true"
+></div>
+<div
+  class="share-modal"
+  role="dialog"
+  aria-label="Share this review"
+  aria-modal="true"
+>
+  
+</div>
 
 
 <div

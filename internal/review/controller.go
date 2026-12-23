@@ -39,6 +39,14 @@ type HandcarController struct {
 	// prefs mean the same thing in every repo.
 	UIPrefsPath string
 
+	// ShareWith makes a guest's link (share.go), nil where the review can't be
+	// shared. Set once by main.go. shares is who has one.
+	ShareWith func(name string) (Share, error)
+	sharesMu  sync.Mutex
+	shares    []Share
+	// over is set when the review ended, for the other tabs.
+	over atomic.Pointer[sessionOver]
+
 	// NoGit is true when the path was a single file or a directory with no
 	// .git: the file list and per-file diff are synthesized from the
 	// filesystem (gitdiff.ListFilesNoGit / LoadDiffNoGit) instead of git,
@@ -134,23 +142,8 @@ type HandcarController struct {
 	// at once may each stamp a new explanation.
 	firstSeenMu sync.Mutex
 
-	// sessionMu guards session. The controller is a singleton shared by all
-	// sessions, so OnConnect (any connection) writes it while the llm-status
-	// watcher goroutine reads it.
-	sessionMu sync.Mutex
-	// session is the most recent connected group's Session handle, captured in
-	// OnConnect. The watcher uses it to fan llm-status changes out to every open
-	// tab. This deliberately bends the "never store per-user data on the
-	// controller" rule above: a Session is group-scoped, and #78 targets multi-tab
-	// of ONE browser (= one groupID), so a single latest-wins handle is correct
-	// for the whole session — the handle re-resolves live connections at
-	// TriggerAction time, so within one browser latest-wins is a no-op. The only
-	// consequence is multi-*browser* (two groupIDs): the earlier browser stops
-	// getting live fan-out until it reconnects — acceptable for a single-user
-	// local tool, out of scope for #78. There is no OnDisconnect: the watcher
-	// treats ErrSessionDisconnected (no tabs) as a skip, so nothing needs
-	// clearing.
-	session livetemplate.Session
+	// live publishes a broadcast to every open tab of every browser (share.go).
+	live Publisher
 
 	// reviewedGen is bumped by checkpointVersions whenever a new non-baseline
 	// version lands — a settled run of reviewed-file edits (#198: quiet for
@@ -500,6 +493,22 @@ func fileMtime(full string) time.Time {
 // list from `git diff` so the user sees current state without restarting
 // the binary.
 func (c *HandcarController) Mount(state HandcarState, ctx *livetemplate.Context) (HandcarState, error) {
+	// Subscribe here, not in OnConnect: Mount runs again on a WebSocket
+	// reconnect, so the subscription survives one. A failure is logged, never
+	// returned, so it can't blank the page. Unit tests mount with no context.
+	if ctx != nil {
+		state.Person = ctx.UserID()
+		if c.live != nil {
+			if err := ctx.Subscribe(ReviewTopic); err != nil {
+				slog.Warn("live updates: subscribe failed", "err", err)
+			}
+		}
+	}
+	state.Shareable = c.ShareWith != nil
+	if state.Guest() { // nothing of the owner's is left open in a guest's tab
+		state.Editing, state.ShowLibrary, state.RunStep, state.RunTitle = false, false, "", ""
+	}
+
 	// Reload comments from CSV every Mount. The framework doesn't persist
 	// state.Comments across WebSocket reconnects (it's not lvt:"persist"
 	// tagged, and we don't want it to be — comments can be large).
@@ -530,6 +539,7 @@ func (c *HandcarController) Mount(state HandcarState, ctx *livetemplate.Context)
 	// processed.jsonl) onto the just-loaded comments — before the external
 	// short-circuit so region comments get badged too. Cheap by-ID flag flip.
 	c.applyProcessed(&state)
+	c.applyPerson(&state)
 
 	// Load the LLM's proposed edits (.handcar/suggestions.jsonl, #98) so they
 	// render inline as suggestion boxes. Their drift anchors are derived from the
@@ -576,7 +586,7 @@ func (c *HandcarController) Mount(state HandcarState, ctx *livetemplate.Context)
 	state.AgentMode = c.AgentMode
 	state.OpenProblems = c.OpenProblems
 	state.SkillNotice = nil
-	if !c.skillNoticeOff.Load() {
+	if !c.skillNoticeOff.Load() && !state.Guest() {
 		state.SkillNotice = c.SkillSyncs
 	}
 
@@ -592,7 +602,7 @@ func (c *HandcarController) Mount(state HandcarState, ctx *livetemplate.Context)
 	// live-only session's ExternalMode, an old proxy port) never renders.
 	state.ExternalMode = c.ExternalMode
 	c.applyLive(&state, ctx)
-	state.SiteRunAsk = c.pendingSiteRun()
+	c.askSiteRun(&state)
 	if !state.Combined() {
 		state.LiveView = false
 	}
@@ -719,6 +729,9 @@ func (c *HandcarController) persist(comments []Comment) error {
 	if c.CSVWriter == nil {
 		return fmt.Errorf("csv writer not configured")
 	}
+	if err := recordAuthors(c.CSVPath, comments); err != nil {
+		return fmt.Errorf("record who wrote a comment: %w", err)
+	}
 	c.persistMu.Lock()
 	rows, mine, err := c.mergeRows(comments)
 	if err == nil {
@@ -731,6 +744,7 @@ func (c *HandcarController) persist(comments []Comment) error {
 	for i := range comments { // the tab has now seen each row as it has it
 		comments[i].base = mine[i]
 	}
+	c.peersChanged()
 	// Continuous enqueue (#119): a persisted comment change (re)arms the debounced
 	// snapshot emit; no-op in non-stream mode.
 	c.scheduleEmit()

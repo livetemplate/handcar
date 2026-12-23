@@ -210,6 +210,7 @@ func (c *HandcarController) addCommentBody(state HandcarState, body string) (Han
 			Anchor:       anchor,
 			AnchorStatus: anchorOK,
 		}
+		state.sign(&cm)
 		state.Comments = append(state.Comments, cm)
 		noteEnqueue(&state) // #129: a new saved comment enters the queue → pulse
 		// Land scroll + focus on the just-saved comment so a keyboard user
@@ -280,6 +281,7 @@ func (c *HandcarController) addFileLevelComment(state HandcarState, body string)
 			// "no anchor to relocate" contract is what IsFileLevel()
 			// keys off of in relocate() and the UI ranges.
 		}
+		state.sign(&cm)
 		state.Comments = append(state.Comments, cm)
 		noteEnqueue(&state) // #129: a new saved comment enters the queue → pulse
 		// Land scroll + focus on the just-saved comment so a keyboard user
@@ -336,6 +338,7 @@ func (c *HandcarController) addAreaComment(state HandcarState, body string) (Han
 			// "no anchor to relocate" contract is what IsAreaLevel()
 			// keys off of in relocate() and the UI ranges.
 		}
+		state.sign(&cm)
 		state.Comments = append(state.Comments, cm)
 		noteEnqueue(&state) // #129: a new saved comment enters the queue → pulse
 		// Land scroll + focus on the just-saved comment so a keyboard user
@@ -395,6 +398,7 @@ func (c *HandcarController) addRegionComment(state HandcarState, body string) (H
 			// File/FromLine/ToLine/Side/Anchor stay zero — IsRegionLevel()
 			// keys off the "no anchor to relocate" contract.
 		}
+		state.sign(&cm)
 		state.Comments = append(state.Comments, cm)
 		noteEnqueue(&state) // #129: a new saved comment enters the queue → pulse
 		// Land scroll + focus on the just-saved comment so a keyboard user
@@ -454,6 +458,7 @@ func (c *HandcarController) addTextComment(state HandcarState, body string) (Han
 	}
 	if rollback == nil {
 		cm := newTextComment(state.SelectedFile, from, to, state.SelectionFromCol, state.SelectionToCol, side, body, anchor)
+		state.sign(&cm)
 		state.Comments = append(state.Comments, cm)
 		noteEnqueue(&state) // #129: a new saved comment enters the queue → pulse
 		state.ScrollToCommentID = cm.ID
@@ -507,12 +512,9 @@ func newTextComment(file string, from, to, fromCol, toCol int, side, body string
 // if the user opens Edit and changes their mind, the original survives.
 func (c *HandcarController) EditComment(state HandcarState, ctx *livetemplate.Context) (HandcarState, error) {
 	id := ctx.GetString("id")
-	if id == "" {
-		return state, fmt.Errorf("editComment: missing id")
-	}
-	idx := slices.IndexFunc(state.Comments, func(cm Comment) bool { return cm.ID == id })
-	if idx < 0 {
-		return state, fmt.Errorf("editComment: id %s not found", id)
+	idx, err := ownComment(state, "editComment", id)
+	if err != nil {
+		return state, err
 	}
 	cm := state.Comments[idx]
 	// Reload diff for the comment's file in case we're on a different one.
@@ -580,12 +582,9 @@ func (c *HandcarController) EditComment(state HandcarState, ctx *livetemplate.Co
 // precisely so it can't silently re-anchor against stale content.
 func (c *HandcarController) ReanchorComment(state HandcarState, ctx *livetemplate.Context) (HandcarState, error) {
 	id := ctx.GetString("id")
-	if id == "" {
-		return state, fmt.Errorf("reanchorComment: missing id")
-	}
-	idx := slices.IndexFunc(state.Comments, func(cm Comment) bool { return cm.ID == id })
-	if idx < 0 {
-		return state, fmt.Errorf("reanchorComment: id %s not found", id)
+	idx, err := ownComment(state, "reanchorComment", id)
+	if err != nil {
+		return state, err
 	}
 	cm := state.Comments[idx]
 	if diff, err := c.loadDiffCached(state.Base, cm.File); err == nil {
@@ -610,12 +609,9 @@ func (c *HandcarController) ReanchorComment(state HandcarState, ctx *livetemplat
 // for the remainder of the session (or until another mutation).
 func (c *HandcarController) DeleteComment(state HandcarState, ctx *livetemplate.Context) (HandcarState, error) {
 	id := ctx.GetString("id")
-	if id == "" {
-		return state, fmt.Errorf("deleteComment: missing id")
-	}
-	idx := slices.IndexFunc(state.Comments, func(cm Comment) bool { return cm.ID == id })
-	if idx < 0 {
-		return state, fmt.Errorf("deleteComment: id %s not found", id)
+	idx, err := ownComment(state, "deleteComment", id)
+	if err != nil {
+		return state, err
 	}
 	deleted := state.Comments[idx]
 	state.Comments = slices.Delete(state.Comments, idx, idx+1)
@@ -779,7 +775,7 @@ func (c *HandcarController) enqueueForAgent(state HandcarState, id string) (Hand
 		// and tells the agent why it came back; with no thread the tombstone suffices.
 		// Written BEFORE the tombstone, whose scheduleEmit must see it.
 		if agentRepliedLast(groupThreads(loadThreads(c.CSVPath))[id]) {
-			if err := appendReviewerReply(c.CSVPath, id, reenqueueNote, time.Now().UnixNano()); err != nil {
+			if err := appendReplyBy(c.CSVPath, state.Person, id, reenqueueNote, time.Now().UnixNano()); err != nil {
 				return state, err
 			}
 			state.ThreadEntries = loadThreads(c.CSVPath)

@@ -377,6 +377,7 @@ func (c *HandcarController) ClearSelection(state HandcarState, ctx *livetemplate
 	// clearing selection).
 	state.KeyHelpOpen = false
 	state.SearchOpen = false
+	state.ShareOpen = false
 	return state, nil
 }
 

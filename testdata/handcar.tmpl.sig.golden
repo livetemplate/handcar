@@ -21,7 +21,7 @@
       <form method="POST" class="ac-jump">
         <input type="hidden" name="id" value="{{.ID}}">
         <button type="submit" name="jumpToComment" class="ac-jump-btn">
-          <div class="ac-where">{{if .IsRegionLevel}}<small class="anno-label ck-judge-tag">annotation {{index $.AnnotationNumbers .ID}}</small> {{end}}<code>{{.Location}}</code>{{if not .IsRegionLevel}} · {{.LineSpan}}{{with .Side}} <small>({{.}})</small>{{end}}{{end}}{{if .Resolved}} <small class="resolved-badge">resolved</small>{{end}}{{if .AnchorMoved}} <small class="moved-badge">moved</small>{{end}}{{if and .AnchorEdited (not .Resolved) (not .Processed)}} <small class="edited-badge" title="exactly these lines were edited — likely addressed; confirm and resolve">likely addressed</small>{{end}}{{if .AnchorOutdated}} <small class="outdated-badge">outdated</small>{{end}}{{if .Processed}} {{template "processedBadge"}}{{end}}{{if eq (index $.CommentQueueStates .ID) "answered"}} {{template "answeredBadge"}}{{end}}{{if index $.AwaitingAgent .ID}} {{template "awaitingBadge"}}{{end}}{{with .Source}} {{template "sourceBadge" .}}{{end}}</div>
+          <div class="ac-where">{{template "byline" .}}{{if .IsRegionLevel}}<small class="anno-label ck-judge-tag">annotation {{index $.AnnotationNumbers .ID}}</small> {{end}}<code>{{.Location}}</code>{{if not .IsRegionLevel}} · {{.LineSpan}}{{with .Side}} <small>({{.}})</small>{{end}}{{end}}{{if .Resolved}} <small class="resolved-badge">resolved</small>{{end}}{{if .AnchorMoved}} <small class="moved-badge">moved</small>{{end}}{{if and .AnchorEdited (not .Resolved) (not .Processed)}} <small class="edited-badge" title="exactly these lines were edited — likely addressed; confirm and resolve">likely addressed</small>{{end}}{{if .AnchorOutdated}} <small class="outdated-badge">outdated</small>{{end}}{{if .Processed}} {{template "processedBadge"}}{{end}}{{if eq (index $.CommentQueueStates .ID) "answered"}} {{template "answeredBadge"}}{{end}}{{if index $.AwaitingAgent .ID}} {{template "awaitingBadge"}}{{end}}{{with .Source}} {{template "sourceBadge" .}}{{end}}</div>
           <div class="ac-body">{{.Headline}}</div>
         </button>
       </form>
@@ -40,16 +40,16 @@
           <input type="hidden" name="id" value="{{.ID}}">
           <button type="submit" name="hideComment" class="outline">Hide</button>
         </form>{{end}}
-        {{if and (not .Resolved) .AnchorOutdated}}<form method="POST">
+        {{if and (not .Resolved) .AnchorOutdated (not .NotMine)}}<form method="POST">
           <input type="hidden" name="id" value="{{.ID}}">
           <button type="submit" name="reanchorComment" class="outline">Re-anchor</button>
         </form>{{end}}
-        {{if and (not .Resolved) (not .AnchorOutdated)}}<form method="POST">
+        {{if and (not .Resolved) (not .AnchorOutdated) (not .NotMine)}}<form method="POST">
           <input type="hidden" name="id" value="{{.ID}}">
           <button type="submit" name="editComment" class="outline">Edit</button>
         </form>{{end}}
-        <button type="button" class="secondary outline" command="show-modal" commandfor="confirm-delete-{{.ID}}">Delete</button>
-        {{template "deleteDialog" .}}
+        {{if not .NotMine}}<button type="button" class="secondary outline" command="show-modal" commandfor="confirm-delete-{{.ID}}">Delete</button>
+        {{template "deleteDialog" .}}{{end}}
       </div>
     </li>
     {{else}}
@@ -92,7 +92,7 @@
       </div>
     </div>{{end}}
 === annotationBar ===
-<span class="anno-bar"><button type="button" class="anno-act" lvt-on:click="unfocusAnnotation" data-id="{{.ID}}" title="Hide" aria-label="Hide">{{template "iconEyeOff"}}</button><button type="button" class="anno-act" lvt-on:click="toggleResolved" data-id="{{.ID}}" title="{{if .Resolved}}Reopen{{else}}Resolve{{end}}" aria-label="{{if .Resolved}}Reopen{{else}}Resolve{{end}}">{{if .Resolved}}{{template "iconReopen"}}{{else}}{{template "iconCheck"}}{{end}}</button><button type="button" class="anno-act" lvt-on:click="deleteComment" data-id="{{.ID}}" title="Delete" aria-label="Delete">{{template "iconTrash"}}</button></span>
+<span class="anno-bar"><button type="button" class="anno-act" lvt-on:click="unfocusAnnotation" data-id="{{.ID}}" title="Hide" aria-label="Hide">{{template "iconEyeOff"}}</button><button type="button" class="anno-act" lvt-on:click="toggleResolved" data-id="{{.ID}}" title="{{if .Resolved}}Reopen{{else}}Resolve{{end}}" aria-label="{{if .Resolved}}Reopen{{else}}Resolve{{end}}">{{if .Resolved}}{{template "iconReopen"}}{{else}}{{template "iconCheck"}}{{end}}</button>{{if not .NotMine}}<button type="button" class="anno-act" lvt-on:click="deleteComment" data-id="{{.ID}}" title="Delete" aria-label="Delete">{{template "iconTrash"}}</button>{{end}}</span>
 === answerView ===
 {{with $.AnswerPane}}<section class="answer-view" data-key="answer-view">
   <header class="av-head">
@@ -235,6 +235,8 @@
     {{end}}{{end}}{{end}}
   </section>
 
+=== byline ===
+{{with .Byline}}<strong class="comment-author">{{.}}</strong> · {{end}}
 === checkRow ===
 
           <li class="ckp-row is-{{.Status}}{{if .Expanded}} is-open{{end}}" data-key="ckp-row-{{.ID}}">
@@ -305,7 +307,7 @@
         {{else}}{{if .NeedsAgent}}<p class="checks-menu-note" role="none">Run judges — needs an agent. <a href="/_usage#judges" target="_blank" rel="noopener">How to start one</a></p>
         {{else}}{{if .JudgeWaiting}}<p class="checks-menu-note is-waiting" role="status">Asked your agent · {{.JudgeWaiting}} judge{{if ne .JudgeWaiting 1}}s{{end}}</p>
         {{else}}<form method="POST"><button type="submit" name="runJudges" class="menu-item" role="menuitem"><span class="menu-label">{{if .JudgeTimedOut}}No answer yet — run judges again{{else}}{{if .JudgesStale}}Re-run judges ({{.JudgesStale}} stale){{else}}Run judges ({{.JudgesRun}}){{end}}{{end}}</span></button></form>
-        {{end}}{{end}}{{end}}<form method="POST"><button type="submit" name="openChecks" class="menu-item" role="menuitem"><span class="menu-label">All checks</span></button></form>
+        {{end}}{{end}}{{end}}{{if not $.Guest}}<form method="POST"><button type="submit" name="openChecks" class="menu-item" role="menuitem"><span class="menu-label">All checks</span></button></form>{{end}}
       </div>
     </div>
 {{end}}
@@ -315,7 +317,7 @@
     {{if .Judge}}
     <span class="ck-pill ck-{{.Judge.Status}}">{{.Judge.Status}}</span><b class="ck-strip-name" title="{{.Name}}">{{.Name}}</b>
     <span class="ck-pill ck-advisory" title="{{if .Calibrated}}Calibrated: counts in Checks n/m{{else}}Advisory: shown, not counted, until it agrees with you often enough{{end}}">judge · {{if .Calibrated}}calibrated{{else}}advisory{{end}}</span>
-    <form method="POST" class="ck-strip-all"><button type="submit" name="openChecks" class="ck-link">All checks</button></form>
+    {{if not $.Guest}}<form method="POST" class="ck-strip-all"><button type="submit" name="openChecks" class="ck-link">All checks</button></form>{{end}}
     <form method="POST" class="ck-strip-close"><input type="hidden" name="id" value="{{.ID}}"><button type="submit" name="selectCheck" class="outline" aria-label="Stop showing this judge">×</button></form>
     {{else}}{{if .Selected}}
     <span class="ck-pill ck-fail">fail</span><b class="ck-strip-name" title="{{.Name}}">{{.Name}}</b>
@@ -325,11 +327,11 @@
       <form method="POST"><input type="hidden" name="dir" value="1"><button type="submit" name="stepFinding" class="outline" aria-label="Next finding">›</button></form>
     </span>
     {{if .Hidden}}<form method="POST" class="ck-strip-hidden"><button type="submit" name="showHiddenFindings" class="ck-link" title="Show the cards you hid">{{.Hidden}} hidden · show</button></form>{{end}}
-    <form method="POST" class="ck-strip-all"><button type="submit" name="openChecks" class="ck-link">All checks</button></form>
+    {{if not $.Guest}}<form method="POST" class="ck-strip-all"><button type="submit" name="openChecks" class="ck-link">All checks</button></form>{{end}}
     <form method="POST" class="ck-strip-close"><input type="hidden" name="id" value="{{.ID}}"><button type="submit" name="selectCheck" class="outline" aria-label="Stop showing this check">×</button></form>
     {{else}}
     {{if .Failing}}<form method="POST"><button type="submit" name="toggleCheckStrip" class="outline ck-strip-sum" aria-expanded="{{if .Open}}true{{else}}false{{end}}" title="{{if .Open}}Hide{{else}}Show{{end}} the failing checks">{{len .Failing}} failing{{if .FailingChecks}} · {{.FailingChecks}} check{{if ne .FailingChecks 1}}s{{end}}{{end}}{{if .FailingJudges}} · {{.FailingJudges}} judge{{if ne .FailingJudges 1}}s{{end}}{{end}}{{template "iconChevronDown"}}</button></form>
-    {{end}}<form method="POST" class="ck-strip-all"><button type="submit" name="openChecks" class="ck-link">All checks</button></form>
+    {{end}}{{if not $.Guest}}<form method="POST" class="ck-strip-all"><button type="submit" name="openChecks" class="ck-link">All checks</button></form>{{end}}
     {{if and .Failing .Open}}<div class="ck-strip-list">{{range .Failing}}<form method="POST" class="ck-strip-pick"><input type="hidden" name="id" value="{{.ID}}"><button type="submit" name="selectCheck" class="outline{{if .Judge}} is-judge{{end}}">{{.Name}} {{if .Judge}}<span class="ck-judge-tag">judge{{if .Advisory}} · advisory{{end}}</span>{{else}}<span class="ck-strip-n">{{.Count}}</span>{{end}}</button></form>
     {{end}}</div>{{end}}
     {{end}}{{end}}
@@ -344,7 +346,7 @@
   </div>{{end}}
 {{end}}
 === commentCardFull ===
-<div class="inline-comment{{if .Resolved}} is-resolved is-closed{{end}}{{if .AnchorOutdated}} is-outdated{{end}}{{with index $.AnnotationColors .ID}} {{.}}{{end}}" data-key="{{.ID}}" lvt-fx:animate="fade"{{if and (eq $.ScrollToCommentID .ID) (eq $.SelectionAnchor 0) (eq $.CommentMode "")}} lvt-fx:scroll="into-view" tabindex="-1" lvt-autofocus{{end}}>{{if eq $.NavAnchor (printf "c:%s" .ID)}}<span class="nav-anchor" data-key="nav-{{$.NavSteps}}" lvt-fx:scroll="into-view" aria-hidden="true"></span>{{end}}<header><span>{{.LineSpan}} · <small>{{.Side}}</small>{{if .Resolved}} · <small class="resolved-badge">resolved</small>{{end}}{{if .AnchorMoved}} · <small class="moved-badge">moved</small>{{end}}{{if and .AnchorEdited (not .Resolved) (not .Processed)}} · <small class="edited-badge" title="exactly these lines were edited — likely addressed; confirm and resolve">likely addressed</small>{{end}}{{if .AnchorOutdated}} · <small class="outdated-badge">outdated</small>{{end}}{{if .Draft}} · <small class="draft-badge">draft</small>{{end}}{{if .Processed}} · {{template "processedBadge"}}{{end}}{{if eq (index $.CommentQueueStates .ID) "answered"}} · {{template "answeredBadge"}}{{end}}{{if eq .QueueState "queued"}} · {{template "queuedBadge"}}{{end}}{{if index $.AwaitingAgent .ID}} · {{template "awaitingBadge"}}{{end}}{{with .Source}} · {{template "sourceBadge" .}}{{end}}</span></header>{{if .Snippet}}<div class="ic-snippet">{{.Snippet}}</div>{{end}}<div class="body">{{.Body}}</div>{{if .AnchorOutdated}}<details class="anchor-orig"><summary>⚠ the document changed here — originally anchored to:</summary><pre>{{.Anchor.Text}}</pre></details>{{end}}{{with index $.RippleByComment .ID}}<div class="ripple-row" role="group" aria-label="Follow-on edits"><span class="ripple-count">Follow-on edits: {{.Open}} open of {{.Total}}</span>{{if .Acceptable}}<form method="POST"><button type="submit" name="acceptRipple" value="{{.CommentID}}" class="accept">Accept all</button></form>{{end}}{{if .Open}}<form method="POST"><button type="submit" name="rejectRipple" value="{{.CommentID}}" class="outline reject">Reject all</button></form>{{end}}{{if .NeedPick}}<small class="ripple-pick">{{.NeedPick}} set{{if gt .NeedPick 1}}s{{end}} of alternatives need{{if eq .NeedPick 1}}s{{end}} your pick</small>{{end}}</div>{{end}}{{template "thread" (index $.ThreadViews .ID)}}{{if eq $.ReplyingID .ID}}{{template "replyForm" $}}{{end}}<div class="ic-actions">
+<div class="inline-comment{{if .Resolved}} is-resolved is-closed{{end}}{{if .AnchorOutdated}} is-outdated{{end}}{{with index $.AnnotationColors .ID}} {{.}}{{end}}" data-key="{{.ID}}" lvt-fx:animate="fade"{{if and (eq $.ScrollToCommentID .ID) (eq $.SelectionAnchor 0) (eq $.CommentMode "")}} lvt-fx:scroll="into-view" tabindex="-1" lvt-autofocus{{end}}>{{if eq $.NavAnchor (printf "c:%s" .ID)}}<span class="nav-anchor" data-key="nav-{{$.NavSteps}}" lvt-fx:scroll="into-view" aria-hidden="true"></span>{{end}}<header><span>{{template "byline" .}}{{.LineSpan}} · <small>{{.Side}}</small>{{if .Resolved}} · <small class="resolved-badge">resolved</small>{{end}}{{if .AnchorMoved}} · <small class="moved-badge">moved</small>{{end}}{{if and .AnchorEdited (not .Resolved) (not .Processed)}} · <small class="edited-badge" title="exactly these lines were edited — likely addressed; confirm and resolve">likely addressed</small>{{end}}{{if .AnchorOutdated}} · <small class="outdated-badge">outdated</small>{{end}}{{if .Draft}} · <small class="draft-badge">draft</small>{{end}}{{if .Processed}} · {{template "processedBadge"}}{{end}}{{if eq (index $.CommentQueueStates .ID) "answered"}} · {{template "answeredBadge"}}{{end}}{{if eq .QueueState "queued"}} · {{template "queuedBadge"}}{{end}}{{if index $.AwaitingAgent .ID}} · {{template "awaitingBadge"}}{{end}}{{with .Source}} · {{template "sourceBadge" .}}{{end}}</span></header>{{if .Snippet}}<div class="ic-snippet">{{.Snippet}}</div>{{end}}<div class="body">{{.Body}}</div>{{if .AnchorOutdated}}<details class="anchor-orig"><summary>⚠ the document changed here — originally anchored to:</summary><pre>{{.Anchor.Text}}</pre></details>{{end}}{{with index $.RippleByComment .ID}}<div class="ripple-row" role="group" aria-label="Follow-on edits"><span class="ripple-count">Follow-on edits: {{.Open}} open of {{.Total}}</span>{{if .Acceptable}}<form method="POST"><button type="submit" name="acceptRipple" value="{{.CommentID}}" class="accept">Accept all</button></form>{{end}}{{if .Open}}<form method="POST"><button type="submit" name="rejectRipple" value="{{.CommentID}}" class="outline reject">Reject all</button></form>{{end}}{{if .NeedPick}}<small class="ripple-pick">{{.NeedPick}} set{{if gt .NeedPick 1}}s{{end}} of alternatives need{{if eq .NeedPick 1}}s{{end}} your pick</small>{{end}}</div>{{end}}{{template "thread" (index $.ThreadViews .ID)}}{{if eq $.ReplyingID .ID}}{{template "replyForm" $}}{{end}}<div class="ic-actions">
     <form method="POST">
       <input type="hidden" name="id" value="{{.ID}}">
       <button type="submit" name="toggleResolved" class="outline">{{if .Resolved}}Reopen{{else}}Resolve{{end}}</button>
@@ -354,27 +356,27 @@
     </form>{{end}}{{if .Resolved}}<form method="POST">
       <input type="hidden" name="id" value="{{.ID}}">
       <button type="submit" name="hideComment" class="outline">Hide</button>
-    </form>{{end}}{{if and (not .Resolved) .AnchorOutdated}}<form method="POST">
+    </form>{{end}}{{if and (not .Resolved) .AnchorOutdated (not .NotMine)}}<form method="POST">
       <input type="hidden" name="id" value="{{.ID}}">
       <button type="submit" name="reanchorComment" class="outline">Re-anchor</button>
-    </form>{{end}}{{if and (not .Resolved) (not .AnchorOutdated)}}<form method="POST">
+    </form>{{end}}{{if and (not .Resolved) (not .AnchorOutdated) (not .NotMine)}}<form method="POST">
       <input type="hidden" name="id" value="{{.ID}}">
       <button type="submit" name="editComment" class="outline">Edit</button>
-    </form>{{end}}<button type="button" class="secondary outline" command="show-modal" commandfor="confirm-delete-{{.ID}}">Delete</button>{{template "deleteDialog" .}}</div></div>
+    </form>{{end}}{{if not .NotMine}}<button type="button" class="secondary outline" command="show-modal" commandfor="confirm-delete-{{.ID}}">Delete</button>{{template "deleteDialog" .}}{{end}}</div></div>
 === commentCardSimple ===
-<div class="inline-comment{{if .Resolved}} is-resolved{{end}}" data-key="{{.ID}}"lvt-fx:animate="fade"{{if and (eq $.ScrollToCommentID .ID) (eq $.SelectionAnchor 0) (eq $.CommentMode "")}} lvt-fx:scroll="into-view" tabindex="-1" lvt-autofocus{{end}}><header><span>{{.LineSpan}}{{if .Resolved}} · <small class="resolved-badge">resolved</small>{{end}}{{if .Draft}} · <small class="draft-badge">draft</small>{{end}}{{if .Processed}} · {{template "processedBadge"}}{{end}}{{if eq (index $.CommentQueueStates .ID) "answered"}} · {{template "answeredBadge"}}{{end}}{{if eq .QueueState "queued"}} · {{template "queuedBadge"}}{{end}}{{if index $.AwaitingAgent .ID}} · {{template "awaitingBadge"}}{{end}}{{with .Source}} · {{template "sourceBadge" .}}{{end}}</span></header>{{if .Snippet}}<div class="ic-snippet">{{.Snippet}}</div>{{end}}{{if .RequestSummary}}<details class="req-prompt" lvt-ignore-attrs><summary><span class="req-summary">{{.RequestSummary}}</span> <span class="req-more"></span></summary><div class="body">{{.Body}}</div></details>{{else}}<div class="body">{{.Body}}</div>{{end}}{{template "thread" (index $.ThreadViews .ID)}}{{if eq $.ReplyingID .ID}}{{template "replyForm" $}}{{end}}<div class="ic-actions">
+<div class="inline-comment{{if .Resolved}} is-resolved{{end}}" data-key="{{.ID}}"lvt-fx:animate="fade"{{if and (eq $.ScrollToCommentID .ID) (eq $.SelectionAnchor 0) (eq $.CommentMode "")}} lvt-fx:scroll="into-view" tabindex="-1" lvt-autofocus{{end}}><header><span>{{template "byline" .}}{{.LineSpan}}{{if .Resolved}} · <small class="resolved-badge">resolved</small>{{end}}{{if .Draft}} · <small class="draft-badge">draft</small>{{end}}{{if .Processed}} · {{template "processedBadge"}}{{end}}{{if eq (index $.CommentQueueStates .ID) "answered"}} · {{template "answeredBadge"}}{{end}}{{if eq .QueueState "queued"}} · {{template "queuedBadge"}}{{end}}{{if index $.AwaitingAgent .ID}} · {{template "awaitingBadge"}}{{end}}{{with .Source}} · {{template "sourceBadge" .}}{{end}}</span></header>{{if .Snippet}}<div class="ic-snippet">{{.Snippet}}</div>{{end}}{{if .RequestSummary}}<details class="req-prompt" lvt-ignore-attrs><summary><span class="req-summary">{{.RequestSummary}}</span> <span class="req-more"></span></summary><div class="body">{{.Body}}</div></details>{{else}}<div class="body">{{.Body}}</div>{{end}}{{template "thread" (index $.ThreadViews .ID)}}{{if eq $.ReplyingID .ID}}{{template "replyForm" $}}{{end}}<div class="ic-actions">
     <form method="POST">
       <input type="hidden" name="id" value="{{.ID}}">
       <button type="submit" name="toggleResolved" class="outline">{{if .Resolved}}Reopen{{else}}Resolve{{end}}</button>
     </form>{{if ne $.ReplyingID .ID}}{{template "replyButton" .}}{{end}}{{if .Resolved}}<form method="POST">
       <input type="hidden" name="id" value="{{.ID}}">
       <button type="submit" name="hideComment" class="outline">Hide</button>
-    </form>{{end}}{{if not .Resolved}}<form method="POST">
+    </form>{{end}}{{if not (or .Resolved .NotMine)}}<form method="POST">
       <input type="hidden" name="id" value="{{.ID}}">
       <button type="submit" name="editComment" class="outline">Edit</button>
-    </form>{{end}}<button type="button" class="secondary outline" command="show-modal" commandfor="confirm-delete-{{.ID}}">Delete</button>{{template "deleteDialogTagged" .}}</div></div>
+    </form>{{end}}{{if not .NotMine}}<button type="button" class="secondary outline" command="show-modal" commandfor="confirm-delete-{{.ID}}">Delete</button>{{template "deleteDialogTagged" .}}{{end}}</div></div>
 === composer ===
-<div class="composer{{if eq $.CommentMode "region"}} ext-composer{{end}}" data-key="composer{{if $.ComposerNonce}}-{{$.ComposerNonce}}{{end}}"{{if eq $.CommentMode "region"}} lvt-fx:scroll="into-view"{{end}}><strong>{{if eq $.CommentMode "region"}}{{if $.EditingCommentID}}Editing comment on {{else}}Comment on {{end}}region · <small>{{$.CurrentURL}}</small>{{else}}{{if eq $.CommentMode "file"}}{{if $.EditingCommentID}}Editing comment on file{{else}}Comment on file{{end}} <code>{{$.CurrentDiff.Path}}</code>{{else}}{{if eq $.CommentMode "area"}}{{if $.EditingCommentID}}Editing comment on area of{{else}}Comment on area of{{end}} <code>{{$.CurrentDiff.Path}}</code>{{else}}{{if eq $.CommentMode "text"}}{{if $.EditingCommentID}}Editing comment on {{else}}Comment on {{end}}{{$.SelectionLabel}} · “<span class="selection-snippet">{{$.SelectionText}}</span>”{{else}}{{if $.ReanchorCommentID}}Re-anchoring comment to {{else}}{{if $.EditingCommentID}}Editing comment on {{else}}Comment on {{end}}{{end}}{{$.SelectionLabel}}{{end}}{{end}}{{end}}{{end}}</strong>{{if and (eq $.CommentMode "") (ne $.SelectionAnchor 0) (eq $.SelectionAnchor $.SelectionEnd) (not $.EditingCommentID) (not $.ShowRenderedMarkdown) (not $.ShowRenderedHTML)}} <small class="selection-hint">tap another line to extend, or save now for a single line</small>{{end}}<form method="POST" lvt-form:preserve class="composer-add" id="composer-add-form" lvt-on:keydown="addComment" lvt-key="Mod+Enter">{{if $.ShowShortcuts}}<div class="sc-chips" role="group" aria-label="Shortcuts">{{range $.ComposerShortcuts}}<button type="submit" name="useShortcut" value="{{.Slug}}" class="sc-chip" formnovalidate title="{{.Body}}">{{.Label}}</button>{{end}}{{if $.HasMoreShortcuts}}<button type="submit" name="showMoreShortcutChips" class="sc-chip sc-more" formnovalidate>More…</button>{{end}}<button type="submit" name="openShortcutLibrary" class="sc-add" formnovalidate>Add your own</button></div>{{end}}
+<div class="composer{{if eq $.CommentMode "region"}} ext-composer{{end}}" data-key="composer{{if $.ComposerNonce}}-{{$.ComposerNonce}}{{end}}"{{if eq $.CommentMode "region"}} lvt-fx:scroll="into-view"{{end}}><strong>{{if eq $.CommentMode "region"}}{{if $.EditingCommentID}}Editing comment on {{else}}Comment on {{end}}region · <small>{{$.CurrentURL}}</small>{{else}}{{if eq $.CommentMode "file"}}{{if $.EditingCommentID}}Editing comment on file{{else}}Comment on file{{end}} <code>{{$.CurrentDiff.Path}}</code>{{else}}{{if eq $.CommentMode "area"}}{{if $.EditingCommentID}}Editing comment on area of{{else}}Comment on area of{{end}} <code>{{$.CurrentDiff.Path}}</code>{{else}}{{if eq $.CommentMode "text"}}{{if $.EditingCommentID}}Editing comment on {{else}}Comment on {{end}}{{$.SelectionLabel}} · “<span class="selection-snippet">{{$.SelectionText}}</span>”{{else}}{{if $.ReanchorCommentID}}Re-anchoring comment to {{else}}{{if $.EditingCommentID}}Editing comment on {{else}}Comment on {{end}}{{end}}{{$.SelectionLabel}}{{end}}{{end}}{{end}}{{end}}</strong>{{if and (eq $.CommentMode "") (ne $.SelectionAnchor 0) (eq $.SelectionAnchor $.SelectionEnd) (not $.EditingCommentID) (not $.ShowRenderedMarkdown) (not $.ShowRenderedHTML)}} <small class="selection-hint">tap another line to extend, or save now for a single line</small>{{end}}<form method="POST" lvt-form:preserve class="composer-add" id="composer-add-form" lvt-on:keydown="addComment" lvt-key="Mod+Enter">{{if $.ShowShortcuts}}<div class="sc-chips" role="group" aria-label="Shortcuts">{{range $.ComposerShortcuts}}<button type="submit" name="useShortcut" value="{{.Slug}}" class="sc-chip" formnovalidate title="{{.Body}}">{{.Label}}</button>{{end}}{{if $.HasMoreShortcuts}}<button type="submit" name="showMoreShortcutChips" class="sc-chip sc-more" formnovalidate>More…</button>{{end}}{{if not $.Guest}}<button type="submit" name="openShortcutLibrary" class="sc-add" formnovalidate>Add your own</button>{{end}}</div>{{end}}
     <textarea name="body" placeholder="{{if eq $.CommentMode "region"}}What's wrong with this region?{{else}}{{if eq $.CommentMode "file"}}What's wrong with this file?{{else}}{{if eq $.CommentMode "area"}}What's wrong with this region?{{else}}{{if eq $.CommentMode "text"}}What's wrong with this text?{{else}}What's wrong with these lines?{{end}}{{end}}{{end}}{{end}}" required lvt-autofocus lvt-on:input="saveDraft" lvt-mod:debounce="150" data-nonce="{{$.ComposerNonce}}">{{$.DraftBody}}</textarea>
   </form><form method="POST" class="composer-cancel" id="composer-cancel-form"></form><div class="c-actions">
     <button type="submit" name="clearSelection" form="composer-cancel-form" class="cancel-btn">Cancel{{with index $.KeyHint "clearSelection"}} <kbd class="kbd-hint" aria-hidden="true">{{.}}</kbd>{{end}}</button>
@@ -556,7 +558,7 @@
     </span>
     
     <span class="file-head-actions">
-    {{with $.FileEditorURL}}<a role="button" class="outline file-head-open" href="{{.}}" title="Edit this file in your IDE, at this line" aria-label="Edit in IDE">{{template "iconOpenExternal"}}<span class="file-head-edit-label">Edit in IDE</span></a>{{end}}{{if and $.AgentWorks (not $.Editing) (not $.EditOffByFile)}}
+    {{with $.FileEditorURL}}<a role="button" class="outline file-head-open" href="{{.}}" title="Edit this file in your IDE, at this line" aria-label="Edit in IDE">{{template "iconOpenExternal"}}<span class="file-head-edit-label">Edit in IDE</span></a>{{end}}{{if $.Guest}}{{else}}{{if and $.AgentWorks (not $.Editing) (not $.EditOffByFile)}}
     <form method="POST" class="file-head-edit" title="{{$.EditOff}}">
       <button type="submit" name="askUnlock" class="outline file-head-locked" aria-label="Editing is locked. Unlock?">{{template "iconLock"}}<span class="file-head-edit-label">Locked</span></button>
     </form>
@@ -564,7 +566,7 @@
     <form method="POST" class="file-head-edit" title="{{with $.EditOff}}{{.}}{{else}}{{if $.Editing}}Stop editing and go back to the review{{else}}Edit this file here{{end}}{{with index $.KeyHint "toggleEditing"}} ({{.}}){{end}}{{end}}">
       <button type="submit" name="toggleEditing" class="{{if $.Editing}}contrast{{else}}outline{{end}}" aria-pressed="{{if $.Editing}}true{{else}}false{{end}}" {{if and $.EditOff (not $.Editing)}}disabled{{end}} aria-label="{{if $.Editing}}Done editing{{else}}Edit this file{{end}}">{{if $.Editing}}{{template "iconCheck"}}{{else}}{{template "iconEdit"}}{{end}}<span class="file-head-edit-label">{{if $.Editing}}Done{{else}}Edit{{end}}</span></button>
     </form>
-    {{end}}
+    {{end}}{{end}}
     
     {{if $.HasReadFrontier}}
     <form method="POST" class="file-head-resume">
@@ -600,7 +602,7 @@
             <span class="version-actions">
               <form method="POST"><input type="hidden" name="seq" value="{{.Seq}}"><button type="submit" name="viewVersion" class="version-btn">View</button></form>
               {{if not .Current}}<form method="POST"><input type="hidden" name="seq" value="{{.Seq}}"><button type="submit" name="diffVersion" class="version-btn">Diff</button></form>
-              <form method="POST"><input type="hidden" name="seq" value="{{.Seq}}"><button type="submit" name="restoreVersion" class="version-btn version-restore">Restore</button></form>{{end}}
+              {{if not $.Guest}}<form method="POST"><input type="hidden" name="seq" value="{{.Seq}}"><button type="submit" name="restoreVersion" class="version-btn version-restore">Restore</button></form>{{end}}{{end}}
             </span>
           </div>
         </div>
@@ -810,6 +812,7 @@
 {{template "tocOverlay" $}}
 
 {{template "kbdHelp" $}}
+{{template "shareDialog" $}}
 
 {{if not .ExternalMode}}
 {{template "searchPalette" $}}
@@ -828,6 +831,9 @@
 <script defer src="/handcar-handlers.js"></script>
 </body>
 </html>
+
+
+
 
 
 
@@ -1057,6 +1063,8 @@
 <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><circle cx="11" cy="11" r="7" stroke="currentColor" stroke-width="1.7" fill="none" /><path d="M16 16l5 5" stroke="currentColor" stroke-width="1.7" fill="none" stroke-linecap="round" /></svg>
 === iconSettings ===
 <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M4 6h8M16 6h4M4 12h2M10 12h10M4 18h10M18 18h2" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" fill="none" /><circle cx="14" cy="6" r="2" stroke="currentColor" stroke-width="1.8" fill="none"/><circle cx="8" cy="12" r="2" stroke="currentColor" stroke-width="1.8" fill="none"/><circle cx="16" cy="18" r="2" stroke="currentColor" stroke-width="1.8" fill="none"/></svg>
+=== iconShare ===
+<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="6" cy="12" r="2.6"/><circle cx="17.5" cy="5.5" r="2.6"/><circle cx="17.5" cy="18.5" r="2.6"/><path d="M8.3 10.7l6.9-3.9M8.3 13.3l6.9 3.9"/></svg>
 === iconStop ===
 <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="1.5" stroke="currentColor" stroke-width="1.8" fill="none" /></svg>
 === iconSuggestion ===
@@ -1084,10 +1092,10 @@
 === judgeVerdictActions ===
 {{if .CanShow}}<form method="POST" class="ckp-show"><input type="hidden" name="path" value="{{.Path}}"><input type="hidden" name="id" value="{{.CheckID}}"><input type="hidden" name="index" value="0"><button type="submit" name="jumpToFinding" class="outline">Show in file</button></form>
       {{end}}{{if or (eq .Status "fail") (eq .Status "ignored")}}<form method="POST" class="jv-ignore"><input type="hidden" name="path" value="{{.Path}}"><input type="hidden" name="id" value="{{.CheckID}}"><button type="submit" name="toggleIgnoreVerdict" class="outline secondary jv-btn{{if eq .Status "ignored"}} is-on{{end}}" aria-pressed="{{if eq .Status "ignored"}}true{{else}}false{{end}}" title="{{if eq .Status "ignored"}}Bring it back{{else}}It's fine here: stop counting it until the file or the rubric changes{{end}}">{{if eq .Status "ignored"}}Ignored{{else}}Ignore{{end}}</button></form>
-      {{end}}<span class="jv-agree"><span class="jv-label">Agree?</span>
+      {{end}}{{if not $.Guest}}<span class="jv-agree"><span class="jv-label">Agree?</span>
       <form method="POST"><input type="hidden" name="path" value="{{.Path}}"><input type="hidden" name="id" value="{{.CheckID}}"><input type="hidden" name="label" value="agree"><button type="submit" name="labelJudgment" class="outline jv-btn{{if eq .Label "agree"}} is-on{{end}}" aria-pressed="{{if eq .Label "agree"}}true{{else}}false{{end}}">Agree</button></form>
       <form method="POST"><input type="hidden" name="path" value="{{.Path}}"><input type="hidden" name="id" value="{{.CheckID}}"><input type="hidden" name="label" value="disagree"><button type="submit" name="labelJudgment" class="outline jv-btn{{if eq .Label "disagree"}} is-on{{end}}" aria-pressed="{{if eq .Label "disagree"}}true{{else}}false{{end}}">Disagree</button></form>
-      {{with .Model}}<span class="ck-src">{{.}}</span>{{end}}</span>
+      {{with .Model}}<span class="ck-src">{{.}}</span>{{end}}</span>{{end}}
 === kbdHelp ===
 <div class="kbd-help-backdrop{{if .KeyHelpOpen}} is-open{{end}}" lvt-on:click="toggleKeyboardHelp" aria-hidden="true"></div>
 <div class="kbd-help-modal{{if .KeyHelpOpen}} is-open{{end}}" role="dialog" aria-label="Keyboard shortcuts" aria-modal="true">
@@ -1260,9 +1268,9 @@
 {{end}}
 === libraryButton ===
 
-  <form method="POST" class="library-form">
+  {{if not $.Guest}}<form method="POST" class="library-form">
     <button type="submit" name="toggleLibrary" class="contrast library-trigger{{if $.ShowLibrary}} is-on{{end}}" aria-pressed="{{if $.ShowLibrary}}true{{else}}false{{end}}" title="Library: the learnings and checks every review on this machine uses">{{template "iconLibrary"}}<span class="tb-label">Library</span>{{if $.LearnNew}}<span class="lib-badge" title="{{$.LearnNew}} new learning{{if ne $.LearnNew 1}}s{{end}} proposed">{{$.LearnNew}}</span>{{end}}{{if $.LearnStalled}}<span class="agent-dot is-stalled" role="img" aria-label="Learning is waiting: your agent's learner isn't running" title="Learning is waiting: your agent's learner isn't running"></span>{{end}}</button>
-  </form>
+  </form>{{end}}
 
 === liveStage ===
     <div class="preview-stage ext-stage{{if $.ShowBoxes}} show-boxes{{end}}" lvt-fx:proxy-bridge="setProxyURL" data-page="{{$.CurrentURL}}" data-key="ext-stage"{{with $.FocusedComment}} data-focus-token="{{$.FocusSeq}}" data-focus-url="{{.URL}}" data-focus-y="{{.Area.Y}}"{{end}}>
@@ -1284,7 +1292,13 @@
 <div class="more-menu-backdrop{{if .MoreMenuOpen}} is-open{{end}}" lvt-on:click="closeMoreMenu" aria-hidden="true"></div>
 <div class="more-menu{{if .MoreMenuOpen}} is-open{{end}}" role="menu" aria-label="More options">
   {{if .RunStep}}<a class="menu-run" href="/_run/" role="menuitem"><span class="menu-run-step">{{.RunStep}} · timeline</span><strong class="menu-run-title">{{.RunTitle}}</strong></a>{{end}}{{if and .ApproveLabel (not .SessionEnded)}}<div class="menu-info menu-next">{{template "iconArrowRight"}}<strong class="menu-next-label">{{.ApproveLabel}}</strong>{{with or .NextStepHold .NextStepBlock}}<span class="menu-next-why">{{.}}</span>{{end}}</div>{{end}}
-  <div class="menu-info">{{len .Files}} files{{if gt .ChangedFilesCount 0}} · {{.ChangedFilesCount}} changed{{end}} · {{.ScopeViewedCount}}/{{.ScopeFileCount}} viewed{{if gt .CommentCount 0}} · {{.CommentCount}} comment{{if ne .CommentCount 1}}s{{end}}{{end}}</div>
+  <div class="menu-info">{{len .Files}} files{{if gt .ChangedFilesCount 0}} · {{.ChangedFilesCount}} changed{{end}} · {{.ScopeViewedCount}}/{{.ScopeFileCount}} viewed{{if gt .CommentCount 0}} · {{.CommentCount}} comment{{if ne .CommentCount 1}}s{{end}}{{end}}</div>{{if .CanShare}}
+  <form method="POST" title="Give someone on your network a link to this review">
+    <button type="submit" name="openShare" class="menu-item" role="menuitem">
+      <span class="menu-icon">{{template "iconShare"}}</span>
+      <span class="menu-label">Share review</span>
+    </button>
+  </form>{{end}}{{with .Person}}<div class="menu-info menu-person">You comment as {{.}}</div>{{end}}
   
   {{if and (gt (len .Files) 1) (not .LiveShowing)}}
   <form method="POST">
@@ -1398,12 +1412,12 @@
     </button>
   </form>
   
-  <form method="POST" title="Choose the IDE that Edit in IDE uses">
+  {{if not $.Guest}}<form method="POST" title="Choose the IDE that Edit in IDE uses">
     <button type="submit" name="toggleLibrary" class="menu-item menu-editor" role="menuitem">
       <span class="menu-icon">{{template "iconOpenExternal"}}</span>
       <span class="menu-label">IDE: {{with $.EditorLabel}}{{.}}{{else}}none{{end}}</span>
     </button>
-  </form>
+  </form>{{end}}
   
   <a class="menu-item" role="menuitem" href="/_usage" target="_blank" rel="noopener">
     <span class="menu-icon">{{template "iconBook"}}</span>
@@ -1473,7 +1487,7 @@
         <p class="digest-text">{{if .New}}<small class="digest-new">new</small> {{end}}{{.Text}}{{with .Where}} <small class="digest-where">{{.}}</small>{{end}}</p>{{if .Alt}}
         <p class="digest-alt">Not built: {{.Alt}}{{with .Cost}} ({{.}}){{end}}</p>{{end}}{{with .Note}}
         <p class="digest-note">{{.}}</p>{{end}}
-        <form method="POST" class="digest-actions"><input type="hidden" name="set" value="{{$card.ID}}"><input type="hidden" name="entry" value="{{.ID}}"><button type="submit" name="pullOutDigestEntry" class="outline" title="{{if .Pulled}}It has a card of its own. Open it.{{else}}Give it a card of its own, with what was built and what was not.{{end}}">{{if .Pulled}}Open its card{{else}}Pull out{{end}}</button><button type="submit" name="shouldHaveAsked" class="outline{{if .Asked}} is-on{{end}}" aria-pressed="{{if .Asked}}true{{else}}false{{end}}" title="Tell the agent this one should have stopped for you. It asks more from here on.">{{if .Asked}}✓ You should have asked{{else}}You should have asked{{end}}</button></form>
+        <form method="POST" class="digest-actions"><input type="hidden" name="set" value="{{$card.ID}}"><input type="hidden" name="entry" value="{{.ID}}"><button type="submit" name="pullOutDigestEntry" class="outline" title="{{if .Pulled}}It has a card of its own. Open it.{{else}}Give it a card of its own, with what was built and what was not.{{end}}">{{if .Pulled}}Open its card{{else}}Pull out{{end}}</button>{{if not $.Guest}}<button type="submit" name="shouldHaveAsked" class="outline{{if .Asked}} is-on{{end}}" aria-pressed="{{if .Asked}}true{{else}}false{{end}}" title="Tell the agent this one should have stopped for you. It asks more from here on.">{{if .Asked}}✓ You should have asked{{else}}You should have asked{{end}}</button>{{end}}</form>
       </li>{{end}}
     </ul>{{end}}
   </div>{{end}}{{template "replies" .Thread}}{{if not .InThread}}{{if .ReplyingID}}{{template "replyForm" .}}{{end}}
@@ -1651,6 +1665,35 @@
   </div>
   {{end}}
 </div>
+=== shareDialog ===
+<div class="share-backdrop{{if .ShareOpen}} is-open{{end}}" lvt-on:click="closeShare" aria-hidden="true"></div>
+<div class="share-modal{{if .ShareOpen}} is-open{{end}}" role="dialog" aria-label="Share this review" aria-modal="true">
+  {{if .ShareOpen}}
+  <div class="kbd-help-head">
+    <strong>Share this review</strong>
+    <form method="POST">
+      <button type="submit" name="closeShare" class="outline close-btn" aria-label="Close">{{template "iconClose16"}}</button>
+    </form>
+  </div>
+  <div class="share-body">
+    <form method="POST" class="share-form" lvt-form:preserve>
+      <label for="share-name">Reviewer's name</label>
+      <div class="share-row">
+        <input type="text" id="share-name" name="reviewer" value="{{.ShareDraft}}" maxlength="40" placeholder="Sara" autocomplete="off" required lvt-autofocus {{if .ShareError}}aria-invalid="true" aria-describedby="share-error"{{end}}>
+        <button type="submit" name="shareReview" class="contrast">Get link</button>
+      </div>
+      {{with .ShareError}}<small id="share-error" class="share-error" role="alert">{{.}}</small>{{end}}
+    </form>
+    {{range .Shares}}
+    <section class="share-person" data-key="share-{{.Name}}">
+      <strong>Link for {{.Name}}</strong>
+      {{range .Links}}<div class="share-link"><small>{{.Network}}</small><code>{{.URL}}</code></div>{{end}}
+    </section>
+    {{end}}
+    <p class="share-note">{{if .Shares}}Tap a link to select it, then copy it. {{end}}Each link is for one person: whoever opens it can read these files and comments under that name, until this review stops. They cannot edit files or change your settings.</p>
+  </div>
+  {{end}}
+</div>
 === shortcutRow ===
 <li class="lib-card sc-row{{if .Hidden}} is-hidden{{end}}" data-key="sc-{{.Slug}}">
       <header><b class="sc-label">{{.Label}}</b><span class="ck-pill">{{.Source}}</span><span class="sc-uses">{{.Uses}} use{{if ne .Uses 1}}s{{end}}</span><form method="POST" class="sc-toggle"><button type="submit" name="{{if .Hidden}}showShortcut{{else}}hideShortcut{{end}}" value="{{.Slug}}" class="outline secondary">{{if .Hidden}}Show{{else}}Hide{{end}}</button></form></header>
@@ -1747,7 +1790,7 @@
 
 {{if .SessionEnded}}
 <div class="banner-stopping" role="status">
-  {{if .RunStep}}{{if .SessionApproved}}{{with .NextStep}}{{.}}: the agent goes on. {{else}}Approved: the agent goes on. {{end}}{{end}}<a href="/_run/">Open the run's timeline</a>{{else}}{{if .SessionApproved}}{{with .NextStep}}{{.}}: the agent goes on. {{else}}Approved: the agent goes on. {{end}}{{end}}Session ended — Claude has been notified. You can close this tab.{{end}}
+  {{if .RunStep}}{{if .SessionApproved}}{{with .NextStep}}{{.}}: the agent goes on. {{else}}Approved: the agent goes on. {{end}}{{end}}<a href="/_run/">Open the run's timeline</a>{{else}}{{if .SessionApproved}}{{with .NextStep}}{{.}}: the agent goes on. {{else}}Approved: the agent goes on. {{end}}{{end}}Session ended{{with .EndedBy}} by {{.}}{{end}} — Claude has been notified. You can close this tab.{{end}}
 </div>
 {{end}}
 
@@ -1913,8 +1956,11 @@
     </div>{{end}}
     <div class="tb-group tb-prefs">
       <div class="tb-dropdown tb-menu" lvt-el:toggleClass:on:click="open" lvt-el:removeClass:on:click-away="open">
-        <button type="button" class="tb-btn tb-menu-trigger" aria-haspopup="menu" title="Settings: color scheme, mode, shortcuts and the guide">{{template "iconSettings"}}<span class="tb-word">Settings</span><span class="tb-caret">{{template "iconChevronDown"}}</span></button>
-        <div class="tb-dropdown-panel" role="menu" aria-label="Settings">
+        <button type="button" class="tb-btn tb-menu-trigger" aria-haspopup="menu" title="Settings: {{if .CanShare}}share, {{end}}color scheme, mode, shortcuts and the guide">{{template "iconSettings"}}<span class="tb-word">Settings</span><span class="tb-caret">{{template "iconChevronDown"}}</span></button>
+        <div class="tb-dropdown-panel" role="menu" aria-label="Settings">{{if .CanShare}}
+          <form method="POST">
+            <button type="submit" name="openShare" class="menu-item" role="menuitem" title="Give someone on your network a link to this review"><span class="menu-icon">{{template "iconShare"}}</span><span class="menu-label">Share review</span></button>
+          </form>{{end}}{{with .Person}}<div class="menu-info menu-person">You comment as {{.}}</div>{{end}}
           <form method="POST">
             <button type="submit" name="cycleScheme" class="menu-item" role="menuitem" title="Color scheme: {{.SchemeLabel}}. Next: {{.NextSchemeLabel}}"><span class="menu-icon">{{template "iconPalette"}}</span><span class="menu-label">Scheme: {{.SchemeLabel}}</span><span class="menu-meta">{{.NextSchemeLabel}} →</span></button>
           </form>

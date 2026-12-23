@@ -27,6 +27,9 @@ type editRequest struct {
 // The write is recorded as the server's own, so the watcher raises no refresh
 // notice for it. EditAck tells the editor the last op that landed.
 func (c *HandcarController) Edit(state HandcarState, ctx *livetemplate.Context) (HandcarState, error) {
+	if err := ownerOnly(ctx); err != nil {
+		return state, err
+	}
 	var req editRequest
 	if err := ctx.Bind(&req); err != nil {
 		return state, fmt.Errorf("edit: %w", err)
@@ -154,6 +157,9 @@ var errAgentHasTurn = errors.New("the agent is working; the editor is locked unt
 
 // ToggleEditing switches the open file between Reviewing and Editing mode.
 func (c *HandcarController) ToggleEditing(state HandcarState, ctx *livetemplate.Context) (HandcarState, error) {
+	if err := ownerOnly(ctx); err != nil {
+		return state, err
+	}
 	c.setEditing(&state, !state.Editing)
 	return state, nil
 }
@@ -198,6 +204,9 @@ func (s HandcarState) tapThrough(id string) bool {
 // every review. Off, a pause in the writing still tells the agent which lines
 // changed, without asking it for suggestions (hold.go).
 func (c *HandcarController) ToggleSuggestAsIWrite(state HandcarState, ctx *livetemplate.Context) (HandcarState, error) {
+	if err := ownerOnly(ctx); err != nil {
+		return state, err
+	}
 	state.SuggestOff = !state.SuggestOff
 	c.savePrefs(state)
 	return state, nil
@@ -206,6 +215,9 @@ func (c *HandcarController) ToggleSuggestAsIWrite(state HandcarState, ctx *livet
 // AskUnlock opens the question the lock button asks: pause the agent and edit
 // now? Only while the agent has the turn.
 func (c *HandcarController) AskUnlock(state HandcarState, ctx *livetemplate.Context) (HandcarState, error) {
+	if err := ownerOnly(ctx); err != nil {
+		return state, err
+	}
 	c.applyTurn(&state)
 	state.UnlockAsk = state.AgentWorks
 	return state, nil
@@ -221,6 +233,9 @@ func (c *HandcarController) CancelUnlock(state HandcarState, ctx *livetemplate.C
 // agent gets no new work, the editor opens, and the file opens in Editing
 // mode. Resume (the Batching notice) sends the queue again.
 func (c *HandcarController) UnlockAndPause(state HandcarState, ctx *livetemplate.Context) (HandcarState, error) {
+	if err := ownerOnly(ctx); err != nil {
+		return state, err
+	}
 	state.UnlockAsk = false
 	if !c.forceUnlock() {
 		c.applyTurn(&state) // it opened by itself in the meantime
@@ -444,6 +459,9 @@ const suggestionOriginClash = "clash"
 // lines with it and writes the file at once. It acts only while those lines
 // still hold the text the card shows; the card's button is off otherwise.
 func (c *HandcarController) UseDiskText(state HandcarState, ctx *livetemplate.Context) (HandcarState, error) {
+	if err := ownerOnly(ctx); err != nil {
+		return state, err
+	}
 	sg := state.findSuggestion(ctx.GetString("id"))
 	if sg == nil || sg.Origin != suggestionOriginClash || sg.AnchorOutdated() || sg.File != state.SelectedFile || !state.ShowEdit() {
 		return state, nil
@@ -462,6 +480,9 @@ func (c *HandcarController) UseDiskText(state HandcarState, ctx *livetemplate.Co
 
 // DismissClash closes a clash card and keeps the reviewer's text.
 func (c *HandcarController) DismissClash(state HandcarState, ctx *livetemplate.Context) (HandcarState, error) {
+	if err := ownerOnly(ctx); err != nil {
+		return state, err
+	}
 	if sg := state.findSuggestion(ctx.GetString("id")); sg != nil && sg.Origin == suggestionOriginClash {
 		c.closeClash(&state, *sg)
 	}

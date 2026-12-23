@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"encoding/json"
 	"fmt"
+	"github.com/livetemplate/handcar/internal/library"
 	"os"
 	"path/filepath"
 )
@@ -110,6 +111,7 @@ func (c *HandcarController) applyProcessed(state *HandcarState) {
 // == false for every comment — which is why --all-open kept re-marking work already done.
 func applyProcessedMarks(comments []Comment, csvPath string) {
 	applyImportSources(comments, csvPath) // the other id-keyed sidecar every read path needs
+	authors := library.CommentAuthors(filepath.Dir(csvPath))
 	done := DoneMarks(csvPath)
 	ac := loadMarkCounts(AnsweredPath(csvPath)) // #205: a plain set, never netted
 	// No early return on an empty done set: a re-enqueue that cancels every
@@ -118,6 +120,7 @@ func applyProcessedMarks(comments []Comment, csvPath string) {
 		id := comments[i].ID
 		comments[i].Processed = done[id]
 		comments[i].Answered = ac[id] > 0
+		comments[i].Author = authors[id]
 	}
 }
 

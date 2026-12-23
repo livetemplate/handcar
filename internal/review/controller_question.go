@@ -122,11 +122,14 @@ func (s HandcarState) scopedQuestionSets() []QuestionSet {
 // a new reader then cannot hand a learner's question to the agent or the
 // Queue by oversight.
 func (s HandcarState) shownQuestionSets() []QuestionSet {
-	if s.SingleFile == "" {
+	if s.SingleFile == "" && !s.Guest() {
 		return s.QuestionSets
 	}
 	var out []QuestionSet
 	for _, q := range s.QuestionSets {
+		if s.Guest() && q.FromLearner() {
+			continue // about the owner's own edit
+		}
 		if s.inScope(q.File) {
 			out = append(out, q)
 		}
@@ -187,6 +190,10 @@ func withoutEntry[V any](m map[string]V, k string) map[string]V {
 // hold keeps a one-tap set's answer unsent, for the answer view's Send.
 func (c *HandcarController) saveAnswer(state *HandcarState, set *QuestionSet, step int, a QuestionAnswer, hold bool) error {
 	a.SetID, a.StepID, a.At = set.ID, set.Steps[step].ID, time.Now().UnixNano()
+	if set.FromLearner() && state.Guest() {
+		return errOwnerOnly
+	}
+	c.takeShared(state)
 	oneTap := set.OneTap() && !hold
 	a.Sent = oneTap
 	answers := withEntry(state.QuestionAnswers, questionAnswerKey(set.ID, a.StepID), a)
@@ -194,6 +201,7 @@ func (c *HandcarController) saveAnswer(state *HandcarState, set *QuestionSet, st
 		return err
 	}
 	state.QuestionAnswers = answers
+	c.peersChanged()
 	state.QuestionOther = withoutEntry(state.QuestionOther, set.ID)
 	if set.FromLearner() {
 		c.learnerAnswered(*set, a)
@@ -339,6 +347,7 @@ func (c *HandcarController) markQuestionSent(state HandcarState, setID string, s
 // markQuestionsSent is markQuestionSent for several sets, in one save: all of
 // them change, or none does.
 func (c *HandcarController) markQuestionsSent(state HandcarState, sent bool, setIDs ...string) (HandcarState, error) {
+	c.takeShared(&state)
 	answers := maps.Clone(state.QuestionAnswers)
 	now := time.Now().UnixNano()
 	for _, setID := range setIDs {
@@ -374,6 +383,7 @@ func (c *HandcarController) markQuestionsSent(state HandcarState, sent bool, set
 	for _, setID := range setIDs {
 		state.QuestionView = withoutEntry(state.QuestionView, setID)
 	}
+	c.peersChanged()
 	c.scheduleEmit()
 	return state, nil
 }
@@ -385,6 +395,7 @@ func (c *HandcarController) setQuestionStatus(state HandcarState, id string, edi
 	if err != nil {
 		return state, err
 	}
+	c.takeShared(&state)
 	st := state.QuestionStatus[set.ID]
 	st.SetID = set.ID
 	edit(&st)
@@ -394,6 +405,7 @@ func (c *HandcarController) setQuestionStatus(state HandcarState, id string, edi
 		return state, err
 	}
 	state.QuestionStatus = next
+	c.peersChanged()
 	c.scheduleEmit()
 	return state, nil
 }

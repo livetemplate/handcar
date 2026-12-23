@@ -237,6 +237,9 @@ func (c *HandcarController) applySkillsTab(state *HandcarState) {
 // ToggleAgentPointers turns "Tell agents to use these skills" on or off, and
 // syncs at once so the memory blocks and the hook follow the switch.
 func (c *HandcarController) ToggleAgentPointers(state HandcarState, ctx *livetemplate.Context) (HandcarState, error) {
+	if err := ownerOnly(ctx); err != nil {
+		return state, err
+	}
 	state.AgentPointersOff = !state.AgentPointersOff
 	c.savePrefs(state)
 	c.syncSkills("")
@@ -257,6 +260,9 @@ func (c *HandcarController) ExpandSkill(state HandcarState, ctx *livetemplate.Co
 
 // CreateSkill gives a proposed scope its own skill.
 func (c *HandcarController) CreateSkill(state HandcarState, ctx *livetemplate.Context) (HandcarState, error) {
+	if err := ownerOnly(ctx); err != nil {
+		return state, err
+	}
 	scope := ctx.GetString("scope")
 	if err := skills.CreateSkill(c.LibraryDir, scope, scope); err != nil {
 		return state, err
@@ -266,6 +272,9 @@ func (c *HandcarController) CreateSkill(state HandcarState, ctx *livetemplate.Co
 
 // DismissSkillScope stops offering a skill for a scope ("Not now").
 func (c *HandcarController) DismissSkillScope(state HandcarState, ctx *livetemplate.Context) (HandcarState, error) {
+	if err := ownerOnly(ctx); err != nil {
+		return state, err
+	}
 	if err := skills.DismissScope(c.LibraryDir, ctx.GetString("scope")); err != nil {
 		return state, err
 	}
@@ -275,6 +284,9 @@ func (c *HandcarController) DismissSkillScope(state HandcarState, ctx *livetempl
 // RegenerateSkill discards your edit to a generated skill and writes it from
 // the learnings again (installed by the sync that follows).
 func (c *HandcarController) RegenerateSkill(state HandcarState, ctx *livetemplate.Context) (HandcarState, error) {
+	if err := ownerOnly(ctx); err != nil {
+		return state, err
+	}
 	env, ok := c.skillEnv()
 	if !ok {
 		return state, errors.New("no library folder")
@@ -289,6 +301,9 @@ func (c *HandcarController) RegenerateSkill(state HandcarState, ctx *livetemplat
 // an edit like any other: handcar stops regenerating the skill (Regenerate
 // returns to the learnings) and its installs follow the restored text.
 func (c *HandcarController) RestoreSkillVersion(state HandcarState, ctx *livetemplate.Context) (HandcarState, error) {
+	if err := ownerOnly(ctx); err != nil {
+		return state, err
+	}
 	env, ok := c.skillEnv()
 	vs := c.libVersionStore()
 	if !ok || vs == nil {
@@ -309,6 +324,9 @@ func (c *HandcarController) RestoreSkillVersion(state HandcarState, ctx *livetem
 // ImportSkill imports a skill found on this machine, by reference, with the
 // checks its evals/ carries.
 func (c *HandcarController) ImportSkill(state HandcarState, ctx *livetemplate.Context) (HandcarState, error) {
+	if err := ownerOnly(ctx); err != nil {
+		return state, err
+	}
 	env, ok := c.skillEnv()
 	if !ok {
 		return state, errors.New("no library folder")
@@ -328,6 +346,9 @@ func (c *HandcarController) ImportSkill(state HandcarState, ctx *livetemplate.Co
 
 // ForgetImport drops an imported skill from the library; its folder is untouched.
 func (c *HandcarController) ForgetImport(state HandcarState, ctx *livetemplate.Context) (HandcarState, error) {
+	if err := ownerOnly(ctx); err != nil {
+		return state, err
+	}
 	name := ctx.GetString("name")
 	if err := skills.ForgetImport(c.LibraryDir, name); err != nil {
 		return state, err

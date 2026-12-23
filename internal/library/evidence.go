@@ -125,6 +125,9 @@ func Resolve(ref string) (Evidence, error) {
 		if imp, ok := Imports(r.dir)[id]; ok {
 			return refuse("that comment was imported from " + imp.Source + ", so someone else wrote it; cite a comment the reviewer left in handcar")
 		}
+		if by := CommentAuthors(r.dir)[id]; by != "" {
+			return refuse(by + " wrote that comment as a guest of the review; cite one the reviewer wrote")
+		}
 		return Evidence{Store: abs, ID: id, Kind: EvidenceComment, File: c.File, Line: c.FromLine,
 			Quote: c.Body, At: c.CreatedAt.UTC().Format(time.RFC3339)}, nil
 	}
@@ -132,6 +135,9 @@ func Resolve(ref string) (Evidence, error) {
 		d, ok := r.decision(id)
 		if !ok {
 			return refuse("that suggestion has no decision yet; cite it once the reviewer accepts or rejects it")
+		}
+		if d.By != "" {
+			return refuse(d.By + " decided that as a guest of the review; cite a decision the reviewer made")
 		}
 		q := d.Verdict + "ed: " + sg.Proposed // accepted: / rejected:
 		if d.Note != "" {
@@ -349,6 +355,7 @@ type storeDecision struct {
 	Verdict      string    `json:"verdict"` // accept | reject
 	Note         string    `json:"note"`
 	Created      time.Time `json:"created"`
+	By           string    `json:"by"` // the guest who decided, "" for the owner
 }
 
 // decision is the reviewer's accept or reject on suggestion id (last line wins;
@@ -369,7 +376,7 @@ func (r storeReader) decision(id string) (storeDecision, bool) {
 func (r storeReader) reply(name, target string, at int64) (body string, ok bool) {
 	eachLine(filepath.Join(r.dir, name), func(b []byte) {
 		var rp storeReply
-		if json.Unmarshal(b, &rp) == nil && rp.TargetID == target && rp.At == at && rp.RemoteID == "" {
+		if json.Unmarshal(b, &rp) == nil && rp.TargetID == target && rp.At == at && rp.RemoteID == "" && rp.Name == "" {
 			body, ok = rp.Body, true
 		}
 	})
@@ -383,6 +390,7 @@ type storeReply struct {
 	Body     string `json:"body"`
 	At       int64  `json:"at"`
 	RemoteID string `json:"remote_id,omitempty"`
+	Name     string `json:"name,omitempty"` // a guest's reply in a shared review
 }
 
 // question finds a quiz question by its thread id ("<quizID>:<questionID>").

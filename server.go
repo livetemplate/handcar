@@ -187,6 +187,7 @@ func run(repo, base, host string, explicitHost, explicitBase bool, port int, pub
 	// with, exist before the controller: a diff loaded during startup already
 	// carries the files base.
 	token := newLaunchToken()
+	token.guests = &sharing{bindHost: bindHost, publicURL: publicURL}
 	if err := privateOutput(os.Stdout); err != nil {
 		fmt.Fprintf(os.Stderr, "handcar: %v\n", err)
 	}
@@ -236,6 +237,7 @@ func run(repo, base, host string, explicitHost, explicitBase bool, port int, pub
 		OpenProblems: openProblems,
 		Emitter:      emitter,
 		ShutdownReq:  shutdownReq,
+		ShareWith:    token.guests.share,
 	}
 
 	// Artifact version store (#90): the safety net that makes the agent's
@@ -294,7 +296,9 @@ func run(repo, base, host string, explicitHost, explicitBase bool, port int, pub
 	// GET/HEAD for allowlisted asset extensions and serves them from the
 	// repo root; everything else (POSTs, WS upgrades, non-asset paths)
 	// falls through to the LiveHandler unchanged.
-	mux.Handle("/", staticFallback(absRepo, review.WithRequestHost(tmpl.Handle(controller, livetemplate.AsState(initial)))))
+	live := tmpl.Handle(controller, livetemplate.AsState(initial))
+	controller.SetLive(live)
+	mux.Handle("/", staticFallback(absRepo, review.WithRequestHost(live)))
 	registerUsageRoute(mux)
 	if controller.LibraryDir != "" {
 		mux.HandleFunc("/_library-review", guardLibraryRoute(libraryReviewHandler(controller.LibraryDir)))
@@ -319,6 +323,7 @@ func run(repo, base, host string, explicitHost, explicitBase bool, port int, pub
 		Handler:           guardedHandler(token, mux, staticFallback(absRepo, http.NotFoundHandler())),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
+	token.guests.serves(srv, actual.Port)
 
 	url := fmt.Sprintf("http://%s:%d", bindHost, actual.Port)
 	// READY is the canonical, machine-parsed line: the skill and the e2e
@@ -633,7 +638,9 @@ func runExternal(externalURL, outDir, host string, explicitHost bool, port int, 
 	mux := http.NewServeMux()
 	// No staticFallback: there is no repo to serve assets from. The live
 	// site's own assets flow through the proxy origin, not this one.
-	mux.Handle("/", review.WithRequestHost(tmpl.Handle(controller, livetemplate.AsState(initial))))
+	live := tmpl.Handle(controller, livetemplate.AsState(initial))
+	controller.SetLive(live)
+	mux.Handle("/", review.WithRequestHost(live))
 	registerUsageRoute(mux)
 
 	uiLn, err := net.Listen("tcp", net.JoinHostPort(bindHost, fmt.Sprintf("%d", port)))
@@ -698,6 +705,7 @@ func startProxy(target *url.URL, bindHost string, token launchToken) (*http.Serv
 	// The proxy forwards the browser's cookies and auth headers to the target,
 	// so it takes the same token: the UI page's cookie covers this port too.
 	proxySrv := &http.Server{Handler: token.guard(proxy.NewExternalProxy(target)), ReadHeaderTimeout: 10 * time.Second}
+	token.guests.addSite(proxySrv, proxyLn.Addr().(*net.TCPAddr).Port)
 	go func() {
 		if err := proxySrv.Serve(proxyLn); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			slog.Error("proxy server", "err", err)
@@ -838,7 +846,16 @@ func agentHome() string {
 // origin allow-list (#65); nil keeps livetemplate's same-origin check. Never
 // DevMode or a permissive check: the origin check is the CSWSH guard.
 func newTemplate(files []string, origins []string) (*livetemplate.Template, error) {
-	opts := []livetemplate.Option{livetemplate.WithParseFiles(files...), livetemplate.WithWebSocketCompression()}
+	opts := []livetemplate.Option{
+		livetemplate.WithParseFiles(files...),
+		livetemplate.WithWebSocketCompression(),
+		// A guest's name becomes the user id of every action (review/share.go).
+		livetemplate.WithAuthenticator(&review.GuestAuthenticator{}),
+		// Topics are deny-all: admit the one every tab hears broadcasts on.
+		livetemplate.WithTopicACL(func(topic, _ string, _ *http.Request) (bool, error) {
+			return topic == review.ReviewTopic, nil
+		}),
+	}
 	if len(origins) > 0 {
 		opts = append(opts, livetemplate.WithAllowedOrigins(origins))
 	}

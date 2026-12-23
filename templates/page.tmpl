@@ -317,6 +317,7 @@
      bindings near the top of the body — so the help can't drift from the shortcuts.
      Mirrors the TOC modal's backdrop + dialog structure. */}}
 {{template "kbdHelp" $}}
+{{template "shareDialog" $}}
 {{/* Search palette (cmd+k, issue #91). Backdrop + modal driven by SearchOpen,
      mirroring the keyboard-help overlay. Repo mode only. The head + body render
      only while open so the input is created fresh on open (reliable lvt-autofocus);

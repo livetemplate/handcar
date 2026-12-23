@@ -14,6 +14,15 @@
   <div class="menu-info">{{len .Files}} files{{if gt .ChangedFilesCount 0}} · {{.ChangedFilesCount}} changed{{end}} · {{.ScopeViewedCount}}/{{.ScopeFileCount}} viewed
     {{- if gt .CommentCount 0}} · {{.CommentCount}} comment{{if ne .CommentCount 1}}s{{end}}{{end -}}
   </div>
+  {{- if .CanShare}}
+  <form method="POST" title="Give someone on your network a link to this review">
+    <button type="submit" name="openShare" class="menu-item" role="menuitem">
+      <span class="menu-icon">{{template "iconShare"}}</span>
+      <span class="menu-label">Share review</span>
+    </button>
+  </form>
+  {{- end}}
+  {{- with .Person}}<div class="menu-info menu-person">You comment as {{.}}</div>{{end}}
   {{/* Prev/Next file moved here from the bar on mobile (#119) so the narrow bar
        stays tidy (☰ 🔍 Queue Pause ⋮). Pause/resume + End session stay inline
        (there's room). Desktop keeps these inline (this menu is display:none
@@ -228,12 +237,12 @@
   </form>
   {{/* #304: which IDE "Edit in IDE" uses. The setting lives in the Library,
        with the other per-user choices; this item opens it. */}}
-  <form method="POST" title="Choose the IDE that Edit in IDE uses">
+  {{if not $.Guest}}<form method="POST" title="Choose the IDE that Edit in IDE uses">
     <button type="submit" name="toggleLibrary" class="menu-item menu-editor" role="menuitem">
       <span class="menu-icon">{{template "iconOpenExternal"}}</span>
       <span class="menu-label">IDE: {{with $.EditorLabel}}{{.}}{{else}}none{{end}}</span>
     </button>
-  </form>
+  </form>{{end}}
   {{/* Usage guide — standalone /_usage page, opened in a new tab. */}}
   <a class="menu-item" role="menuitem" href="/_usage" target="_blank" rel="noopener">
     <span class="menu-icon">{{template "iconBook"}}</span>

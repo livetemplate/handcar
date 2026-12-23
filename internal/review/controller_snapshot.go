@@ -127,18 +127,16 @@ func (c *HandcarController) endSession(state HandcarState, approved bool) (Handc
 	}
 	c.recordApprovals(files)
 	if c.Emitter != nil {
-		var err error
-		if approved {
-			err = c.Emitter.EmitApproved(time.Now(), files)
-		} else {
-			err = c.Emitter.EmitEnd(time.Now(), false)
-		}
-		if err != nil {
+		if err := c.Emitter.emitEnd(time.Now(), approved, files, state.Person); err != nil {
 			return state, fmt.Errorf("emit end event: %w", err)
 		}
 	}
 	state.SessionEnded = true
 	state.SessionApproved = approved
+	c.over.Store(&sessionOver{approved: approved, by: state.Person})
+	if c.shared() {
+		go c.broadcast("ReviewEnded")
+	}
 	clearUndo(&state)
 	c.requestShutdown()
 	return state, nil

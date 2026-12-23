@@ -65,20 +65,25 @@ func (c storeCount) signals() int { return c.comments + c.replies + c.decisions 
 func countStore(store string) storeCount {
 	var c storeCount
 	if rows, err := csv.Read(filepath.Join(store, CommentsFile)); err == nil {
-		imported := Imports(store)
+		imported, guests := Imports(store), CommentAuthors(store)
 		for _, r := range rows {
-			if _, ok := imported[r.ID]; !ok && !r.IsRequest() {
+			if _, ok := imported[r.ID]; !ok && !r.IsRequest() && guests[r.ID] == "" {
 				c.comments++
 			}
 		}
 	}
 	eachLine(filepath.Join(store, ReviewerRepliesFile), func(b []byte) {
 		var rp storeReply
-		if json.Unmarshal(b, &rp) == nil && rp.RemoteID == "" { // an imported reply isn't the reviewer's
+		if json.Unmarshal(b, &rp) == nil && rp.RemoteID == "" && rp.Name == "" { // an imported reply or a guest's isn't the reviewer's
 			c.replies++
 		}
 	})
-	eachLine(filepath.Join(store, DecisionsFile), func([]byte) { c.decisions++ })
+	eachLine(filepath.Join(store, DecisionsFile), func(b []byte) {
+		var d storeDecision
+		if json.Unmarshal(b, &d) == nil && d.By == "" {
+			c.decisions++
+		}
+	})
 	eachLine(filepath.Join(store, SuggestionsFile), func([]byte) { c.suggestions++ })
 	for _, r := range LoadEditRecords(store) {
 		if !r.NoRule { // a one-time fix is evidence of nothing
@@ -122,6 +127,7 @@ func ExtractionPrompt(j Job, existing []Learning) string {
 		"- `reviewer-edits.jsonl`: text the reviewer rewrote in Editing mode, as `before` and `after`; the id is the `id` field. Read the newest " + strconv.Itoa(MaxPromptEdits) + " at most, and skip a record with `no_rule`. `before_by: \"agent\"` means the agent wrote the text the reviewer changed, so the lesson is about the agent's writing. Learn the pattern of a change (a shorter phrase, a plainer word), never its content: an edit that fixes a fact, a name or a number teaches nothing. A lesson from edits needs two or more edits with the same pattern, or one edit that agrees with a comment.\n" +
 		"- `question-answers.jsonl`: the reviewer's answer to a question you asked about an edit. The question is the line of `questions.jsonl` with an `edit` field, and the evidence id is that line's `id`. The answer is the reason for the edit, in the reviewer's words or the option they picked: one edit and its answer are enough for a lesson. Cite the answer, and the edit with it.\n" +
 		"- `should-have-asked.jsonl`: a decision the agent made without asking, which the reviewer marked \"You should have asked\"; the id is the `id` field, and `text` is the decision. Skip a record with `undo`, and one that a later `undo` record with the same id takes back. The lesson is which kind of decision this reviewer wants to be asked about.\n" +
+		"- Skip what a guest of a shared review said: a comment whose id is in `people.jsonl`, a reply with a `name`, and a decision with a `by`. Someone else wrote those, and citing one is refused.\n" +
 		"\nContext, to see what the reviewer reacted to. Read it, but never cite it: it's the agent's text, not the reviewer's taste.\n" +
 		"- `agent-replies.jsonl`: the agent's thread replies (same `target_id` as the reviewer's).\n" +
 		"- `suggestions.jsonl`: the edits the agent suggested.\n" +

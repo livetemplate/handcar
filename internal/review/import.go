@@ -416,25 +416,40 @@ func applyImportSources(comments []Comment, csvPath string) {
 }
 
 // CommentsChanged brings this tab's copy up to date after a change made outside
-// it, such as an import: it adds the comments on disk the copy lacks, takes each
-// row's resolved state from disk (every tab saves as it acts, so disk is the
-// latest), and reloads the threads. Only Resolved is taken: a tab's relocated
-// anchors reach disk on its own schedule (persistAnchors).
+// it: another reviewer's save, another tab's, or an import. Each row merges with
+// disk as persist merges it (mergeRow): fields this tab changed stay its own,
+// such as anchors it relocated, and the rest come from disk. A row the tab
+// loaded that is gone from disk was deleted elsewhere, and new rows are added.
 func (c *HandcarController) CommentsChanged(state HandcarState, _ *livetemplate.Context) (HandcarState, error) {
-	at := make(map[string]int, len(state.Comments))
-	for i, cm := range state.Comments {
+	disk := c.loadCommentsFromDisk()
+	at := make(map[string]int, len(disk))
+	for i, cm := range disk {
 		at[cm.ID] = i
 	}
-	for _, cm := range c.loadCommentsFromDisk() {
-		if i, ok := at[cm.ID]; ok {
-			state.Comments[i].Resolved = cm.Resolved
-			state.Comments[i].base.Resolved = cm.Resolved // seen now: a later change to it is this tab's
-		} else {
-			state.Comments = append(state.Comments, cm)
+	kept := make([]Comment, 0, len(disk))
+	for _, cm := range state.Comments {
+		i, onDisk := at[cm.ID]
+		switch {
+		case onDisk:
+			delete(at, cm.ID)
+			merged := CommentsFromRows([]csv.Row{mergeRow(cm.base, commentRow(cm), disk[i].base)})[0]
+			merged.base = disk[i].base // seen now: what differs from it is this tab's
+			kept = append(kept, merged)
+		case cm.base.ID == "": // made here, not saved yet
+			kept = append(kept, cm)
+		} // else deleted elsewhere
+	}
+	for _, cm := range disk {
+		if _, left := at[cm.ID]; left {
+			kept = append(kept, cm)
 		}
 	}
+	state.Comments = kept
 	c.applyProcessed(&state)
+	c.applyPerson(&state)
+	c.takeShared(&state)
 	state.ThreadEntries = loadThreads(c.CSVPath)
 	state.Files = annotateCommentCounts(state.Files, state.Comments)
+	state.noteNav()
 	return state, nil
 }

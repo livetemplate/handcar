@@ -144,6 +144,9 @@ type StreamEvent struct {
 	// MaxApprovedFiles files, and when the reviewer's page was not showing the
 	// files as they are on disk (an edit they had not refreshed to see).
 	ApprovedFiles map[string]string `json:"approved_files,omitempty"` // end
+	// By is the guest who ended a shared review (share.go); absent when the
+	// owner did.
+	By string `json:"by,omitempty"` // end
 }
 
 // ApprovedDeleted is the value ApprovedFiles holds for a file the reviewed
@@ -304,6 +307,9 @@ type StreamComment struct {
 	// someone wrote it there, on Quote. A comment whose quote wasn't found in the
 	// file is a file comment, and Quote is where to look.
 	Source *ImportSource `json:"source,omitempty"`
+	// Author is the guest who wrote the comment in a shared review (share.go).
+	// It asks for the same work as the owner's; the name is for the reply.
+	Author string `json:"author,omitempty"`
 }
 
 // StreamQuiz is one quiz's outcome as the agent sees it. Taken is false when the
@@ -343,7 +349,7 @@ type StreamReply struct {
 	Body   string `json:"body"`
 	At     string `json:"at"`
 	// Name is the remote author of a reply imported from a remote copy (#209),
-	// whose Author is "reviewer".
+	// or the guest who wrote it in a shared review. Author is "reviewer" for both.
 	Name string `json:"name,omitempty"`
 }
 
@@ -391,7 +397,7 @@ func toStreamComment(c Comment) StreamComment {
 	if c.IsTextLevel() {
 		sc.Text = c.Anchor.Snippet
 	}
-	sc.Source = c.Source
+	sc.Source, sc.Author = c.Source, c.Author
 	return sc
 }
 
@@ -568,10 +574,14 @@ func (e *EventStream) EmitDirectWrite(files []string, ranges map[string][][2]int
 // EmitEnd emits the single terminator — the only event the consumer
 // loop should treat as "stop". approved marks Approve and end (#278).
 func (e *EventStream) EmitEnd(ts time.Time, approved bool) error {
-	return e.emit(StreamEvent{Event: "end", Approved: approved}, ts)
+	return e.emitEnd(ts, approved, nil, "")
+}
+
+func (e *EventStream) emitEnd(ts time.Time, approved bool, files map[string]string, by string) error {
+	return e.emit(StreamEvent{Event: "end", Approved: approved, ApprovedFiles: files, By: by}, ts)
 }
 
 // EmitApproved is EmitEnd for Approve and end, with what was approved.
 func (e *EventStream) EmitApproved(ts time.Time, files map[string]string) error {
-	return e.emit(StreamEvent{Event: "end", Approved: true, ApprovedFiles: files}, ts)
+	return e.emitEnd(ts, true, files, "")
 }

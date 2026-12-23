@@ -49,6 +49,10 @@ type KeyBinding struct {
 	// NextStepOnly limits a binding to a review with a next step (--next), so
 	// the browser keeps its own chord everywhere else; filtered like StreamOnly.
 	NextStepOnly bool
+
+	// OwnerOnly leaves a binding out of a guest's page in a shared review
+	// (share.go): a guest cannot edit files.
+	OwnerOnly bool
 }
 
 // editCommentKey is how the help and the editor's menu show the comment chord.
@@ -80,13 +84,13 @@ var keyBindings = []KeyBinding{
 	{Keys: []string{"r"}, Display: "r", Action: "toggleShowResolved", Label: "Show / hide resolved annotations here"},
 	{Keys: []string{"s"}, Display: "s", Action: "toggleSuggestions", Label: "Show / hide suggestions here"},
 	{Keys: []string{"d"}, Display: "d", Action: "toggleFileView", Label: "Diff: mark changes, or show the plain file"},
-	{Keys: []string{"e"}, Display: "e", Action: "toggleEditing", Label: "Edit this file (Esc twice to stop)"},
+	{Keys: []string{"e"}, Display: "e", Action: "toggleEditing", Label: "Edit this file (Esc twice to stop)", OwnerOnly: true},
 	// The editor's own keys (handlers/src/editor.ts). Help-only rows: the editor
 	// handles them, with the caret in the text.
-	{Keys: []string{"Mod+Shift+m"}, Display: editCommentKey, Label: "In the editor: comment on the selection, or on the caret's line"},
-	{Keys: []string{"Tab", "Shift+Tab"}, Display: "Tab  Shift + Tab", Label: "In the editor: indent, outdent (Esc then Tab leaves the editor)"},
-	{Keys: []string{"Alt+ArrowUp", "Alt+ArrowDown"}, Display: "Alt + ↑  Alt + ↓", Label: "In the editor: move the line up, down"},
-	{Keys: []string{"Mod+b", "Mod+i", "Mod+e", "Mod+k"}, Display: "⌘/Ctrl + B  I  E  K", Label: "In the editor, Markdown: bold, italic, code, link"},
+	{Keys: []string{"Mod+Shift+m"}, Display: editCommentKey, Label: "In the editor: comment on the selection, or on the caret's line", OwnerOnly: true},
+	{Keys: []string{"Tab", "Shift+Tab"}, Display: "Tab  Shift + Tab", Label: "In the editor: indent, outdent (Esc then Tab leaves the editor)", OwnerOnly: true},
+	{Keys: []string{"Alt+ArrowUp", "Alt+ArrowDown"}, Display: "Alt + ↑  Alt + ↓", Label: "In the editor: move the line up, down", OwnerOnly: true},
+	{Keys: []string{"Mod+b", "Mod+i", "Mod+e", "Mod+k"}, Display: "⌘/Ctrl + B  I  E  K", Label: "In the editor, Markdown: bold, italic, code, link", OwnerOnly: true},
 	{Keys: []string{"v"}, Display: "v", Action: "toggleRawView", Label: "Switch a Markdown or HTML file between Preview and Raw"},
 	{Keys: []string{"u"}, Display: "u", Action: "markUnread", Label: "Mark this file unread"},
 	{Keys: []string{"q"}, Display: "q", Action: "toggleAgentPause", Label: "Pause / resume the agent queue", StreamOnly: true},
@@ -107,20 +111,22 @@ var keyBindings = []KeyBinding{
 // row for the agent-queue Pause/Resume shortcut (there's no queue for them), and
 // LiveOnly rows outside a combined session (there's no live site to switch to).
 func (s HandcarState) KeyBindings() []KeyBinding {
-	return keyBindingSets[boolIndex(s.AgentMode)][boolIndex(s.Combined())][boolIndex(s.ApproveLabel() != "")]
+	return keyBindingSets[boolIndex(s.AgentMode)][boolIndex(s.Combined())][boolIndex(s.ApproveLabel() != "")][boolIndex(s.Guest())]
 }
 
 // keyBindingSets is the keymap filtered once per (agent mode, combined, next
-// step) triple, so the per-render KeyBindings call returns a shared slice.
-var keyBindingSets = func() (sets [2][2][2][]KeyBinding) {
+// step, guest) set, so the per-render KeyBindings call returns a shared slice.
+var keyBindingSets = func() (sets [2][2][2][2][]KeyBinding) {
 	for agent := range 2 {
 		for combined := range 2 {
 			for next := range 2 {
-				for _, b := range keyBindings {
-					if (b.StreamOnly && agent == 0) || (b.LiveOnly && combined == 0) || (b.NextStepOnly && next == 0) {
-						continue
+				for guest := range 2 {
+					for _, b := range keyBindings {
+						if (b.StreamOnly && agent == 0) || (b.LiveOnly && combined == 0) || (b.NextStepOnly && next == 0) || (b.OwnerOnly && guest == 1) {
+							continue
+						}
+						sets[agent][combined][next][guest] = append(sets[agent][combined][next][guest], b)
 					}
-					sets[agent][combined][next] = append(sets[agent][combined][next], b)
 				}
 			}
 		}

@@ -34,12 +34,18 @@ func (s *HandcarState) findSuggestion(id string) *Suggestion {
 // a decision change re-arms the snapshot emit.
 func (c *HandcarController) commitDecisions(state *HandcarState, next []SuggestionDecision) {
 	prev := state.Decisions
+	for i := range next { // what this commit decided is this person's
+		if next[i].By == "" && !slices.Contains(prev, next[i]) {
+			next[i].By = state.Person
+		}
+	}
 	state.Decisions = next
 	if err := writeDecisions(c.decisionsPath(), next); err != nil {
 		state.Decisions = prev // rollback
 		slog.Warn("persist decisions", "err", err)
 		return
 	}
+	c.peersChanged()
 	c.scheduleEmit()
 }
 
@@ -61,6 +67,7 @@ func (c *HandcarController) setDecision(state *HandcarState, id, verdict string)
 // (so clearing the accept re-opens the group — see ClearSuggestionDecision). All
 // batched into one persist.
 func (c *HandcarController) AcceptSuggestion(state HandcarState, ctx *livetemplate.Context) (HandcarState, error) {
+	c.takeShared(&state)
 	id := ctx.GetString("id")
 	sg := state.findSuggestion(id)
 	if sg == nil {
@@ -106,6 +113,7 @@ func (c *HandcarController) RequestRevert(state HandcarState, ctx *livetemplate.
 	if id == "" {
 		return state, fmt.Errorf("requestRevert: missing id")
 	}
+	c.takeShared(&state)
 	next := slices.Clone(state.Decisions)
 	found := false
 	for i := range next {
@@ -130,6 +138,7 @@ func (c *HandcarController) RequestRevert(state HandcarState, ctx *livetemplate.
 
 // RejectSuggestion records a "reject" verdict.
 func (c *HandcarController) RejectSuggestion(state HandcarState, ctx *livetemplate.Context) (HandcarState, error) {
+	c.takeShared(&state)
 	c.setDecision(&state, ctx.GetString("id"), verdictReject)
 	return state, nil
 }
@@ -227,6 +236,7 @@ func (c *HandcarController) unhideWhere(state *HandcarState, ids map[string]bool
 // the same group, so undoing the accept restores the group to undecided rather
 // than leaving it permanently all-rejected. Batched into one persist.
 func (c *HandcarController) ClearSuggestionDecision(state HandcarState, ctx *livetemplate.Context) (HandcarState, error) {
+	c.takeShared(&state)
 	id := ctx.GetString("id")
 	var cleared *SuggestionDecision
 	for i := range state.Decisions {

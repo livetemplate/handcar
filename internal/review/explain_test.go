@@ -869,7 +869,7 @@ func TestSinceLook(t *testing.T) {
 	if n := state.SinceLookNotice(); n != nil {
 		t.Fatalf("a first look must not show a notice: %+v", n)
 	}
-	first := LoadFileMarks(c.lastLookPath())["b.go"]
+	first := LoadFileMarks(c.lastLookPath(""))["b.go"]
 	if _, err := vs.Blob(first.SHA); err != nil {
 		t.Fatalf("the first look's content wasn't kept: %v", err)
 	}

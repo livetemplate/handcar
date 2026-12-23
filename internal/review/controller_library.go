@@ -42,6 +42,11 @@ func (c *HandcarController) learnings() []library.Learning {
 // clone stays small). It only reads: the notice is marked seen by its buttons
 // and by the actions that show the added learnings (seeIfShown).
 func (c *HandcarController) applyLibrary(state *HandcarState) {
+	if state.Guest() { // the Library is the owner's; its shortcuts serve every comment box
+		c.applyShortcuts(state)
+		state.Bootstrapped = true
+		return
+	}
 	ls := c.learnings()
 	onLearnings := state.ShowLibrary && state.libraryTab() == libTabLearnings
 	state.LearnAdded = nil
@@ -128,6 +133,9 @@ func (c *HandcarController) seeIfShown(state HandcarState) {
 
 // DismissLearned closes the added-learnings notice (in every tab).
 func (c *HandcarController) DismissLearned(state HandcarState, ctx *livetemplate.Context) (HandcarState, error) {
+	if err := ownerOnly(ctx); err != nil {
+		return state, err
+	}
 	c.seeLearnings()
 	c.applyLibrary(&state)
 	return state, nil
@@ -135,6 +143,9 @@ func (c *HandcarController) DismissLearned(state HandcarState, ctx *livetemplate
 
 // ReviewLearned opens Library → Learnings on the accepted ones.
 func (c *HandcarController) ReviewLearned(state HandcarState, ctx *livetemplate.Context) (HandcarState, error) {
+	if err := ownerOnly(ctx); err != nil {
+		return state, err
+	}
 	closeFullViews(&state)
 	state.ShowLibrary, state.LibraryTab, state.LearnStatus, state.LearnScope = true, libTabLearnings, library.StatusAccepted, ""
 	c.seeIfShown(state)
@@ -146,6 +157,9 @@ func (c *HandcarController) ReviewLearned(state HandcarState, ctx *livetemplate.
 // leaves your skills (anything one replaced comes back), and a learning job
 // won't propose it again (the prompt lists rejected ones).
 func (c *HandcarController) UndoLearned(state HandcarState, ctx *livetemplate.Context) (HandcarState, error) {
+	if err := ownerOnly(ctx); err != nil {
+		return state, err
+	}
 	if c.LibraryDir == "" {
 		return state, fmt.Errorf("no library folder")
 	}
@@ -184,6 +198,9 @@ func (c *HandcarController) autoChangelog() string {
 // ToggleAutoAccept turns "Accept automatically" on or off (a per-user
 // pref, read when a learning job is queued).
 func (c *HandcarController) ToggleAutoAccept(state HandcarState, ctx *livetemplate.Context) (HandcarState, error) {
+	if err := ownerOnly(ctx); err != nil {
+		return state, err
+	}
 	state.AutoAcceptOff = !state.AutoAcceptOff
 	c.savePrefs(state)
 	return state, nil
@@ -257,6 +274,9 @@ func (c *HandcarController) ScanPastReviews() {
 
 // OpenPastReviews reopens the offer from the Learnings tab, rescanning.
 func (c *HandcarController) OpenPastReviews(state HandcarState, ctx *livetemplate.Context) (HandcarState, error) {
+	if err := ownerOnly(ctx); err != nil {
+		return state, err
+	}
 	state.BootOpen = !state.BootOpen
 	if state.BootOpen {
 		c.bootMu.Lock()
@@ -271,6 +291,9 @@ func (c *HandcarController) OpenPastReviews(state HandcarState, ctx *livetemplat
 // ToggleBootStore ticks or unticks one past review in the offer. A server-side
 // set, not checkbox values: a lone checkbox posts a boolean, not its value.
 func (c *HandcarController) ToggleBootStore(state HandcarState, ctx *livetemplate.Context) (HandcarState, error) {
+	if err := ownerOnly(ctx); err != nil {
+		return state, err
+	}
 	store := ctx.GetString("store")
 	if i := slices.Index(state.BootSkip, store); i >= 0 {
 		state.BootSkip = slices.Delete(slices.Clone(state.BootSkip), i, i+1)
@@ -285,6 +308,9 @@ func (c *HandcarController) ToggleBootStore(state HandcarState, ctx *livetemplat
 // records that they were read (with their signal counts, for the auto-learn
 // gate) and answers the first-launch offer.
 func (c *HandcarController) ReadPastReviews(state HandcarState, ctx *livetemplate.Context) (HandcarState, error) {
+	if err := ownerOnly(ctx); err != nil {
+		return state, err
+	}
 	if c.LibraryDir == "" {
 		return state, fmt.Errorf("read past reviews: no library folder")
 	}
@@ -348,6 +374,9 @@ func (c *HandcarController) learnJob() (open, stalled bool) {
 // DismissPastReviews answers the offer with "Not now" (on every review of this
 // machine; the Learnings tab can reopen it).
 func (c *HandcarController) DismissPastReviews(state HandcarState, ctx *livetemplate.Context) (HandcarState, error) {
+	if err := ownerOnly(ctx); err != nil {
+		return state, err
+	}
 	if !state.Bootstrapped {
 		if err := library.MarkBootstrapped(c.LibraryDir, "dismissed"); err != nil {
 			return state, err
@@ -412,6 +441,9 @@ func (c *HandcarController) SetLearnFilter(state HandcarState, ctx *livetemplate
 
 // LearningAction is a card's Accept / Reject / Delete / Restore.
 func (c *HandcarController) LearningAction(state HandcarState, ctx *livetemplate.Context) (HandcarState, error) {
+	if err := ownerOnly(ctx); err != nil {
+		return state, err
+	}
 	if c.LibraryDir == "" {
 		return state, fmt.Errorf("no library folder")
 	}
@@ -437,6 +469,9 @@ func learningChangelog(ls []library.Learning, id, act string) string {
 
 // EditLearning opens a card's editor (again closes it).
 func (c *HandcarController) EditLearning(state HandcarState, ctx *livetemplate.Context) (HandcarState, error) {
+	if err := ownerOnly(ctx); err != nil {
+		return state, err
+	}
 	id := ctx.GetString("id")
 	if state.LearnEdit == id {
 		id = ""
@@ -447,6 +482,9 @@ func (c *HandcarController) EditLearning(state HandcarState, ctx *livetemplate.C
 
 // SaveLearning saves a card's edited text and scope.
 func (c *HandcarController) SaveLearning(state HandcarState, ctx *livetemplate.Context) (HandcarState, error) {
+	if err := ownerOnly(ctx); err != nil {
+		return state, err
+	}
 	if c.LibraryDir == "" {
 		return state, fmt.Errorf("no library folder")
 	}
@@ -524,6 +562,9 @@ func (c *HandcarController) autoLearn(minNew int) {
 // Off, the server writes no record of the reviewer's rewrites; the records it
 // has stay (editrecord.go).
 func (c *HandcarController) ToggleLearnFromEdits(state HandcarState, ctx *livetemplate.Context) (HandcarState, error) {
+	if err := ownerOnly(ctx); err != nil {
+		return state, err
+	}
 	state.LearnEditsOff = !state.LearnEditsOff
 	c.savePrefs(state)
 	return state, nil
@@ -531,6 +572,9 @@ func (c *HandcarController) ToggleLearnFromEdits(state HandcarState, ctx *livete
 
 // ToggleAutoLearn turns "Learn after each review" on or off (a per-user pref).
 func (c *HandcarController) ToggleAutoLearn(state HandcarState, ctx *livetemplate.Context) (HandcarState, error) {
+	if err := ownerOnly(ctx); err != nil {
+		return state, err
+	}
 	state.AutoLearnOff = !state.AutoLearnOff
 	c.savePrefs(state)
 	return state, nil

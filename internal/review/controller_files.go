@@ -207,13 +207,13 @@ func (c *HandcarController) ToggleViewed(state HandcarState, ctx *livetemplate.C
 	if state.ViewedFiles[path] {
 		return c.MarkUnread(state, ctx)
 	}
-	marks := LoadFileMarks(c.viewedPath())
+	marks := LoadFileMarks(c.viewedPath(state.Person))
 	if sha := c.fileSHA(path); sha != "" {
 		marks[path] = FileMark{SHA: sha, At: time.Now().UTC()}
 		delete(state.SinceLook, path) // viewing it settles what changed since
 		c.applySinceLook(&state)
 	}
-	if err := saveFileMarks(c.viewedPath(), marks); err != nil {
+	if err := saveFileMarks(c.viewedPath(state.Person), marks); err != nil {
 		return state, fmt.Errorf("toggleViewed: %w", err)
 	}
 	c.applyViewed(&state)

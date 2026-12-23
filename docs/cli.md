@@ -1355,6 +1355,25 @@ it sets a cookie for that server and drops the token from the address bar; a
 request without the cookie or the token gets 403. A restart makes a new token, so
 an open tab needs the new link.
 
+### Share with another person
+
+**Share review** in the page's Settings menu makes a link for one person, under
+the name you type ([how it works](usage.md#review-with-someone-else)). It needs no
+flag. The address in the link depends on where the review listens:
+
+| The review listens on | The link uses |
+|---|---|
+| `127.0.0.1`, the default on your own machine | This machine's private addresses. handcar starts to listen on them when you make the first link, on the same port if it is free there. With both a local network and a VPN you get a link for each. |
+| A VPN address, or an address from `--host` | That address |
+| `0.0.0.0` | This machine's private addresses |
+| Any, with `--public-url` | The public URL |
+
+If the link does not open for the other person, check that a firewall on your
+machine allows incoming connections to handcar.
+
+A session that reviews only a live site (`--external` with no path) cannot be
+shared. A folder reviewed together with its live site can.
+
 ### Behind a proxy or in a sandbox
 
 A sandbox that runs your agent, such as exe.dev or GitHub Codespaces, usually

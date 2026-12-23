@@ -110,6 +110,13 @@ type Comment struct {
 	// import ledger like Processed, never persisted in the CSV. nil for a comment
 	// left in handcar.
 	Source *ImportSource `json:"-"`
+	// Author is the guest who wrote the comment in a shared review (share.go),
+	// read back from people.jsonl like Source; "" for the owner's own. Byline is
+	// how this tab names the author, "" when there is nobody to tell apart, and
+	// NotMine marks a comment this tab's person can't rewrite or delete.
+	Author  string `json:"-"`
+	Byline  string `json:"-"`
+	NotMine bool   `json:"-"`
 	// base is this comment's row as its tab last saw it on disk: set when it's
 	// loaded (loadCommentsFromDisk) and after each save. persist writes only the
 	// fields the tab changed since, so a stale tab can't undo another's change.

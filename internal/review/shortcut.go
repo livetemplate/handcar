@@ -140,10 +140,16 @@ type ShortcutsTab struct {
 // HideShortcut / ShowShortcut take a chip out of the comment box or put it back
 // (the button's value is its slug). The chips refresh at once; nothing is deleted.
 func (c *HandcarController) HideShortcut(state HandcarState, ctx *livetemplate.Context) (HandcarState, error) {
+	if err := ownerOnly(ctx); err != nil {
+		return state, err
+	}
 	return c.setShortcutHidden(state, ctx.GetString("value"), true)
 }
 
 func (c *HandcarController) ShowShortcut(state HandcarState, ctx *livetemplate.Context) (HandcarState, error) {
+	if err := ownerOnly(ctx); err != nil {
+		return state, err
+	}
 	return c.setShortcutHidden(state, ctx.GetString("value"), false)
 }
 
@@ -219,6 +225,9 @@ func (c *HandcarController) ShowMoreShortcutChips(state HandcarState, ctx *livet
 // OpenShortcutLibrary opens the Library's Shortcuts tab: a comment box's "Add your
 // own" (#275), where both folders are named.
 func (c *HandcarController) OpenShortcutLibrary(state HandcarState, ctx *livetemplate.Context) (HandcarState, error) {
+	if err := ownerOnly(ctx); err != nil {
+		return state, err
+	}
 	if !state.ShowLibrary {
 		toggleFullView(&state, &state.ShowLibrary)
 	}
@@ -253,7 +262,7 @@ func (c *HandcarController) fillShortcut(state *HandcarState, slug, typed string
 		state.DraftBody = typed + "\n\n" + state.Shortcuts[i].Body
 	}
 	state.ComposerNonce++
-	if c.LibraryDir != "" {
+	if c.LibraryDir != "" && !state.Guest() {
 		if err := library.RecordShortcutUse(c.LibraryDir, slug); err != nil {
 			slog.Warn("record shortcut use", "err", err)
 		}

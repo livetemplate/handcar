@@ -352,6 +352,9 @@ func (c *HandcarController) ExitVersionView(state HandcarState, ctx *livetemplat
 // (4) return to the live diff + nudge a refresh. The rollback is itself a new
 // version, so it too is undoable.
 func (c *HandcarController) RestoreVersion(state HandcarState, ctx *livetemplate.Context) (HandcarState, error) {
+	if err := ownerOnly(ctx); err != nil {
+		return state, err
+	}
 	if c.Versions == nil || state.SelectedFile == "" {
 		return state, nil
 	}

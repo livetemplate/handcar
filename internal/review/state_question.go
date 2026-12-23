@@ -230,6 +230,9 @@ func (s HandcarState) ThreadViews() map[string][]ThreadItem {
 		items := make([]ThreadItem, 0, len(th))
 		for _, e := range th {
 			it := ThreadItem{ThreadEntry: e}
+			if s.Guest() && e.Author == AuthorReviewer && e.Name == "" {
+				it.Name = ownerByline
+			}
 			if c := cards[e.Question]; c != nil && c.For == id {
 				if placed[c.ID] {
 					continue // re-asked to revise: the card keeps its first place
