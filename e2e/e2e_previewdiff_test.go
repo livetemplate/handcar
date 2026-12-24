@@ -94,10 +94,10 @@ func TestE2E_PreviewDiffHighlight(t *testing.T) {
 		var html string
 		_ = chromedp.Run(p.ctx, chromedp.OuterHTML(`.md-view`, &html, chromedp.ByQuery))
 		// Screenshot to a stable temp path (NOT t.TempDir(), which is removed
-		// when the test returns) so a CI failure leaves it behind to inspect.
+		// when the test returns, nor the suite's folder) so a CI failure leaves it behind to inspect.
 		var shot []byte
 		if err := chromedp.Run(p.ctx, chromedp.CaptureScreenshot(&shot)); err == nil {
-			path := filepath.Join(os.TempDir(), "prereview-preview-diff.png")
+			path := filepath.Join(keptDir, "prereview-preview-diff.png")
 			if os.WriteFile(path, shot, 0o644) == nil {
 				t.Logf("screenshot: %s", path)
 			}

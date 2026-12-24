@@ -27,7 +27,6 @@ import (
 var (
 	buildOnce sync.Once
 	builtBin  string
-	buildDir  string
 	buildErr  error
 )
 
@@ -37,12 +36,12 @@ var (
 func prereviewBinary(t *testing.T) string {
 	t.Helper()
 	buildOnce.Do(func() {
-		buildDir, buildErr = os.MkdirTemp("", "prereview-e2e-bin")
-		if buildErr != nil {
+		var dir string
+		if dir, buildErr = os.MkdirTemp("", "prereview-e2e-bin"); buildErr != nil {
 			buildErr = fmt.Errorf("mktemp for e2e binary: %w", buildErr)
 			return
 		}
-		bin := filepath.Join(buildDir, "handcar")
+		bin := filepath.Join(dir, "handcar")
 		if out, err := exec.Command("go", "build", "-o", bin, "..").CombinedOutput(); err != nil {
 			buildErr = fmt.Errorf("go build: %w\n%s", err, out)
 			return
@@ -55,34 +54,34 @@ func prereviewBinary(t *testing.T) string {
 	return builtBin
 }
 
-// TestMain exists only to remove the shared binary's directory after the whole
-// suite has run — a per-test t.Cleanup would delete it out from under the
-// tests that follow.
+// TestMain gives the suite one folder for all it writes, and hands that folder
+// to a reaper (reaper_test.go) that empties it when this process is gone.
 func TestMain(m *testing.M) {
 	// A suite that an agent runs is not that agent's session: a review it starts
 	// would take only that session's waits.
 	os.Unsetenv("CLAUDE_CODE_SESSION_ID")
+	root, done, err := suiteFolder()
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "e2e:", err)
+		os.Exit(1)
+	}
+	if os.Getenv(reaperChildEnv) != "" {
+		reaperChild(root) // TestE2E_KilledSuiteLeavesNothing kills it here
+	}
 	// Every server and CLI this suite launches inherits a throwaway per-user
 	// library, so none reads or writes the developer's real learnings or
 	// sessions. prefsIsolatedEnv narrows it per repo; this is the backstop for
 	// the launches that don't go through it.
-	lib, err := os.MkdirTemp("", "prereview-e2e-library-")
-	if err == nil {
-		os.Setenv("HANDCAR_LIBRARY_DIR", lib)
-		os.Setenv("HANDCAR_SCAN_HOME", filepath.Join(lib, "no-home")) // never walk the real $HOME
-		os.Setenv("HANDCAR_HOME", filepath.Join(lib, "agent-home"))   // never write the real ~/.claude, ~/.agents
-		// No server starts the real Claude Code to read a draft.
-		reader := filepath.Join(lib, "claude")
-		if err := os.WriteFile(reader, []byte("#!/bin/sh\n"+execruntest.ClearReader+"exit 1\n"), 0o755); err == nil {
-			os.Setenv("HANDCAR_EXEC_CLAUDE", reader)
-		}
+	lib := filepath.Join(root, "library")
+	os.Setenv("HANDCAR_LIBRARY_DIR", lib)
+	os.Setenv("HANDCAR_SCAN_HOME", filepath.Join(lib, "no-home")) // never walk the real $HOME
+	os.Setenv("HANDCAR_HOME", filepath.Join(lib, "agent-home"))   // never write the real ~/.claude, ~/.agents
+	// No server starts the real Claude Code to read a draft.
+	reader := filepath.Join(root, "claude")
+	if err := os.WriteFile(reader, []byte("#!/bin/sh\n"+execruntest.ClearReader+"exit 1\n"), 0o755); err == nil {
+		os.Setenv("HANDCAR_EXEC_CLAUDE", reader)
 	}
 	code := m.Run()
-	if buildDir != "" {
-		_ = os.RemoveAll(buildDir)
-	}
-	if lib != "" {
-		_ = os.RemoveAll(lib)
-	}
+	done()
 	os.Exit(code)
 }
