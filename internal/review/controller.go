@@ -84,9 +84,8 @@ type HandcarController struct {
 	// end event) instead of "Quit". Set once by main.go.
 	AgentMode bool
 
-	// OpenProblems is what the checks of a document still found when its tries
-	// were used, or that no reader could read it. Shown above the document.
-	OpenProblems []string
+	// OpenProblems is shown above a document; nil for none (openproblems.go).
+	OpenProblems *OpenProblems
 	// SkillSyncs is what this launch's skill sync did to each installed agent
 	// integration (#208), set once by main.go. Mirrored into state at Mount until
 	// someone dismisses the notice; skillNoticeOff then hides it for the launch.
@@ -588,7 +587,7 @@ func (c *HandcarController) Mount(state HandcarState, ctx *livetemplate.Context)
 	// below, so the "End session" button renders in both repo and external
 	// agent sessions.
 	state.AgentMode = c.AgentMode
-	state.OpenProblems = c.OpenProblems
+	c.applyOpenProblems(&state)
 	state.SkillNotice = nil
 	if !c.skillNoticeOff.Load() && !state.Guest() {
 		state.SkillNotice = c.SkillSyncs

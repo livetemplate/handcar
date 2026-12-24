@@ -18,7 +18,7 @@ import (
 var ownerActions = strings.Fields(`
 	Edit ToggleEditing AskUnlock UnlockAndPause ToggleSuggestAsIWrite UseDiskText DismissClash RestoreVersion
 	AddBenchmarkCase CopyCheckToUserFolder CreateBenchmark RunBenchmark CreateSkill DismissLearned
-	DismissPastReviews ReadPastReviews OpenPastReviews ToggleBootStore DismissSkillNotice
+	DismissPastReviews ReadPastReviews OpenPastReviews ToggleBootStore DismissSkillNotice DismissOpenProblems
 	DismissSkillScope ForgetImport HideShortcut ShowShortcut ImportSkill LabelJudgment
 	LearningAction EditLearning SaveLearning RegenerateSkill RestoreRuleVersion RestoreSkillVersion
 	ToggleAgentPointers ToggleAutoAccept ToggleAutoLearn ToggleLearnFromEdits ToggleCheckEnabled

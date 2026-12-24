@@ -357,6 +357,7 @@ func (c *HandcarController) LLMStatusChanged(state HandcarState, ctx *livetempla
 		state.PendingRefresh = false
 	}
 	c.takeDiskChange(&state)
+	c.applyOpenProblems(&state) // the agent may have fixed one
 	// A reviewed-file edit SETTLED since this tab last rebuilt its diff (the
 	// watcher bumps the gen once per settled run, #198). Offer the same
 	// non-intrusive refresh the working→done path does — the view stays frozen

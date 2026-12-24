@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -180,4 +181,41 @@ func TestDocumentGate(t *testing.T) {
 			t.Fatalf("%v %v", open, err)
 		}
 	})
+}
+
+// While the page is open, a problem goes once the text it is about changes.
+func TestDocumentGate_StillOpen(t *testing.T) {
+	t.Setenv("HANDCAR_LIBRARY_DIR", t.TempDir())
+	read := "# The login\n\nIn order to help, a failed login is tried **once** more.\n\n| Story | When |\n|---|---|\n| Lock the user | milestone 2 |\n"
+	count := "doc.md:3: "
+	reader := fromReader + "\"tried once more\" The user may expect \"three tries\"."
+	row := fromReader + "“Lock the user | milestone 2” Nothing says how to unlock."
+	bare := fromReader + "the whole text never says who it is for."
+	none := noReader + "no sub-agents."
+	g := documentGate{Kind: plain.Document, Name: "doc.md", Text: read}
+	for _, f := range plain.Count(g.Kind, g.Name, read, nil, nil) {
+		if strings.Contains(f, "stock phrase") {
+			count = f
+		}
+	}
+	all := []string{count, reader, row, bare, none}
+	still := g.stillOpen(all)
+	for name, tc := range map[string]struct {
+		text string
+		want []string
+	}{
+		"the same text":        {read, all},
+		"an edit elsewhere":    {strings.Replace(read, "# The login", "# Signing in", 1), all},
+		"other Markdown marks": {strings.Replace(read, "**once**", "_once_", 1), all},
+		"the counted phrase":   {strings.Replace(read, "In order to help, a", "A", 1), []string{row, bare, none}},
+		"a quoted passage":     {strings.Replace(read, "**once** more", "three more times", 1), []string{count, row, bare, none}},
+		"a quoted cell":        {strings.Replace(read, "milestone 2", "milestone 1", 1), []string{count, reader, bare, none}},
+		"the quoted line":      {strings.Replace(read, "more.", "more, after a minute.", 1), []string{count, row, bare, none}},
+		"a quoted row":         {strings.Replace(read, "| Lock the user |", "| Lock the user, or warn them |", 1), []string{count, reader, bare, none}},
+		"a line moved":         {"New.\n\n" + read, []string{strings.Replace(count, ":3:", ":5:", 1), reader, row, bare, none}},
+	} {
+		if got := still(tc.text); !slices.Equal(got, tc.want) {
+			t.Errorf("%s: still open:\n%s\nwant:\n%s", name, strings.Join(got, "\n"), strings.Join(tc.want, "\n"))
+		}
+	}
 }

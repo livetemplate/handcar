@@ -185,18 +185,25 @@
 
 {{define "openProblems" -}}
 {{- /* A document shown with open problems: its checks held it, and the agent's
-     tries are used, or no reader could read it. No dismiss: it is about the
-     text below, for as long as this launch shows it. */ -}}
+     tries are used, or no reader could read it. One closed line, because the
+     list can fill a phone. A problem goes when the text it is about changes,
+     and Dismiss closes the box for this review. lvt-ignore-attrs keeps an open
+     list open across live updates. */ -}}
 {{- if .OpenProblems}}
-<div class="skill-notice open-problems" role="status">
-  <div class="skill-notice-body">
-    <strong>Shown with open problems</strong>
+<div class="open-problems" role="status">
+  <details lvt-ignore-attrs>
+    <summary>{{len .OpenProblems}} open problem{{if ne (len .OpenProblems) 1}}s{{end}} in this document</summary>
     <ul>
       {{- range .OpenProblems}}
       <li>{{.}}</li>
       {{- end}}
     </ul>
-  </div>
+  </details>
+  {{- if not .Guest}}
+  <form method="POST" class="toast-dismiss-form">
+    <button type="submit" name="dismissOpenProblems" class="toast-dismiss" aria-label="Dismiss">{{template "iconClose14"}}</button>
+  </form>
+  {{- end}}
 </div>
 {{- end}}
 {{- end -}}
