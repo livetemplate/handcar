@@ -765,7 +765,7 @@ func startProxy(target *url.URL, bindHost string, token launchToken) (*http.Serv
 }
 
 // listenProxy opens the proxy's port. It never falls back from a port the user
-// chose: the site would refuse the origin they did not expect.
+// chose: what the site stores in the browser belongs to that port.
 func listenProxy(bindHost string) (net.Listener, error) {
 	ln, err := net.Listen("tcp", net.JoinHostPort(bindHost, strconv.Itoa(proxyPort)))
 	switch {

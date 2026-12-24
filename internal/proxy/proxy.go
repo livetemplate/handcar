@@ -105,10 +105,16 @@ func dropServerCookies(r *http.Request) {
 // For HTML navigations it strips framing/CSP blockers (so the page can be
 // iframed by the UI) and injects proxyBeaconJS before </body>.
 func NewExternalProxy(target *url.URL) http.Handler {
+	siteOrigin := originOf(target)
 	rp := &httputil.ReverseProxy{}
 	rp.Rewrite = func(pr *httputil.ProxyRequest) {
 		pr.SetURL(target)
 		dropServerCookies(pr.Out)
+		// The site sees its own address as the Host, so its own page must not
+		// look like another site's.
+		if fromProxiedPage(pr.In) {
+			pr.Out.Header.Set("Origin", siteOrigin)
+		}
 		// Only document navigations get the beacon injected, so only those
 		// need to come back uncompressed. Asset responses keep their
 		// upstream compression untouched.
@@ -154,6 +160,31 @@ func NewExternalProxy(target *url.URL) http.Handler {
 		http.Error(w, "handcar: proxy target unreachable ("+target.String()+")", http.StatusBadGateway)
 	}
 	return rp
+}
+
+// fromProxiedPage reports whether a page of the proxied site itself sent r: its
+// Origin is the address r was sent to. The Origin of any other page goes to the
+// site as it is, so that the site can still refuse it.
+//
+// The host alone proves nothing, since a page elsewhere can point its own name
+// at this machine. The launch token's guard, in front of this handler, refuses
+// that request: its cookie belongs to the host of the printed link.
+func fromProxiedPage(r *http.Request) bool {
+	origins := r.Header.Values("Origin")
+	return len(origins) == 1 && r.Host != "" && strings.EqualFold(origins[0], "http://"+r.Host)
+}
+
+// originOf is u's origin as a browser writes it: in lower case, and with no port
+// when it is the scheme's own.
+func originOf(u *url.URL) string {
+	scheme, host := strings.ToLower(u.Scheme), strings.ToLower(u.Host)
+	switch {
+	case scheme == "http":
+		host = strings.TrimSuffix(host, ":80")
+	case scheme == "https":
+		host = strings.TrimSuffix(host, ":443")
+	}
+	return scheme + "://" + host
 }
 
 // isHTMLNavigation reports whether a request is a top-level document fetch

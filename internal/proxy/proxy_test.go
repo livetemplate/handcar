@@ -118,3 +118,61 @@ func TestExternalProxyDropsServerCookies(t *testing.T) {
 		}
 	}
 }
+
+// A request of the proxied page itself carries the site's own origin, so a site
+// that checks it needs no list. Every other origin arrives unchanged, or the
+// site could no longer refuse another page.
+func TestExternalProxyOrigin(t *testing.T) {
+	var got []string
+	upstream := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		got = r.Header.Values("Origin")
+	}))
+	defer upstream.Close()
+	target, _ := url.Parse(upstream.URL)
+	p := NewExternalProxy(target)
+	const host = "127.0.0.1:4801"
+	for _, tc := range []struct{ name, in, want string }{
+		{"the proxied page", "http://" + host, upstream.URL},
+		{"another port on this machine, as the review page", "http://127.0.0.1:4800", "http://127.0.0.1:4800"},
+		{"another site", "https://evil.example", "https://evil.example"},
+		{"a host that starts the same", "http://" + host + ".evil.example", "http://" + host + ".evil.example"},
+		{"another scheme", "https://" + host, "https://" + host},
+		{"a sandboxed page", "null", "null"},
+		{"no origin", "", ""},
+	} {
+		for _, upgrade := range []bool{false, true} {
+			req := httptest.NewRequest(http.MethodPost, "/save", nil)
+			req.Host = host
+			if tc.in != "" {
+				req.Header.Set("Origin", tc.in)
+			}
+			if upgrade { // a WebSocket's handshake
+				req.Method = http.MethodGet
+				req.Header.Set("Connection", "Upgrade")
+				req.Header.Set("Upgrade", "websocket")
+			}
+			p.ServeHTTP(httptest.NewRecorder(), req)
+			if s := strings.Join(got, ","); s != tc.want {
+				t.Errorf("%s (upgrade %v): the site got Origin %q, want %q", tc.name, upgrade, s, tc.want)
+			}
+		}
+	}
+}
+
+func TestOriginOf(t *testing.T) {
+	for in, want := range map[string]string{
+		"http://localhost:5173/app": "http://localhost:5173",
+		"HTTP://LocalHost:80":       "http://localhost",
+		"https://app.test:443/":     "https://app.test",
+		"https://app.test:80":       "https://app.test:80",
+		"http://[::1]:8080":         "http://[::1]:8080",
+	} {
+		u, err := url.Parse(in)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := originOf(u); got != want {
+			t.Errorf("originOf(%s) = %s, want %s", in, got, want)
+		}
+	}
+}

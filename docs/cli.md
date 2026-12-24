@@ -93,7 +93,7 @@ off, and `--external <url>` overrides it. handcar never infers commands from a
 Makefile or `package.json`.
 
 To keep the app's own root-relative URLs (`/api/…`, its framework client, its
-websockets) working with **zero rewriting**, external mode boots **two servers**.
+websockets) working with **no URL rewriting**, external mode boots **two servers**.
 One is the normal handcar UI, the other a reverse proxy on its own port: a
 separate origin the UI iframes. Both bind the same `--host`, so both are reachable over
 the private network on a remote box. Stdout gains an extra `PROXY <url>` line (the proxy origin) after
@@ -101,9 +101,15 @@ the `ALT` lines and before `REPO`/`STORE`; `READY` is still the UI url.
 
 #### Keep the proxy's port
 
-The proxy's port is new at each launch, and so is the origin the site sees. A site
-that lists the origins it accepts then answers form posts and WebSockets with 403.
-Give the proxy a fixed port, and add that origin to the site's list once:
+A site often accepts form posts and WebSockets from its own pages only. That works
+in a review with nothing to set up. A request from the framed page reaches the site
+with the site's own address as its `Origin`: the one you passed to `--external`. A
+request from any other page keeps its `Origin`, so the site can still refuse it. A
+site with a list of accepted origins needs that address on it.
+
+The browser itself sees the proxy's address, and its port is new at each launch.
+What the page keeps in the browser's storage is lost with the old port. Give the
+proxy a fixed port to keep it:
 
 ```bash
 handcar --external http://localhost:5173 --proxy-port 4801 --out ./review
