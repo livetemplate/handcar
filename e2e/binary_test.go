@@ -59,6 +59,9 @@ func prereviewBinary(t *testing.T) string {
 // suite has run — a per-test t.Cleanup would delete it out from under the
 // tests that follow.
 func TestMain(m *testing.M) {
+	// A suite that an agent runs is not that agent's session: a review it starts
+	// would take only that session's waits.
+	os.Unsetenv("CLAUDE_CODE_SESSION_ID")
 	// Every server and CLI this suite launches inherits a throwaway per-user
 	// library, so none reads or writes the developer's real learnings or
 	// sessions. prefsIsolatedEnv narrows it per repo; this is the backstop for

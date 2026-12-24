@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+
+	"github.com/livetemplate/handcar/internal/review"
 )
 
 // sessionNameMax caps the name the toolbar shows; the page cuts it shorter.
@@ -21,7 +23,7 @@ const sessionNameMax = 40
 func sessionName(flagName string, tgt reviewTarget) string {
 	name := strings.TrimSpace(flagName)
 	if name == "" {
-		name = claudeSessionTitle(os.Getenv("CLAUDE_CODE_SESSION_ID"))
+		name = claudeSessionTitle(review.AgentSession())
 	}
 	if name == "" {
 		name = filepath.Base(tgt.RepoPath)

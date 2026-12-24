@@ -64,7 +64,7 @@
     {{- end -}}
   </span>
 </header>
-<div class="banner-slot" data-key="banners">{{template "endedBanner" $}}{{template "skillNotice" $}}</div><div class="layout layout-external" data-key="layout">
+<div class="banner-slot" data-key="banners">{{template "endedBanner" $}}{{template "waitsNotice" $}}{{template "skillNotice" $}}</div><div class="layout layout-external" data-key="layout">
   <main class="viewer ext-viewer">
 {{template "liveStage" $}}
   </main>
@@ -113,6 +113,7 @@
         </form>
         {{- /* #248: the agent's replies, and the reviewer's reply form */ -}}
         {{- template "thread" (index $.ThreadViews .ID) -}}
+        {{- template "progress" (index $.ProgressViews .ID) -}}
         {{- if eq $.ReplyingID .ID}}{{template "replyForm" $}}{{end -}}
         {{- /* resolve / edit / delete */ -}}
         <div class="ic-actions">

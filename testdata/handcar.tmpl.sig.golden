@@ -25,7 +25,7 @@
           <div class="ac-body">{{.Headline}}</div>
         </button>
       </form>
-      {{if .AnchorOutdated}}<details class="anchor-orig"><summary>⚠ the document changed here — originally anchored to:</summary><pre>{{.Anchor.Text}}</pre></details>{{end}}{{template "thread" (index $.ThreadViews .ID)}}{{if eq $.ReplyingID .ID}}{{template "replyForm" $}}{{end}}
+      {{if .AnchorOutdated}}<details class="anchor-orig"><summary>⚠ the document changed here — originally anchored to:</summary><pre>{{.Anchor.Text}}</pre></details>{{end}}{{template "thread" (index $.ThreadViews .ID)}}{{template "progress" (index $.ProgressViews .ID)}}{{if eq $.ReplyingID .ID}}{{template "replyForm" $}}{{end}}
       <div class="ac-actions">
         {{if .IsRegionLevel}}<form method="POST">
           <input type="hidden" name="id" value="{{.ID}}">
@@ -346,7 +346,7 @@
   </div>{{end}}
 {{end}}
 === commentCardFull ===
-<div class="inline-comment{{if .Resolved}} is-resolved is-closed{{end}}{{if .AnchorOutdated}} is-outdated{{end}}{{with index $.AnnotationColors .ID}} {{.}}{{end}}" data-key="{{.ID}}" lvt-fx:animate="fade"{{if and (eq $.ScrollToCommentID .ID) (eq $.SelectionAnchor 0) (eq $.CommentMode "")}} lvt-fx:scroll="into-view" tabindex="-1" lvt-autofocus{{end}}>{{if eq $.NavAnchor (printf "c:%s" .ID)}}<span class="nav-anchor" data-key="nav-{{$.NavSteps}}" lvt-fx:scroll="into-view" aria-hidden="true"></span>{{end}}<header><span>{{template "byline" .}}{{.LineSpan}} · <small>{{.Side}}</small>{{if .Resolved}} · <small class="resolved-badge">resolved</small>{{end}}{{if .AnchorMoved}} · <small class="moved-badge">moved</small>{{end}}{{if and .AnchorEdited (not .Resolved) (not .Processed)}} · <small class="edited-badge" title="exactly these lines were edited — likely addressed; confirm and resolve">likely addressed</small>{{end}}{{if .AnchorOutdated}} · <small class="outdated-badge">outdated</small>{{end}}{{if .Draft}} · <small class="draft-badge">draft</small>{{end}}{{if .Processed}} · {{template "processedBadge"}}{{end}}{{if eq (index $.CommentQueueStates .ID) "answered"}} · {{template "answeredBadge"}}{{end}}{{if eq .QueueState "queued"}} · {{template "queuedBadge"}}{{end}}{{if index $.AwaitingAgent .ID}} · {{template "awaitingBadge"}}{{end}}{{with .Source}} · {{template "sourceBadge" .}}{{end}}</span></header>{{if .Snippet}}<div class="ic-snippet">{{.Snippet}}</div>{{end}}<div class="body">{{.Body}}</div>{{if .AnchorOutdated}}<details class="anchor-orig"><summary>⚠ the document changed here — originally anchored to:</summary><pre>{{.Anchor.Text}}</pre></details>{{end}}{{with index $.RippleByComment .ID}}<div class="ripple-row" role="group" aria-label="Follow-on edits"><span class="ripple-count">Follow-on edits: {{.Open}} open of {{.Total}}</span>{{if .Acceptable}}<form method="POST"><button type="submit" name="acceptRipple" value="{{.CommentID}}" class="accept">Accept all</button></form>{{end}}{{if .Open}}<form method="POST"><button type="submit" name="rejectRipple" value="{{.CommentID}}" class="outline reject">Reject all</button></form>{{end}}{{if .NeedPick}}<small class="ripple-pick">{{.NeedPick}} set{{if gt .NeedPick 1}}s{{end}} of alternatives need{{if eq .NeedPick 1}}s{{end}} your pick</small>{{end}}</div>{{end}}{{template "thread" (index $.ThreadViews .ID)}}{{if eq $.ReplyingID .ID}}{{template "replyForm" $}}{{end}}<div class="ic-actions">
+<div class="inline-comment{{if .Resolved}} is-resolved is-closed{{end}}{{if .AnchorOutdated}} is-outdated{{end}}{{with index $.AnnotationColors .ID}} {{.}}{{end}}" data-key="{{.ID}}" lvt-fx:animate="fade"{{if and (eq $.ScrollToCommentID .ID) (eq $.SelectionAnchor 0) (eq $.CommentMode "")}} lvt-fx:scroll="into-view" tabindex="-1" lvt-autofocus{{end}}>{{if eq $.NavAnchor (printf "c:%s" .ID)}}<span class="nav-anchor" data-key="nav-{{$.NavSteps}}" lvt-fx:scroll="into-view" aria-hidden="true"></span>{{end}}<header><span>{{template "byline" .}}{{.LineSpan}} · <small>{{.Side}}</small>{{if .Resolved}} · <small class="resolved-badge">resolved</small>{{end}}{{if .AnchorMoved}} · <small class="moved-badge">moved</small>{{end}}{{if and .AnchorEdited (not .Resolved) (not .Processed)}} · <small class="edited-badge" title="exactly these lines were edited — likely addressed; confirm and resolve">likely addressed</small>{{end}}{{if .AnchorOutdated}} · <small class="outdated-badge">outdated</small>{{end}}{{if .Draft}} · <small class="draft-badge">draft</small>{{end}}{{if .Processed}} · {{template "processedBadge"}}{{end}}{{if eq (index $.CommentQueueStates .ID) "answered"}} · {{template "answeredBadge"}}{{end}}{{if eq .QueueState "queued"}} · {{template "queuedBadge"}}{{end}}{{if index $.AwaitingAgent .ID}} · {{template "awaitingBadge"}}{{end}}{{with .Source}} · {{template "sourceBadge" .}}{{end}}</span></header>{{if .Snippet}}<div class="ic-snippet">{{.Snippet}}</div>{{end}}<div class="body">{{.Body}}</div>{{if .AnchorOutdated}}<details class="anchor-orig"><summary>⚠ the document changed here — originally anchored to:</summary><pre>{{.Anchor.Text}}</pre></details>{{end}}{{with index $.RippleByComment .ID}}<div class="ripple-row" role="group" aria-label="Follow-on edits"><span class="ripple-count">Follow-on edits: {{.Open}} open of {{.Total}}</span>{{if .Acceptable}}<form method="POST"><button type="submit" name="acceptRipple" value="{{.CommentID}}" class="accept">Accept all</button></form>{{end}}{{if .Open}}<form method="POST"><button type="submit" name="rejectRipple" value="{{.CommentID}}" class="outline reject">Reject all</button></form>{{end}}{{if .NeedPick}}<small class="ripple-pick">{{.NeedPick}} set{{if gt .NeedPick 1}}s{{end}} of alternatives need{{if eq .NeedPick 1}}s{{end}} your pick</small>{{end}}</div>{{end}}{{template "thread" (index $.ThreadViews .ID)}}{{template "progress" (index $.ProgressViews .ID)}}{{if eq $.ReplyingID .ID}}{{template "replyForm" $}}{{end}}<div class="ic-actions">
     <form method="POST">
       <input type="hidden" name="id" value="{{.ID}}">
       <button type="submit" name="toggleResolved" class="outline">{{if .Resolved}}Reopen{{else}}Resolve{{end}}</button>
@@ -364,7 +364,7 @@
       <button type="submit" name="editComment" class="outline">Edit</button>
     </form>{{end}}{{if not .NotMine}}<button type="button" class="secondary outline" command="show-modal" commandfor="confirm-delete-{{.ID}}">Delete</button>{{template "deleteDialog" .}}{{end}}</div></div>
 === commentCardSimple ===
-<div class="inline-comment{{if .Resolved}} is-resolved{{end}}" data-key="{{.ID}}"lvt-fx:animate="fade"{{if and (eq $.ScrollToCommentID .ID) (eq $.SelectionAnchor 0) (eq $.CommentMode "")}} lvt-fx:scroll="into-view" tabindex="-1" lvt-autofocus{{end}}><header><span>{{template "byline" .}}{{.LineSpan}}{{if .Resolved}} · <small class="resolved-badge">resolved</small>{{end}}{{if .Draft}} · <small class="draft-badge">draft</small>{{end}}{{if .Processed}} · {{template "processedBadge"}}{{end}}{{if eq (index $.CommentQueueStates .ID) "answered"}} · {{template "answeredBadge"}}{{end}}{{if eq .QueueState "queued"}} · {{template "queuedBadge"}}{{end}}{{if index $.AwaitingAgent .ID}} · {{template "awaitingBadge"}}{{end}}{{with .Source}} · {{template "sourceBadge" .}}{{end}}</span></header>{{if .Snippet}}<div class="ic-snippet">{{.Snippet}}</div>{{end}}{{if .RequestSummary}}<details class="req-prompt" lvt-ignore-attrs><summary><span class="req-summary">{{.RequestSummary}}</span> <span class="req-more"></span></summary><div class="body">{{.Body}}</div></details>{{else}}<div class="body">{{.Body}}</div>{{end}}{{template "thread" (index $.ThreadViews .ID)}}{{if eq $.ReplyingID .ID}}{{template "replyForm" $}}{{end}}<div class="ic-actions">
+<div class="inline-comment{{if .Resolved}} is-resolved{{end}}" data-key="{{.ID}}"lvt-fx:animate="fade"{{if and (eq $.ScrollToCommentID .ID) (eq $.SelectionAnchor 0) (eq $.CommentMode "")}} lvt-fx:scroll="into-view" tabindex="-1" lvt-autofocus{{end}}><header><span>{{template "byline" .}}{{.LineSpan}}{{if .Resolved}} · <small class="resolved-badge">resolved</small>{{end}}{{if .Draft}} · <small class="draft-badge">draft</small>{{end}}{{if .Processed}} · {{template "processedBadge"}}{{end}}{{if eq (index $.CommentQueueStates .ID) "answered"}} · {{template "answeredBadge"}}{{end}}{{if eq .QueueState "queued"}} · {{template "queuedBadge"}}{{end}}{{if index $.AwaitingAgent .ID}} · {{template "awaitingBadge"}}{{end}}{{with .Source}} · {{template "sourceBadge" .}}{{end}}</span></header>{{if .Snippet}}<div class="ic-snippet">{{.Snippet}}</div>{{end}}{{if .RequestSummary}}<details class="req-prompt" lvt-ignore-attrs><summary><span class="req-summary">{{.RequestSummary}}</span> <span class="req-more"></span></summary><div class="body">{{.Body}}</div></details>{{else}}<div class="body">{{.Body}}</div>{{end}}{{template "thread" (index $.ThreadViews .ID)}}{{template "progress" (index $.ProgressViews .ID)}}{{if eq $.ReplyingID .ID}}{{template "replyForm" $}}{{end}}<div class="ic-actions">
     <form method="POST">
       <input type="hidden" name="id" value="{{.ID}}">
       <button type="submit" name="toggleResolved" class="outline">{{if .Resolved}}Reopen{{else}}Resolve{{end}}</button>
@@ -470,7 +470,7 @@
       <button type="button" command="show-modal" commandfor="confirm-quit" class="contrast" title="Stop the handcar server">Quit</button>
     </form>{{end}}</span>
 </header>
-<div class="banner-slot" data-key="banners">{{template "endedBanner" $}}{{template "skillNotice" $}}</div><div class="layout layout-external" data-key="layout">
+<div class="banner-slot" data-key="banners">{{template "endedBanner" $}}{{template "waitsNotice" $}}{{template "skillNotice" $}}</div><div class="layout layout-external" data-key="layout">
   <main class="viewer ext-viewer">
 {{template "liveStage" $}}
   </main>
@@ -481,7 +481,7 @@
     <div class="ext-sidebar-body">{{range $.AllRegionComments}}<div class="inline-comment ext-anno{{if .Resolved}} is-resolved{{end}}{{if eq $.FocusedCommentID .ID}} is-focused{{end}}" data-key="{{.ID}}" lvt-fx:animate="fade"{{if eq $.ScrollToCommentID .ID}} lvt-fx:scroll="into-view"{{end}}><form method="POST" class="anno-locate-form">
           <input type="hidden" name="id" value="{{.ID}}">
           <button type="submit" name="focusComment" class="anno-locate" title="Locate this region on the page">{{template "byline" .}}<span class="ext-page-link">📍 {{.URL}}</span>{{if .Resolved}} · <small class="resolved-badge">resolved</small>{{end}}{{if .Processed}} · {{template "processedBadge"}}{{end}}{{if eq (index $.CommentQueueStates .ID) "answered"}} · {{template "answeredBadge"}}{{end}}{{if eq .QueueState "queued"}} · {{template "queuedBadge"}}{{end}}{{if index $.AwaitingAgent .ID}} · {{template "awaitingBadge"}}{{end}}<span class="anno-body">{{.Body}}</span></button>
-        </form>{{template "thread" (index $.ThreadViews .ID)}}{{if eq $.ReplyingID .ID}}{{template "replyForm" $}}{{end}}<div class="ic-actions">
+        </form>{{template "thread" (index $.ThreadViews .ID)}}{{template "progress" (index $.ProgressViews .ID)}}{{if eq $.ReplyingID .ID}}{{template "replyForm" $}}{{end}}<div class="ic-actions">
     <form method="POST">
       <input type="hidden" name="id" value="{{.ID}}">
       <button type="submit" name="toggleResolved" class="outline">{{if .Resolved}}Reopen{{else}}Resolve{{end}}</button>
@@ -696,7 +696,7 @@
 {{template "moreMenu" $}}
 
 
-<div class="banner-slot" data-key="banners">{{template "statusBanners" $}}{{template "openProblems" $}}{{template "skillNotice" $}}</div>
+<div class="banner-slot" data-key="banners">{{template "statusBanners" $}}{{template "waitsNotice" $}}{{template "openProblems" $}}{{template "skillNotice" $}}</div>
 
 
 <div class="drawer-backdrop{{if .FileDrawerOpen}} open{{end}}" data-key="drawer-backdrop" lvt-on:click="closeFiles" aria-label="Close file list"></div>
@@ -847,6 +847,11 @@
 <script defer src="/handcar-handlers.js"></script>
 </body>
 </html>
+
+
+
+
+
 
 
 
@@ -1483,6 +1488,8 @@
           </div>{{end}}
 === processedBadge ===
 <small class="processed-badge">worked on</small>
+=== progress ===
+{{with .Now}}<div class="progress-note"><div class="progress-text">{{.Body}}</div><small>The agent is on this now{{with .When}} · {{.}}{{end}}</small></div>{{end}}{{with .Past}}<details class="progress-past" lvt-ignore-attrs><summary>{{len .}} progress note{{if ne (len .) 1}}s{{end}}</summary><ul>{{range .}}<li>{{.Body}}{{with .When}} <small>{{.}}</small>{{end}}</li>{{end}}</ul></details>{{end}}
 === questionCard ===
 {{$card := .}}{{if .Withdrawn}}{{template "withdrawnLine" .WithdrawnView}}{{else}}{{if .Hidden}}<form method="POST" class="sg-hidden-marker question-hidden-marker" data-key="question-{{.ID}}"><input type="hidden" name="id" value="{{.ID}}"><span class="sg-hidden-label">1 hidden question</span> <button type="submit" name="showQuestion" class="sg-hide-btn">Show</button></form>{{else}}<div class="question-card{{if .Sent}} is-sent{{end}}{{if .Done}} is-done{{end}}{{if .Resolved}} is-resolved is-closed{{end}}{{if .Replaced}} is-replaced{{end}}" data-key="question-{{.ID}}" id="qs-{{.ID}}"><header{{if eq $.ScrollToItemKey (printf "qs:%s" .ID)}} lvt-fx:scroll="into-view"{{end}}>{{if eq $.NavAnchor (printf "qs:%s" .ID)}}<span class="nav-anchor" data-key="nav-{{$.NavSteps}}" lvt-fx:scroll="into-view" aria-hidden="true"></span>{{end}}{{if .InThread}}<span class="thread-author">agent</span>{{if .When}} · <small class="thread-when">{{.When}}</small>{{end}}{{else}}<span class="sg-label">{{template "iconQuiz"}} {{if .FromLearner}}about your edit{{else}}{{if .DigestCount}}decided for you{{else}}question{{end}}{{end}}</span>{{end}}{{if gt .StepCount 1}} <small class="sg-group-tag">{{.StepCount}} questions</small>{{end}}{{if not .InThread}} · <small>{{.AnchorLabel}}</small>{{end}}{{if .Resolved}} · <small class="resolved-badge">resolved</small>{{end}}{{if .Replaced}} · <small class="resolved-badge">replaced</small>{{end}}{{if .Done}} · {{template "processedBadge"}}{{end}}{{if eq .QueueState "queued"}} · {{template "queuedBadge"}}{{end}}{{if and .Ungrounded (not .InThread)}} · <small class="quiz-ungrounded" title="This question cites {{.AnchorLabel}}, which is not in this diff">⚠ not in this diff</small>{{end}}{{if not .InThread}}<span class="sg-hide-actions"><form method="POST"><input type="hidden" name="id" value="{{.ID}}"><button type="submit" name="hideQuestion" class="sg-hide-btn" title="Hide this question from view">Hide</button></form></span>{{end}}
   </header>{{with .Rewrite}}{{template "rewriteDiff" .}}{{end}}{{if or .Sent .Resolved .Replaced}}{{if .Sent}}
@@ -1751,7 +1758,7 @@
   {{if .Cards}}<div class="lib-pointers">
     <form method="POST" class="lib-auto-form"><button type="submit" name="toggleAgentPointers" class="lib-auto" role="switch" aria-checked="{{if .PointersOff}}false{{else}}true{{end}}" title="Add a short note to each agent's memory file saying to load these skills before writing prose, and have Claude Code run handcar check after each doc edit"><span class="ck-switch{{if .PointersOff}} off{{end}}" aria-hidden="true"></span>Tell agents to use these skills</button></form>
     {{if .Pointers}}<div class="lc-agents">{{range .Pointers}}<span class="ck-pill {{if .OK}}ck-pass{{else}}ck-muted{{end}}" title="{{.Where}}: {{.State}}">{{.Label}}{{if .OK}} ✓{{else}} — {{.State}}{{end}}</span>{{end}}</div>{{end}}{{if .Always}}
-    <div class="lc-agents lib-always"><small>Not set by this switch; <code>HANDCAR_ASK=terminal</code> and <code>HANDCAR_STOP=allow</code> turn them off:</small> {{range .Always}}<span class="ck-pill {{if .OK}}ck-pass{{else}}ck-muted{{end}}" title="{{.Where}}: {{.State}}">{{.Label}}{{if .OK}} ✓{{else}} — {{.State}}{{end}}</span>{{end}}</div>{{end}}
+    <div class="lc-agents lib-always"><small>Not set by this switch; <code>HANDCAR_ASK=terminal</code>, <code>HANDCAR_STOP=allow</code> and <code>HANDCAR_WAITS=off</code> turn them off:</small> {{range .Always}}<span class="ck-pill {{if .OK}}ck-pass{{else}}ck-muted{{end}}" title="{{.Where}}: {{.State}}">{{.Label}}{{if .OK}} ✓{{else}} — {{.State}}{{end}}</span>{{end}}</div>{{end}}
   </div>{{end}}
   <ul class="lib-list">
     {{range .Proposals}}<li class="lib-card is-proposed" data-key="skill-proposal-{{.Scope}}">
@@ -1827,7 +1834,7 @@
   </span>
 </div>
 {{end}}
-{{if and .AgentMode (eq .LLMState "working")}}
+{{if and .AgentMode .AgentWorking}}
 <div class="toast llm-working" role="status" aria-live="polite">
   <span class="llm-spinner" aria-hidden="true"></span>
   <span class="toast-msg">{{.AgentWorkingLabel}}</span>
@@ -2098,6 +2105,14 @@
 
 <div class="reanchor-prompt agent-stall-prompt" role="status">
   <span>{{.AgentPhaseLabel}}</span>
+</div>
+{{end}}
+=== waitsNotice ===
+{{if and .AgentWaits (not .SessionEnded) (not .Quitting)}}
+<div class="waits-notice" role="status">
+  <strong>The agent waits for you</strong>
+  <span>Answer in its chat.</span>
+  <small>Since {{.Agent.WaitsSince}}</small>
 </div>
 {{end}}
 === walkthroughPanel ===

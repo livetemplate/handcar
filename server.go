@@ -333,7 +333,7 @@ func run(repo, base, host string, explicitHost, explicitBase bool, port int, pub
 	// as a clickable link.
 	// With --public-url (#65) READY is that URL, the one a browser outside the
 	// box can open, and the local bind URL drops to the first ALT line.
-	links := runningRecord{PID: os.Getpid(), Store: store, Repo: absRepo, Target: externalURL, StartedAt: time.Now().UTC()}
+	links := runningRecord{PID: os.Getpid(), Store: store, Repo: absRepo, Target: externalURL, StartedAt: time.Now().UTC(), Session: review.AgentSession()}
 	if publicURL != "" {
 		links.Ready = token.url(publicURL)
 		links.Alt = append(links.Alt, token.url(url))
@@ -658,7 +658,7 @@ func runExternal(externalURL, outDir, host string, explicitHost bool, port int, 
 	token.guests.serves(uiSrv, uiPort)
 
 	uiURL := fmt.Sprintf("http://%s:%d", bindHost, uiPort)
-	links := runningRecord{PID: os.Getpid(), Store: store, Target: externalURL, Ready: token.url(uiURL), StartedAt: time.Now().UTC()}
+	links := runningRecord{PID: os.Getpid(), Store: store, Target: externalURL, Ready: token.url(uiURL), StartedAt: time.Now().UTC(), Session: review.AgentSession()}
 	for _, alt := range netaddr.AltURLs(bindHost, privIP, privName, uiPort) {
 		links.Alt = append(links.Alt, token.url(alt))
 	}

@@ -11,6 +11,9 @@ import (
 // own: subcommands such as reply, suggest and quiz read your checks, library and
 // prefs, and a test must never read (or write) the real ones.
 func TestMain(m *testing.M) {
+	// A suite that an agent runs is not that agent's session: a review it starts
+	// would take only that session's waits.
+	os.Unsetenv("CLAUDE_CODE_SESSION_ID")
 	dir, err := os.MkdirTemp("", "prereview-test-home-")
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)

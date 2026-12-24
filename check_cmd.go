@@ -33,6 +33,7 @@ func runCheck(args []string, stdout io.Writer) error {
 	hook := fs.Bool("hook", false, "run as Claude Code's PostToolUse hook: read the hook input on stdin, check the lines the edit wrote, exit 2 with findings")
 	askHook := fs.Bool("ask-hook", false, "run as Claude Code's PreToolUse hook on AskUserQuestion: put the question on the running review or exec run for the agent's folder, and exit 2 so the agent waits for the answer there")
 	stopHook := fs.Bool("stop-hook", false, "run as Claude Code's Stop hook: when a review of the agent's folder still has work for it and nothing watches, exit 2 so the agent runs handcar watch before it stops")
+	waitingHook := fs.Bool("waiting-hook", false, "run as an async Claude Code hook: tell the page of the review or exec run that the agent waits in its chat, and when it no longer does; prints nothing")
 	fs.Usage = func() {
 		fmt.Fprint(fs.Output(),
 			"Usage: handcar check [--json] <file>...\n\n"+
@@ -52,6 +53,9 @@ func runCheck(args []string, stdout io.Writer) error {
 	}
 	if *stopHook {
 		return runStopHook(os.Stdin, os.Stderr)
+	}
+	if *waitingHook {
+		return runWaitingHook(os.Stdin)
 	}
 	if fs.NArg() == 0 {
 		fs.Usage()

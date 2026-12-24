@@ -53,3 +53,38 @@ func TestStopHook_LetsTheTurnEnd(t *testing.T) {
 		t.Errorf("bad input: %v", err)
 	}
 }
+
+// The page says that the agent waits only when nothing is left to wake it.
+// The review's server and the learner last as long as the review, so they do
+// not count.
+func TestStopHook_NothingLeftToWakeIt(t *testing.T) {
+	store, id, repo := waitingRun(t)
+	server := map[string]any{"type": "shell", "command": "cd /app && handcar --agent --next \"Commit\" . > /tmp/log 2>&1"}
+	learner := map[string]any{"type": "subagent", "description": "Handcar learner"}
+	if !strings.Contains(skillMD, "`"+learnerName+"`") {
+		t.Error("the skill gives the learner another name")
+	}
+	for name, tc := range map[string]struct {
+		more map[string]any
+		want bool
+	}{
+		"nothing runs":           {nil, true},
+		"the server and learner": {map[string]any{"background_tasks": []any{server, learner}}, true},
+		"stopped a second time":  {map[string]any{"stop_hook_active": true}, true},
+		"tests run":              {map[string]any{"background_tasks": []any{server, map[string]any{"type": "shell", "command": "go test ./..."}}}, false},
+		"a watch runs":           {map[string]any{"background_tasks": []any{map[string]any{"type": "shell", "command": "handcar watch --out x"}}}, false},
+		"a run goes on":          {map[string]any{"background_tasks": []any{map[string]any{"type": "shell", "command": "handcar exec resume --agent r-1"}}}, false},
+		"another agent works":    {map[string]any{"background_tasks": []any{map[string]any{"type": "subagent", "description": "Review the diff"}}}, false},
+		"another agent learns":   {map[string]any{"background_tasks": []any{map[string]any{"type": "subagent", "description": "Learn how the login works"}}}, false},
+		"a wake-up is planned":   {map[string]any{"session_crons": []any{map[string]any{"id": "c"}}}, false},
+	} {
+		review.EndWaits(store.Dir(id), "s1", 0, review.WaitTurn)
+		var stderr bytes.Buffer
+		if err := runStopHook(strings.NewReader(waitingInput(t, "Stop", "s1", repo, tc.more)), &stderr); err != nil || stderr.Len() > 0 {
+			t.Fatalf("%s: err %v stderr %q", name, err, stderr.String())
+		}
+		if got := waits(store.Dir(id)); got != tc.want {
+			t.Errorf("%s: waits %v, want %v", name, got, tc.want)
+		}
+	}
+}

@@ -176,13 +176,25 @@ func reviewFor(dir, cwd string) (runningRecord, bool) {
 // reviewCandidates is the recorded reviews whose folder holds cwd, deepest
 // first, live or not.
 func reviewCandidates(dir, cwd string) []runningRecord {
+	return reviewsByDepth(slices.DeleteFunc(runningRecords(dir), func(rec runningRecord) bool {
+		return rec.Repo == "" || !within(rec.Repo, cwd)
+	}))
+}
+
+// runningRecords is every review recorded in dir, live or not.
+func runningRecords(dir string) []runningRecord {
 	entries, _ := os.ReadDir(dir)
 	var recs []runningRecord
 	for _, e := range entries {
-		if rec, ok := readRunning(filepath.Join(dir, e.Name())); ok && rec.Repo != "" && within(rec.Repo, cwd) {
+		if rec, ok := readRunning(filepath.Join(dir, e.Name())); ok {
 			recs = append(recs, rec)
 		}
 	}
+	return recs
+}
+
+// reviewsByDepth sorts recs by their folder, the deepest first.
+func reviewsByDepth(recs []runningRecord) []runningRecord {
 	sort.Slice(recs, func(i, j int) bool { return len(recs[i].Repo) > len(recs[j].Repo) })
 	return recs
 }

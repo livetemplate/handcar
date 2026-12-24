@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/livetemplate/handcar/internal/library"
+	"github.com/livetemplate/handcar/internal/review"
 )
 
 // A running review's links (#292). The skill sends stdout to a log the agent
@@ -36,6 +37,9 @@ type runningRecord struct {
 	Ready     string    `json:"ready"`
 	Alt       []string  `json:"alt,omitempty"`
 	StartedAt time.Time `json:"started_at"`
+	// Session is the Claude Code session that opened the review, "" for none:
+	// its hooks find the review by it (waiting_hook.go).
+	Session string `json:"session,omitempty"`
 }
 
 // printLinks writes the READY line, then the ALT lines: the stdout contract.
@@ -148,7 +152,7 @@ func liveReviews(dir string) []runningRecord {
 }
 
 func reviewIsLive(rec runningRecord) bool {
-	if !processAlive(rec.PID) {
+	if review.ProcessGone(rec.PID) { // on Windows processAlive cannot see a live one; confirmServer decides
 		return false
 	}
 	srv, ok := readServerRecord(filepath.Join(rec.Store, serverPIDFileName))

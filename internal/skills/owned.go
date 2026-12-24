@@ -50,6 +50,9 @@ var (
 type Owner struct {
 	hashes map[string]string
 	dirty  bool
+	// kept is the files whose bytes from before this run are copied aside: a
+	// second write must not replace that copy with the first one's result.
+	kept map[string]bool
 }
 
 // Own runs fn with the ownership record loaded under the library lock and saves
@@ -63,7 +66,7 @@ func Own(libDir string, fn func(*Owner) error) error {
 		if *h == nil {
 			*h = map[string]string{}
 		}
-		o := &Owner{hashes: *h}
+		o := &Owner{hashes: *h, kept: map[string]bool{}}
 		err := fn(o)
 		return o.dirty, err
 	})

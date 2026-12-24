@@ -502,6 +502,22 @@ const maxAskSteps = 3
 // Dir is run id's folder. It also holds the run's goal.md and plan.md.
 func (s Store) Dir(id string) string { return filepath.Join(s.Root, id) }
 
+// sessionFile, in a run's folder, names the agent session that works on the
+// run. It is beside run.json, not in it: any call can write it, without the
+// run's lock.
+const sessionFile = "session"
+
+// SetSession records that the agent session works on run id.
+func (s Store) SetSession(id, session string) error {
+	return library.WriteFileAtomic(filepath.Join(s.Dir(id), sessionFile), []byte(session+"\n"), 0o600)
+}
+
+// Session is the agent session that works on run id, or "" when none is known.
+func (s Store) Session(id string) string {
+	data, _ := os.ReadFile(filepath.Join(s.Dir(id), sessionFile))
+	return strings.TrimSpace(string(data))
+}
+
 // ErrNoRun is returned when no run has the given id.
 var ErrNoRun = errors.New("no such run")
 

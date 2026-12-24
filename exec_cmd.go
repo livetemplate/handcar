@@ -569,6 +569,9 @@ func execDrive(store execrun.Store, id string, stdout io.Writer, mode driveMode)
 		}
 		return nil
 	}
+	if session := review.AgentSession(); mode.agent && session != "" {
+		_ = store.SetSession(id, session) // without it the page goes by the folder (waiting_hook.go)
+	}
 	copyOldRules(stdout)
 	deps, m, err := execDeps(store, saved, stdout, mode)
 	if err != nil {

@@ -134,6 +134,17 @@ every open tab — `working` while you apply a batch, `done` when finished:
 Keep the message short and plain (or omit it); do not put a comment count in it
 (the queue can grow while you work). The status resets on each fresh launch.
 
+When a comment takes more than about a minute, send a short note at each step. Its
+card shows the newest one, so the reviewer can tell slow work from stopped work:
+
+    handcar status --out <STORE> --for <id> "Updating the callers. The tests are left."
+
+A note is not a reply and settles nothing: still finish with `done` and `reply`.
+
+If your client can run a command in the background, do that with a slow one (a test
+suite, a build), and go on with the next comment. Never do it with a command that edits
+a reviewed file: the reviewer may be typing in it.
+
 ## Drive a change from a prompt (`handcar exec`)
 
 When the user asks you to take a task or an issue link through to a pull request

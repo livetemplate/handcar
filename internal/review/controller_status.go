@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -46,6 +47,7 @@ func signalFingerprint(statusFP string, c *HandcarController) string {
 		statusFingerprint(AnsweredPath(c.CSVPath)) + "|" +
 		statusFingerprint(c.suggestionsPath()) + "|" +
 		statusFingerprint(AgentRepliesPath(c.CSVPath)) + "|" +
+		statusFingerprint(ProgressPath(c.CSVPath)) + "|" +
 		statusFingerprint(AppliedPath(c.CSVPath)) + "|" +
 		statusFingerprint(RevertedPath(c.CSVPath)) + "|" +
 		statusFingerprint(c.quizPath()) + "|" +
@@ -74,6 +76,9 @@ type AgentPresence struct {
 	PickupAt   string `json:"pickup_at"`   // when it was read, while not attached
 	Quiet      bool   `json:"quiet"`       // not attached, and no agent signal for AgentStallAfter
 	QuietSince string `json:"quiet_since"` // the last agent signal, while not attached
+	// WaitsSince is when the agent began to wait in its chat, "" when it does
+	// not (agentwaits.go).
+	WaitsSince string `json:"waits_since"`
 	// deliveredSeq is the cursor's seq, for the turn lock (hold.go): an attached
 	// watch past a batch's seq has finished that batch.
 	deliveredSeq int
@@ -86,6 +91,15 @@ func (p AgentPresence) key() string { return fmt.Sprintf("%+v", p) }
 // change), so the stall clock never re-scans the disk. A missing cursor (no
 // reader yet, or an older agent binary) is simply "never picked up".
 func (c *HandcarController) agentPresence(now, lastSignal time.Time) AgentPresence {
+	p := c.queuePresence(now, lastSignal)
+	if since, ok := AgentWaits(filepath.Dir(c.CSVPath), p.Attached); ok {
+		p.WaitsSince = clockMinute(since)
+	}
+	return p
+}
+
+// queuePresence is the part of the presence that the queue's reader shows.
+func (c *HandcarController) queuePresence(now, lastSignal time.Time) AgentPresence {
 	cur, mtime, err := readAgentCursor(AgentCursorPath(c.CSVPath))
 	if err != nil {
 		return AgentPresence{}
@@ -282,6 +296,7 @@ func (c *HandcarController) LLMStatusChanged(state HandcarState, ctx *livetempla
 	// ...and on an agent-replies.jsonl change (the agent posted a thread reply, #149):
 	// reload the merged threads so the note appears under its card with no reload.
 	state.ThreadEntries = loadThreads(c.CSVPath)
+	state.Progress = loadProgress(c.CSVPath)
 	// ...and on an applied.jsonl change (#159): reload the applied set so an accepted
 	// suggestion flips to "applied" live.
 	state.Applied = loadAppliedSet(c.CSVPath)

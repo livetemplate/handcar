@@ -254,6 +254,9 @@ type HandcarState struct {
 	// the append-only thread sidecars every Mount (the files are the source of
 	// truth — not lvt:"persist"). Grouped by target ID in Threads() for render.
 	ThreadEntries []ThreadEntry `json:"thread_entries"`
+	// Progress is the agent's notes on comments it works on (progress.go),
+	// loaded wherever the threads are.
+	Progress []ProgressNote `json:"progress,omitempty"`
 
 	// ShowMoreShortcuts shows every chip in the open comment box, past the first
 	// four (More, #275). Opening a box folds it back. Session view state.

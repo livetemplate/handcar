@@ -644,6 +644,28 @@ func renderFixtures() []renderFixture {
 		{ID: "c1", File: "app.go", Body: "rename", Kind: "line", FromLine: 2, ToLine: 2, Side: "new"},
 	}
 
+	// The agent waits in its chat: the notice above the file, and no "working"
+	// message beside it.
+	agentWaits := agent
+	agentWaits.LLMState, agentWaits.LLMMessage = "working", "Renaming"
+	agentWaits.Agent = review.AgentPresence{Attached: true, WaitsSince: "2:02 PM"}
+	externalWaits := external
+	externalWaits.AgentMode, externalWaits.Agent = true, agentWaits.Agent
+
+	// Progress notes: the newest one on a comment the agent is on, and the
+	// folded ones under a finished comment's reply.
+	agentProgress := goBase()
+	agentProgress.AgentMode = true
+	agentProgress.Comments = []review.Comment{
+		{ID: "c1", File: "app.go", Body: "rename", Kind: "line", FromLine: 2, ToLine: 2, Side: "new"},
+		{ID: "c2", File: "app.go", Body: "split it", Kind: "file", Processed: true},
+	}
+	agentProgress.ThreadEntries = []review.ThreadEntry{{TargetID: "c2", Author: review.AuthorAgent, Body: "Split in two.", At: 5}}
+	agentProgress.Progress = []review.ProgressNote{
+		{TargetID: "c1", Body: "Finding the callers.", At: 1}, {TargetID: "c1", Body: "Updating the callers. The tests are left.", At: 2},
+		{TargetID: "c2", Body: "Moving the helpers.", At: 3},
+	}
+
 	// #205: an answered comment (agent replied, no edit) beside a queued one — the
 	// queue's answered row/count/legend and the outlined card badge.
 	answered := goBase()
@@ -1002,6 +1024,9 @@ func renderFixtures() []renderFixture {
 		{"skill-notice-external", skillNoticeExt},
 		{"version-view", version},
 		{"agent-mode", agent},
+		{"agent-waits", agentWaits},
+		{"agent-progress", agentProgress},
+		{"external-agent-waits", externalWaits},
 		{"agent-answered", answered},
 		{"reply-open", replyOpen},
 		{"past-eof", pastEOF},

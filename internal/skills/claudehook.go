@@ -49,11 +49,34 @@ const StopHookMarker = "handcar check --stop-hook"
 // since only exit 2 holds the turn.
 const StopHookCommand = "command -v handcar >/dev/null 2>&1 || exit 0; " + StopHookMarker
 
+// WaitingHookMarker identifies handcar's entries that tell the page that the
+// agent waits in its chat.
+const WaitingHookMarker = "handcar check --waiting-hook"
+
+// WaitingHookCommand is those entries' command.
+const WaitingHookCommand = "command -v handcar >/dev/null 2>&1 || exit 0; " + WaitingHookMarker
+
+// promptTimeout is how long, in seconds, a prompt is followed: one can stay
+// open overnight.
+const promptTimeout = 24 * 60 * 60
+
 // hookSpec is one entry handcar keeps in Claude Code's settings.
 type hookSpec struct {
 	Event, Matcher, Marker, Command, Region, Label string
 	// Always: the hook is on whenever Claude Code is set up, not by the skills switch.
 	Always bool
+	// Async: Claude Code runs the hook beside the agent and ignores what it
+	// returns, so it can hold up nothing and decide nothing.
+	Async bool
+	// Timeout is in seconds, 0 for hookTimeout.
+	Timeout int
+}
+
+// waitingSpec is the entry for one of the events that begin or end a wait of
+// the agent (waiting_hook.go).
+func waitingSpec(event string, timeout int) hookSpec {
+	return hookSpec{Event: event, Marker: WaitingHookMarker, Command: WaitingHookCommand, Region: "handcar-waiting-hook-" + strings.ToLower(event),
+		Label: "Claude Code tells the page when it waits for you", Always: true, Async: true, Timeout: timeout}
 }
 
 var (
@@ -66,11 +89,18 @@ var (
 	// stopHook holds the agent's turn while a review has work for it (stop_hook.go).
 	stopHook = hookSpec{Event: "Stop", Marker: StopHookMarker, Command: StopHookCommand,
 		Region: "handcar-stop-hook", Label: "Claude Code keeps working while a review waits on it", Always: true}
+	// hookSpecs is every entry handcar keeps.
+	hookSpecs = []hookSpec{checkHook, askHook, stopHook,
+		waitingSpec("PermissionRequest", promptTimeout), waitingSpec("Elicitation", 0), waitingSpec("ElicitationResult", 0), waitingSpec("UserPromptSubmit", 0)}
 )
 
 // entryJSON is the entry handcar writes, compact.
 func (h hookSpec) entryJSON() string {
-	return string(marshalNoEscape(hookEntry{Matcher: h.Matcher, Hooks: []hookCmd{{Type: "command", Command: h.Command, Timeout: hookTimeout}}}))
+	timeout := h.Timeout
+	if timeout == 0 {
+		timeout = hookTimeout
+	}
+	return string(marshalNoEscape(hookEntry{Matcher: h.Matcher, Hooks: []hookCmd{{Type: "command", Command: h.Command, Timeout: timeout, Async: h.Async}}}))
 }
 
 // claudeSettings is Claude Code's settings file, relative to the agent home.
@@ -88,6 +118,7 @@ type hookCmd struct {
 	Type    string `json:"type"`
 	Command string `json:"command"`
 	Timeout int    `json:"timeout,omitempty"`
+	Async   bool   `json:"async,omitempty"`
 }
 
 // member is one key of a JSON object, its value kept as written.
@@ -273,10 +304,11 @@ func (o *Owner) writeHook(path string, spec hookSpec, on bool) (bool, error) {
 		return false, fmt.Errorf("rebuilding %s: %w", path, err)
 	}
 	out.WriteByte('\n')
-	if existed { // settings can hold tokens: the copy is yours alone
+	if existed && !o.kept[path] { // settings can hold tokens: the copy is yours alone
 		if err := library.WriteFileAtomic(path+".handcar-bak", cur, 0o600); err != nil {
 			return false, err
 		}
+		o.kept[path] = true
 	}
 	if err := library.WriteFileAtomic(path, out.Bytes(), 0o644); err != nil {
 		return false, err

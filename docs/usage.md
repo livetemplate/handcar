@@ -414,6 +414,10 @@ your queue" or, when an agent has gone quiet, a hint to ask it to run
 `handcar watch` again. While it works, its status (working / done) shows there
 too.
 
+When Claude Code waits for you in its chat, for a permission or an answer, the
+page says so at the top: **The agent waits for you. Answer in its chat.** During
+long work, a comment's card shows the agent's newest note.
+
 **Where each comment stands.** The Queue dropdown and each card show it:
 
 - **queued**: sent, not yet picked up;

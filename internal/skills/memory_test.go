@@ -278,7 +278,7 @@ func TestSync_AgentPointers(t *testing.T) {
 	for _, r := range rep.Pointers {
 		states[r.Label] = r.State
 	}
-	want := map[string]string{"Claude Code memory": Added, "Codex memory": Added, "Gemini CLI memory": NotSetUp, "opencode memory": NotSetUp, "Claude Code checks after each edit": Added, "Claude Code questions on the review page": Added, "Claude Code keeps working while a review waits on it": Added}
+	want := map[string]string{"Claude Code memory": Added, "Codex memory": Added, "Gemini CLI memory": NotSetUp, "opencode memory": NotSetUp, "Claude Code checks after each edit": Added, "Claude Code questions on the review page": Added, "Claude Code keeps working while a review waits on it": Added, "Claude Code tells the page when it waits for you": Added}
 	if !reflect.DeepEqual(states, want) {
 		t.Fatalf("pointers %v, want %v", states, want)
 	}
@@ -314,7 +314,7 @@ func TestSync_AgentPointers(t *testing.T) {
 // TestClaudeHook_MigratesOldMarker: the entry prereview wrote is replaced by
 // handcar's, never kept beside it.
 func TestClaudeHook_MigratesOldMarker(t *testing.T) {
-	for _, spec := range []hookSpec{checkHook, askHook, stopHook} {
+	for _, spec := range hookSpecs {
 		dir, lib := t.TempDir(), t.TempDir()
 		p := filepath.Join(dir, "settings.json")
 		old := `{"hooks":{"` + spec.Event + `":[{"matcher":"` + spec.Matcher + `","hooks":[{"type":"command","command":"command -v prereview >/dev/null 2>&1 || exit 0; ` + names.Old(spec.Marker) + `","timeout":30}]}]}}`
@@ -346,5 +346,66 @@ func TestMemoryBlock_MigratesOldMarker(t *testing.T) {
 	got := readFile(t, p)
 	if strings.Contains(got, names.Old(blockStart)) || strings.Count(got, blockStart) != 1 || !strings.HasPrefix(got, mine) {
 		t.Fatalf("want your notes then one handcar block:\n%s", got)
+	}
+}
+
+// TestClaudeHook_WaitingIsAsync: each entry that tells the page the agent
+// waits is async, so Claude Code ignores what it returns and it can answer
+// nothing. The hooks that do answer are not. It is one line in the report.
+func TestClaudeHook_WaitingIsAsync(t *testing.T) {
+	home, lib := t.TempDir(), t.TempDir()
+	if err := os.MkdirAll(filepath.Join(home, ".claude"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	rep, err := Sync(Env{LibDir: lib, Home: home}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var settings struct {
+		Hooks map[string][]hookEntry `json:"hooks"`
+	}
+	if err := json.Unmarshal([]byte(readFile(t, filepath.Join(home, claudeSettings))), &settings); err != nil {
+		t.Fatal(err)
+	}
+	for _, event := range []string{"PermissionRequest", "Elicitation", "ElicitationResult", "UserPromptSubmit"} {
+		es := settings.Hooks[event]
+		if len(es) != 1 || len(es[0].Hooks) != 1 || es[0].Hooks[0].Command != WaitingHookCommand || !es[0].Hooks[0].Async {
+			t.Errorf("%s: entries %+v, want one async waiting hook", event, es)
+		}
+	}
+	if got := settings.Hooks["PermissionRequest"][0].Hooks[0].Timeout; got != promptTimeout {
+		t.Errorf("a prompt is followed for %d s", got)
+	}
+	if h := settings.Hooks["Stop"][0].Hooks[0]; h.Async || h.Timeout != hookTimeout {
+		t.Errorf("the stop hook must hold the turn: %+v", h)
+	}
+	lines := 0
+	for _, p := range rep.Pointers {
+		if strings.Contains(p.Label, "waits for you") {
+			lines++
+		}
+	}
+	if lines != 1 {
+		t.Errorf("%d lines in the report, want 1", lines)
+	}
+}
+
+// One launch writes several entries. The copy it keeps is your file, not the
+// file after its own first write.
+func TestClaudeHook_KeepsYourBytes(t *testing.T) {
+	home, lib := t.TempDir(), t.TempDir()
+	settings := filepath.Join(home, claudeSettings)
+	mine := "{ \"model\": \"x\" }"
+	if err := os.MkdirAll(filepath.Dir(settings), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(settings, []byte(mine), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Sync(Env{LibDir: lib, Home: home}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if got := readFile(t, settings+".handcar-bak"); got != mine {
+		t.Errorf("the copy holds %q, want your file", got)
 	}
 }

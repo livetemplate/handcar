@@ -368,6 +368,8 @@ type view struct {
 	PaceOpen bool
 	// Status says who the run waits on; nil once it has ended.
 	Status *execrun.Status
+	// InChatNow: the agent waits for you in its chat (review.AgentWaits).
+	InChatNow bool
 	// PlanDone of PlanTotal steps of the plan's progress tracker are ticked;
 	// PlanTotal is 0 for a plan with no tracker. PlanSteps is the steps.
 	PlanDone, PlanTotal, PlanPercent int
@@ -471,6 +473,14 @@ func (s *Server) view(run *execrun.Run, name string, now review, live bool, prob
 		// the pull request) before it saves the next stage.
 		at++
 	}
+	// The agent does nothing until it is answered in its chat. A review or a
+	// question that waits here says already whose turn it is.
+	var chatSince time.Time
+	if !live && v.QuestionID == "" && !run.Stage.Closed() && run.Stage != execrun.StagePaused {
+		if chatSince, v.InChatNow = rq.AgentWaits(s.Store.Dir(run.ID), false); v.InChatNow {
+			note = "waiting for you"
+		}
+	}
 	for i := range execrun.Steps {
 		sv := stepView{Name: run.StepName(i), Class: "todo", Mark: "○"}
 		switch {
@@ -503,6 +513,9 @@ func (s *Server) view(run *execrun.Run, name string, now review, live bool, prob
 	if v.FileName == "" { // the timeline shows them, a file's page does not
 		if st, ok := run.Status(live || v.QuestionID != "", run.StepName(at), since, time.Now()); ok {
 			v.Status = &st
+			if v.InChatNow {
+				*v.Status = execrun.WaitsInChat(clock(chatSince, time.Now()))
+			}
 		}
 		if plan, err := os.ReadFile(filepath.Join(s.Store.Dir(run.ID), runFiles["plan"])); err == nil && v.HasPlan {
 			if v.PlanDone, v.PlanTotal = execrun.PlanProgress(string(plan)); v.PlanTotal > 0 {

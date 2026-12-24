@@ -391,6 +391,7 @@
   {{- /* #149 conversation thread — the agent's replies ("what I did") + the
          reviewer's follow-ups, rendered under the body. Empty → nothing renders. */ -}}
   {{- template "thread" (index $.ThreadViews .ID) -}}
+  {{- template "progress" (index $.ProgressViews .ID) -}}
   {{- /* #149 reviewer reply — the inline form when open on this card. */ -}}
   {{- if eq $.ReplyingID .ID -}}
   {{- template "replyForm" $ -}}
@@ -474,6 +475,15 @@
   {{- end -}}
 </div>
 {{- end -}}
+{{- end}}
+
+{{/* progress — the agent's notes on a comment it works on (handcar status
+     --for): the newest one while it is on it, then all of them folded. A note
+     is not a reply, so it is not in the thread. lvt-ignore-attrs keeps an open
+     fold open across live updates. */}}
+{{define "progress" -}}
+{{- with .Now}}<div class="progress-note"><div class="progress-text">{{.Body}}</div><small>The agent is on this now{{with .When}} · {{.}}{{end}}</small></div>{{end -}}
+{{- with .Past}}<details class="progress-past" lvt-ignore-attrs><summary>{{len .}} progress note{{if ne (len .) 1}}s{{end}}</summary><ul>{{range .}}<li>{{.Body}}{{with .When}} <small>{{.}}</small>{{end}}</li>{{end}}</ul></details>{{end -}}
 {{- end}}
 
 {{/* replies — a question card's own thread: the replies alone. A set is never
@@ -619,6 +629,7 @@
          comment ID like any other, so the agent's "what I did" replies and the
          reviewer's follow-ups belong here too (#167). */ -}}
   {{- template "thread" (index $.ThreadViews .ID) -}}
+  {{- template "progress" (index $.ProgressViews .ID) -}}
   {{- if eq $.ReplyingID .ID -}}
   {{- template "replyForm" $ -}}
   {{- end -}}

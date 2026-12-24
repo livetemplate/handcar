@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/livetemplate/handcar/internal/checks"
@@ -20,40 +22,74 @@ import (
 // the stop once (exit 2) and tells the agent to run the watch.
 //
 // It blocks at most once per stop: Claude Code sets stop_hook_active on the
-// retry, and the hook then lets the turn end. HANDCAR_STOP=allow turns it off.
+// retry, and the hook then lets the turn end. HANDCAR_STOP=allow keeps
+// it from holding any turn.
+//
+// When the turn does end, and nothing is left to wake the agent, the page says
+// that it waits in its chat (agentwaits.go).
 
 // stopHookInput is the part of Claude Code's Stop input the hook reads.
 type stopHookInput struct {
 	Cwd            string `json:"cwd"`
 	StopHookActive bool   `json:"stop_hook_active"`
+	Session        string `json:"session_id"`
+	// Tasks and Crons are what can wake the agent by itself.
+	Tasks []backgroundTask  `json:"background_tasks"`
+	Crons []json.RawMessage `json:"session_crons"`
+}
+
+// learnerName is what the skill tells the agent to call the background learner.
+const learnerName = "handcar learner"
+
+// backgroundTask is one that still runs when the turn ends.
+type backgroundTask struct {
+	Type        string `json:"type"`
+	Description string `json:"description"`
+	Command     string `json:"command"`
+}
+
+// lastsTheReview reports whether the task is one the skill starts for the
+// whole review: its server, and the learner. They end when the review does, so
+// neither wakes the agent before that.
+func (t backgroundTask) lastsTheReview() bool {
+	if t.Type == "subagent" {
+		return strings.EqualFold(strings.TrimSpace(t.Description), learnerName)
+	}
+	_, args, ok := strings.Cut(t.Command, names.Command+" ")
+	return ok && strings.Contains(t.Command, "--agent") && !strings.HasPrefix(strings.TrimSpace(args), "exec ")
+}
+
+// wakes reports whether something is left to wake the agent.
+func (in stopHookInput) wakes() bool {
+	return len(in.Crons) > 0 || slices.ContainsFunc(in.Tasks, func(t backgroundTask) bool { return !t.lastsTheReview() })
 }
 
 // runStopHook implements `handcar check --stop-hook`.
 func runStopHook(stdin io.Reader, stderr io.Writer) error {
-	if names.Env("STOP") == "allow" {
-		return nil
-	}
+	allow := names.Env("STOP") == "allow"
 	var in stopHookInput
 	if err := json.NewDecoder(stdin).Decode(&in); err != nil {
+		if allow {
+			return nil
+		}
 		return fmt.Errorf("reading the hook input: %w", err)
 	}
-	if in.StopHookActive {
-		return nil
-	}
-	cwd := in.Cwd
-	if cwd == "" {
+	if in.Cwd == "" {
 		var err error
-		if cwd, err = os.Getwd(); err != nil {
+		if in.Cwd, err = os.Getwd(); err != nil {
 			return err
 		}
 	}
-	rec, ok := reviewFor(runningDir(), cwd)
-	if !ok {
-		return nil
+	if !allow && !in.StopHookActive {
+		if rec, ok := reviewFor(runningDir(), in.Cwd); ok {
+			if msg := stopReason(rec, time.Now()); msg != "" {
+				fmt.Fprint(stderr, msg)
+				return errHookAsked
+			}
+		}
 	}
-	if msg := stopReason(rec, time.Now()); msg != "" {
-		fmt.Fprint(stderr, msg)
-		return errHookAsked
+	if in.Session != "" && !in.wakes() && !waitsOff() {
+		addWaits(waitPlaces(in.Session, in.Cwd), review.WaitTurn, in.Session, "", agentPID())
 	}
 	return nil
 }

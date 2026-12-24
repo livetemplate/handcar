@@ -66,6 +66,12 @@ func (r *Run) Status(you bool, step string, since, now time.Time) (st Status, ok
 	return st, true
 }
 
+// WaitsInChat is the status of a run whose agent waits for you in its chat
+// since clock, whatever step the run is at.
+func WaitsInChat(clock string) Status {
+	return Status{Who: WaitYou, Head: "The agent waits for you", Detail: "Answer in its chat · since " + clock}
+}
+
 // prLabel names a pull request by its number when its address ends in one.
 func prLabel(url string) string {
 	if n, ok := strings.CutPrefix(prName(url), "#"); ok {
