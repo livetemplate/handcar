@@ -238,6 +238,7 @@ handcar watch     [--out <dir>] [--since <seq>]
 handcar comments  [--out <dir>] [--json] [--all]
 handcar done      [--out <dir>] [--file <f>|-] [--all-open] <comment-id>...
 handcar status    [--out <dir>] <working|done> [message]
+handcar status    [--out <dir>] --for <comment-id> <note>
 handcar links     [--out <dir>] [--json]
 handcar suggest   [--out <dir>] [--file <payload.json>]
 handcar import    [--out <dir>] [--file <payload.json>]
@@ -287,6 +288,16 @@ handcar check     [--json] <file>...
   tab: `working` while applying a batch, `done` when finished. The `done` message
   doubles as the version changelog entry (see [Versioning](#output) below). Writes
   `.handcar/llm-status.json` atomically.
+  With `--for <comment-id>` the text is a short note on that comment:
+
+  ```
+  handcar status --out "<STORE>" --for <comment-id> "Updating the callers. The tests are left."
+  ```
+
+  The comment's card shows the newest note while the agent works on it. When the
+  agent replies or marks the comment done, the notes fold under the reply. A note
+  is not a reply: the comment stays queued, and no count changes. Appends to
+  `.handcar/progress.jsonl`.
 - **`handcar suggest`** — submit **proposed edits** that render inline as
   before → after boxes the reviewer **accepts** or **rejects**. Reads a JSON
   payload from `--file` or stdin — a single object, a JSON array, or newline-
@@ -980,9 +991,39 @@ It is said once per stop. If the agent stops again, the turn ends, so the hook
 cannot keep an agent running that you told to stop.
 
 The hook is an entry in `~/.claude/settings.json` that runs
-`handcar check --stop-hook` at each stop. `HANDCAR_STOP=allow` turns it off.
+`handcar check --stop-hook` at each stop. With `HANDCAR_STOP=allow` it holds no
+turn.
 Other agents have no such hook: for them the review page's stall banner still
 tells you to nudge the agent.
+
+### An agent that waits in its chat
+
+An agent that asks something in its chat does nothing until you answer it there.
+On the review page or the run page you would not know. So the page shows one
+notice: **The agent waits for you. Answer in its chat.** It shows while one of
+these is open in Claude Code:
+
+- a permission;
+- a question with options;
+- a plan that waits for your approval;
+- a form from a connected tool (an MCP server);
+- a turn that ended, when no background task is left to wake the agent and no
+  `handcar watch` waits on the review.
+
+The notice goes away by itself when you answer in the chat. It never says what
+the agent asked, and there is nothing to tap: handcar cannot answer for you.
+After you press Esc or choose No, the notice goes too, although the agent then
+waits for your next message.
+
+handcar learns of it from entries in `~/.claude/settings.json` that run
+`handcar check --waiting-hook` when a prompt opens, when a form opens or is
+answered, and when you send a message. Claude Code runs them beside the agent and
+ignores what they return. The Stop hook above reports the turn that ended.
+`HANDCAR_WAITS=off` turns the notice off.
+
+A notice belongs to the session that works on the review or the run. Another
+Claude Code session in the same folder does not cause one. Other agents do not
+report that they wait, so for them no notice shows.
 
 ### The run page
 
@@ -1467,6 +1508,8 @@ second, random port. handcar refuses `--external` with `--public-url`.
 | `HANDCAR_CHECKS_DIR` | Override the checks rule folder (default `~/.config/handcar/checks`). |
 | `HANDCAR_LIBRARY_DIR` | Override the per-user library folder: learnings, sessions, the first-launch answer, and the default `checks`, `prompts`, `quizzes` and `explain` folders inside it (default `~/.config/handcar`). |
 | `HANDCAR_ASK=terminal` | An agent's question in Claude Code's options UI stays in its terminal, instead of going to the review page or the exec run (see *An agent's questions*). |
+| `HANDCAR_STOP=allow` | The agent can end its turn while a review still has work for it (see *An agent that stops too early*). |
+| `HANDCAR_WAITS=off` | The page does not say that the agent waits in its chat (see *An agent that waits in its chat*). |
 | `HANDCAR_EXEC_CLAUDE` | The Claude Code binary that a headless `handcar exec` starts, and that reads a text before you see it (default `claude` on your `PATH`). |
 | `HANDCAR_EXEC_POLL` | How often `handcar exec` reads an open pull request (default `2m`). |
 | `HANDCAR_EXEC_NO_PAGE` | Set to any value to give each review of a run its own address, with no run page. |
@@ -1538,6 +1581,8 @@ Alongside `comments.csv`, `.handcar/` holds a set of sidecar files. Those the
 | `agent-replies.jsonl` | **agent** (`handcar reply`) | agent thread replies (durable) |
 | `reviewer-replies.jsonl` | server | reviewer thread replies (durable) |
 | `llm-status.json` | **agent** (`handcar status`) | the agent's live working/done status (reset each launch) |
+| `progress.jsonl` | **agent** (`handcar status --for`) | notes on the comments the agent works on (reset each launch) |
+| `waiting/` | **agent** (Claude Code's hooks) | one file while the agent waits in its chat: a time and a process number, never what it asked (reset each launch) |
 | `agent-cursor.json` | **agent** (`handcar watch`, `comments --json`) | who is reading the queue: a watch heartbeat or a one-shot read, plus the last `seq` delivered — drives the Queue's agent line (reset each launch) |
 | `viewed.json` | server | the files marked viewed and what each held then (durable) |
 | `last-look.json` | server | what each file showed the last time it was on screen, for "changed since your last look" (durable) |

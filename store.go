@@ -43,6 +43,9 @@ func openStore(dir string) (csvPath string, w *csv.Writer, err error) {
 	// ...and the reader's cursor (#194), so a fresh launch can't show the previous
 	// run's agent as attached or as having picked this queue up.
 	_ = os.Remove(filepath.Join(dir, review.AgentCursorFileName))
+	// ...and what that agent waited for and noted while it worked.
+	_ = os.RemoveAll(filepath.Join(dir, review.WaitingDirName))
+	_ = os.Remove(filepath.Join(dir, review.ProgressFileName))
 	// Clear any stale paused marker so a fresh session starts unpaused — a
 	// rollback-induced pause from a previous run shouldn't carry over (#90).
 	// The versions/ dir itself is deliberately NOT reset: it's the uncommitted

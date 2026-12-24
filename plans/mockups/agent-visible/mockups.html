@@ -1,0 +1,45 @@
+<!doctype html><meta charset="utf-8"><title>Agent visible: mockups</title>
+<style>
+body{margin:0;padding:20px;background:#eee8d5;font:14px/1.45 system-ui,sans-serif;color:#586e75;display:flex;gap:20px;align-items:flex-start;width:1180px}
+body:has(:target)>div:not(:target){display:none}
+body:has(:target){width:auto}
+.ph{width:373px;background:#fdf6e3;border:1px solid #93a1a1;border-radius:16px;overflow:hidden}
+.cap{font-weight:600;color:#073642;margin:0 0 8px}
+.bar{display:flex;align-items:center;gap:8px;padding:8px 12px;background:#f1ead4;border-bottom:1px solid #d5cdb6}
+.bar b{color:#073642;flex:1;font-size:13px}
+.q{border:1px solid #93a1a1;border-radius:8px;padding:4px 9px;font-weight:600;background:#fdf6e3}
+.dot{display:inline-block;width:9px;height:9px;border-radius:50%;background:#cb4b16;margin-right:5px}
+.dot.w{background:none;box-shadow:inset 0 0 0 2px #268bd2}
+.card{margin:12px;padding:11px;border:1px solid #93a1a1;border-left:3px solid #cb4b16;border-radius:8px;background:#fbf3df}
+.card.c{border-left-color:#268bd2}
+.card h4{margin:0 0 4px;color:#073642;font-size:14px}
+pre{margin:8px 0;padding:8px;background:#eee8d5;border-radius:6px;font:12px/1.4 ui-monospace,monospace;color:#073642;white-space:pre-wrap;overflow-wrap:anywhere}
+.row{display:flex;gap:8px;margin-top:9px}
+.btn{flex:1;text-align:center;border:1px solid #268bd2;color:#268bd2;border-radius:8px;padding:9px;font-weight:600}
+.btn.p{background:#268bd2;color:#fdf6e3}
+small{color:#7b8a8e}
+a{color:#268bd2}
+.code{margin:0 12px;padding:6px 10px;font:12px/1.6 ui-monospace,monospace;background:#f7f0dc;border-radius:6px;color:#073642}
+.pr{margin-top:9px;padding:7px 9px;border-left:3px solid #268bd2;background:#eaf0ea;border-radius:6px;color:#073642}
+.pr small{display:block}
+.re{margin-top:9px;padding-top:8px;border-top:1px solid #d5cdb6}
+</style>
+<div id="s1"><p class="cap">1. The agent waits for you</p><div class="ph">
+<div class="bar"><b>auth/session.go</b><span class="q"><span class="dot"></span>Queue 3</span></div>
+<div class="card"><h4>The agent waits for you</h4>Answer in its chat.<br><small>Since 14:02</small></div>
+<div class="code">41  token, err := refresh(ctx)<br>42  if err != nil {<br>43    return err</div><p></p>
+</div></div>
+<div id="s2"><p class="cap">2. Long work on a comment</p><div class="ph">
+<div class="bar"><b>auth/session.go</b><span class="q"><span class="dot w"></span>Queue 3</span></div>
+<div class="code">41  token, err := refresh(ctx)</div>
+<div class="card c"><h4>You</h4>Rename this to userToken everywhere.
+<div class="pr">Updating the callers. The tests are left.<small>The agent is on this now · 14:05</small></div></div>
+<div class="card c"><h4>You</h4>Why is the limit 3?<br><small>queued</small></div>
+</div></div>
+<div id="s3"><p class="cap">3. The work is finished</p><div class="ph">
+<div class="bar"><b>auth/session.go</b><span class="q"><span class="dot w"></span>Queue 2</span></div>
+<div class="code">41  userToken, err := refresh(ctx)</div>
+<div class="card c"><h4>You</h4>Rename this to userToken everywhere. <small>done</small>
+<div class="re"><b style="color:#073642">agent</b> <small>14:09</small><br>Renamed it in 6 files. The tests pass.</div>
+<p style="margin:8px 0 0"><small>▸ 3 progress notes</small></p></div>
+</div></div>

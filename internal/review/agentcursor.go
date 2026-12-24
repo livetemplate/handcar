@@ -96,7 +96,9 @@ type AgentCursor struct {
 	DeliveredSeq int `json:"delivered_seq"`
 	// PID and UpdatedAt are debug fields; the server derives nothing from them
 	// (liveness is the file's mtime — processAlive cannot work on Windows).
-	PID       int    `json:"pid,omitempty"`
+	PID int `json:"pid,omitempty"`
+	// Session is the Claude Code session that read the queue (AgentSession).
+	Session   string `json:"session,omitempty"`
 	UpdatedAt string `json:"updated_at,omitempty"`
 }
 
@@ -108,7 +110,7 @@ func AgentCursorPath(csvPath string) string {
 // WriteAgentCursor atomically (temp + rename, same dir) writes c to dir's
 // sidecar, so the server's poll never reads a torn file.
 func WriteAgentCursor(dir string, c AgentCursor) error {
-	c.PID = os.Getpid()
+	c.PID, c.Session = os.Getpid(), AgentSession()
 	c.UpdatedAt = time.Now().UTC().Format(time.RFC3339)
 	b, err := json.Marshal(c)
 	if err != nil {
@@ -158,4 +160,14 @@ func RecordPoll(dir string) error {
 		return nil
 	}
 	return WriteAgentCursor(dir, AgentCursor{Mode: AgentCursorPoll, State: AgentCursorDelivered, DeliveredSeq: -1})
+}
+
+// QueueSession is the Claude Code session that last read the queue of store,
+// or "".
+func QueueSession(store string) string {
+	c, _, err := readAgentCursor(filepath.Join(store, AgentCursorFileName))
+	if err != nil {
+		return ""
+	}
+	return c.Session
 }

@@ -137,6 +137,9 @@ func main() {
 	// Test hook (#194): the browser e2e shortens the agent-cursor timings for the
 	// server and for `watch`, both of which it runs as separate processes.
 	review.ApplyAgentTimingEnv()
+	if len(os.Args) > 1 {
+		agentActs(os.Args[1])
+	}
 
 	// `handcar done [--out <dir>] <id>...` — the coding agent marks
 	// comments it has addressed so the live review UI badges them "worked on".

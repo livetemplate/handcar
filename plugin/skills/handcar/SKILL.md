@@ -174,6 +174,9 @@ handcar learn wait --out "<STORE>" --timeout 9m   # a 10-minute Bash timeout
   names, run `handcar learn propose --job <id>` once per lesson, then
   `handcar learn finish <id>`), then run `learn wait` again. See *Learnings*.
 
+Describe the sub-agent as `handcar learner`: handcar then knows that it lasts as long
+as the review, and still tells the reviewer when you wait for them in your chat.
+
 The learner never edits files, comments or suggests. If your client can't run a
 background sub-agent, run `handcar learn wait --out "<STORE>" --timeout 0`
 yourself when you're idle between batches, and handle a job it prints the same way.
@@ -402,6 +405,29 @@ make it a short, plain-language sentence describing *what you changed to the doc
 batch ("Fixed the subject–verb agreement in the API section"), not what you were busy
 doing. One line; no diff or counts (handcar shows the +add/−del itself). Skip the
 message on a batch that changed no files.
+
+### Notes during long work
+
+A comment says "queued" until you finish it, so the reviewer cannot tell slow work from
+stopped work. When a comment takes more than about a minute, send a short note at each
+step:
+
+```bash
+handcar status --out "<STORE>" --for <comment-id> "Updating the callers. The tests are left."
+```
+
+The card shows your newest note. Your `reply` or `done` folds the notes away. A note is not
+a reply and settles nothing, so still finish with `done` and `reply`. Say what you are at and
+what is left, in one plain sentence. Send none for a quick edit.
+
+### Run slow commands in the background
+
+Run a slow command (a test suite, a build, a download) in the background, and go on with
+the next comment while it runs. The reviewer's comments then reach you sooner.
+
+Do this only for a command that edits no reviewed file. The reviewer can type in a file
+again as soon as you run `watch`, and a formatter or a code generator in the background
+would write into what they type. Run those in the foreground.
 
 ## Mark each comment you addressed — REQUIRED
 

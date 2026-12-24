@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"os"
@@ -21,18 +22,26 @@ import (
 func runStatus(args []string) error {
 	fs := flag.NewFlagSet("status", flag.ContinueOnError)
 	out := fs.String("out", "", "this review's store: the STORE path printed at launch (the reviewed file, or a directory whose .handcar/ holds the review, also work); defaults to the current directory")
+	target := fs.String("for", "", "a comment's id: the text is a short note on that comment, about the work that still goes on")
 	fs.Usage = func() {
 		fmt.Fprint(fs.Output(),
-			"Usage: handcar status <working|done> [message] [--out <dir>]\n\n"+
+			"Usage: handcar status <working|done> [message] [--out <dir>]\n"+
+				"       handcar status --for <comment-id> <note> [--out <dir>]\n\n"+
 				"  Echo the agent's status to the live review UI (a pill shown across every\n"+
 				"  open tab): `working` while applying a batch, `done` when finished. The\n"+
 				"  optional message is short human detail (keep it plain). Written atomically\n"+
-				"  to <STORE>/llm-status.json; --out must match the STORE line.\n")
+				"  to <STORE>/llm-status.json; --out must match the STORE line.\n\n"+
+				"  With --for, the text is a progress note on one comment: its card shows\n"+
+				"  the newest note until you reply on the comment or mark it done. A note\n"+
+				"  settles nothing and is not a reply.\n")
 	}
 	if err := parseInterspersedText(fs, args); err != nil {
 		return err
 	}
 	rest := fs.Args()
+	if *target != "" {
+		return noteProgress(*out, *target, strings.Join(rest, " "))
+	}
 	if len(rest) == 0 {
 		fs.Usage()
 		return fmt.Errorf("missing state (working|done)")
@@ -81,5 +90,30 @@ func runStatus(args []string) error {
 		return fmt.Errorf("rename status: %w", err)
 	}
 	fmt.Printf("status: %s\n", state)
+	return nil
+}
+
+// noteProgress is `handcar status --for <id> <note>`: a note on a comment
+// that the agent still works on.
+func noteProgress(out, id, note string) error {
+	note = strings.TrimSpace(note)
+	if note == "" {
+		return errors.New("--for takes a note: say what you are at, in a sentence")
+	}
+	dir, err := storeDir(out)
+	if err != nil {
+		return err
+	}
+	isComment, err := validateReplyTarget(filepath.Join(dir, review.CommentsFileName), id)
+	if err != nil {
+		return err
+	}
+	if !isComment {
+		return fmt.Errorf("--for takes a comment's id, and %q is another kind of item", id)
+	}
+	if err := review.AppendProgress(dir, id, note); err != nil {
+		return err
+	}
+	fmt.Println("noted on " + id)
 	return nil
 }

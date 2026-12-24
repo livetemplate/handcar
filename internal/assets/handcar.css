@@ -1240,10 +1240,10 @@ header.file-head .file-head-actions {
 .agent-dot { display: inline-block; width: 0.5rem; height: 0.5rem; border-radius: 50%; margin-right: 0.3rem; vertical-align: middle; background: transparent; box-shadow: inset 0 0 0 1.5px var(--agent-dot, var(--pico-muted-color)); }
 .agent-dot.is-watching { background: var(--pr-add); box-shadow: none; }
 .agent-dot.is-working { --agent-dot: var(--accent); }
-.agent-dot.is-stalled { --agent-dot: var(--pr-del); }
+.agent-dot.is-stalled, .agent-dot.is-waiting { --agent-dot: var(--pr-del); }
 .queue-agent { padding: 0.3rem 0.5rem; font-size: 0.8rem; font-weight: 600; color: var(--pico-muted-color); }
 .queue-agent.is-watching, .queue-agent.is-working { color: var(--accent); }
-.queue-agent.is-stalled { color: var(--pr-del); }
+.queue-agent.is-stalled, .queue-agent.is-waiting { color: var(--pr-del); }
 .queue-legend { padding: 0.25rem 0.5rem 0.4rem; font-size: 0.75rem; color: var(--pico-muted-color); border-bottom: 1px solid var(--pico-card-sectioning-background-color); margin-bottom: 0.2rem; }
 /* #171: the queue scope switch — "This file" (default) vs "All files". A segmented pair
    inside one button: the whole control is the toggle, the lit half says where you are. */
@@ -3243,6 +3243,28 @@ html { scroll-padding-top: calc(var(--pr-bar-h) + 0.5rem); }
 .skill-notice li { margin: 0; list-style: disc; }
 .skill-notice p { margin: 0.2rem 0 0; }
 .skill-notice code { font-size: 0.75rem; overflow-wrap: anywhere; }
+/* The agent waits in its chat: in flow at the top, so it covers nothing. */
+.waits-notice {
+  display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.1rem 0.6rem; flex: none;
+  padding: 0.5rem 0.7rem; /* no margin: the body behind it is not themed */
+  background: color-mix(in srgb, var(--pr-del) 8%, var(--surface));
+  border-bottom: 1px solid var(--border-strong); border-left: 3px solid var(--pr-del);
+  font-size: 0.85rem; color: var(--pico-color);
+}
+.waits-notice strong { color: var(--text-strong); }
+.waits-notice small { color: var(--text-muted); }
+/* The agent's notes on a comment it works on. */
+.progress-note {
+  margin: 0.4rem 0 0.1rem; padding: 0.4rem 0.6rem;
+  background: color-mix(in srgb, var(--accent) 8%, var(--surface));
+  border-left: 3px solid var(--accent); border-radius: var(--radius-md); font-size: 0.82rem;
+}
+.progress-text { white-space: pre-wrap; overflow-wrap: anywhere; }
+.progress-note small, .progress-past small { font-size: 0.7rem; color: var(--text-muted); }
+.progress-past { margin: 0.4rem 0 0.1rem; font-size: 0.78rem; }
+.progress-past > summary { color: var(--text-muted); }
+.progress-past ul { margin: 0.3rem 0 0; padding-left: 1.1rem; }
+.progress-past li { margin: 0; overflow-wrap: anywhere; }
 /* #198 "edits settling" notice: the refresh slot's look, muted (dashed, no
    button) — a status line, not something to act on yet. */
 .edits-settling-prompt {

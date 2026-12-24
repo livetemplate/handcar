@@ -570,6 +570,7 @@ func (c *HandcarController) Mount(state HandcarState, ctx *livetemplate.Context)
 	// + sorted) so each comment/suggestion card renders its thread. Cheap
 	// append-only read, like applySuggestions; the files are the source of truth.
 	state.ThreadEntries = loadThreads(c.CSVPath)
+	state.Progress = loadProgress(c.CSVPath)
 
 	// Load the quiz and walkthrough prompts (embedded built-ins + the user's overlay
 	// dirs). Cheap; refreshed each connect so a user's edits to their prompt files

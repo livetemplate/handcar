@@ -373,6 +373,8 @@ func (s HandcarState) QuizLeft() int {
 // "" when the button can be tapped.
 func (s HandcarState) NextStepBlock() string {
 	switch {
+	case s.LLMState == LLMStateWorking && s.AgentWaits():
+		return "The agent is in the middle of its work, and waits for you in its chat"
 	case s.AgentWorking():
 		return "The agent is working"
 	case s.answersQueued() > 0:
@@ -595,7 +597,11 @@ func (s HandcarState) HasQueue() bool {
 // AgentWorking mirrors the llm-status echo: true while the agent is applying a
 // batch. Drives the "in progress" state of the queue (the queued set is being
 // worked) and a live pill.
-func (s HandcarState) AgentWorking() bool { return s.LLMState == LLMStateWorking }
+func (s HandcarState) AgentWorking() bool { return s.LLMState == LLMStateWorking && !s.AgentWaits() }
+
+// AgentWaits reports whether the agent waits in its chat, and does nothing
+// until you answer it there.
+func (s HandcarState) AgentWaits() bool { return s.AgentPhase() == AgentPhaseWaiting }
 
 // AgentWorkingLabel is the text for the live "working" pill/toast — non-empty only while
 // the agent is working (llm-status=working). It prefers the agent's own status message;
@@ -685,6 +691,7 @@ func suggestionQueueBody(sg Suggestion) string {
 // Agent phases (#194): what the reviewer can be told about the queue's consumer,
 // from what the server observes (agent-cursor.json), not what the agent says.
 const (
+	AgentPhaseWaiting  = "waiting"  // it waits in its chat, for you
 	AgentPhaseIdle     = "idle"     // nothing has ever read the queue
 	AgentPhaseWatching = "watching" // a blocking `watch` is attached right now
 	AgentPhaseWorking  = "working"  // the queue was read; nothing attached now
@@ -692,13 +699,15 @@ const (
 	AgentPhasePaused   = "paused"   // batching: the reviewer is holding the queue
 )
 
-// AgentPhase is the consumer phase, "" outside --agent mode. Precedence: paused
-// (the reviewer's own choice explains any silence), watching, stalled, working,
-// idle.
+// AgentPhase is the consumer phase, "" outside --agent mode. Precedence:
+// waiting (nothing moves until you answer), paused (the reviewer's own choice
+// explains any silence), watching, stalled, working, idle.
 func (s HandcarState) AgentPhase() string {
 	switch {
 	case !s.AgentMode:
 		return ""
+	case s.Agent.WaitsSince != "":
+		return AgentPhaseWaiting
 	case s.AgentPaused:
 		return AgentPhasePaused
 	case s.Agent.Attached:
@@ -726,6 +735,8 @@ func (s HandcarState) AgentPhaseLabel() string {
 		return l
 	}
 	switch phase {
+	case AgentPhaseWaiting:
+		return "The agent waits for you. Answer in its chat."
 	case AgentPhaseWatching:
 		return "Agent connected — watching your queue"
 	case AgentPhaseIdle:

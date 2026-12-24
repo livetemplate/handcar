@@ -134,6 +134,7 @@ header.bar.rp-bar{flex-wrap:nowrap}
 {{else if eq .Stage "abandoned"}}<p>This run was abandoned. Its branch and worktree are kept.</p>
 {{else if eq .Stage "paused"}}<p><small>The run is paused. {{.PausedReason}} Its question opens on this page when the agent asks it.</small></p>
 {{else if .WaitMerged}}<p><small>{{range $i, $n := .WaitMerged}}{{if $i}} and {{end}}{{$n}}{{end}} is merged and not released yet. When a release tag holds the change, the run goes on by itself. This page updates by itself.</small></p>
+{{else if .InChatNow}}<p><small>The run goes on when you answer the agent in its chat. This page updates by itself.</small></p>
 {{else}}<p><small>Nothing needs you.{{if .Draft}} The pull request is a draft. It is marked ready when you approve the merge.{{end}} This page updates by itself.</small></p>{{end}}
 {{with .Last}}<p><small>Latest</small><br>{{.}}</p>{{end}}
 {{if .Pace}}<details class="question-card rp-pace" data-key="ask-me" lvt-ignore-attrs{{if .PaceOpen}} open{{end}}>
