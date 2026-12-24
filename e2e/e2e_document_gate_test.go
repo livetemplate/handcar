@@ -14,7 +14,7 @@ import (
 	"github.com/chromedp/chromedp"
 )
 
-// A document whose tries are used opens with one line that says how much is
+// A document the agent wrote, whose tries are used, opens with one line that says how much is
 // still open, on a phone too. A tap opens the list. A problem goes when the
 // agent fixes it, and Dismiss closes the box for good.
 func TestE2E_DocumentShownWithOpenProblems(t *testing.T) {
@@ -27,14 +27,14 @@ func TestE2E_DocumentShownWithOpenProblems(t *testing.T) {
 		t.Fatal(err)
 	}
 	for try := 1; try <= 2; try++ {
-		cmd := exec.Command(prereviewBinary(t), "--agent", "--port", "0", "--host", "127.0.0.1", "--no-update", doc)
+		cmd := exec.Command(prereviewBinary(t), "--agent", "--port", "0", "--host", "127.0.0.1", "--no-update", "--draft", doc)
 		cmd.Env = prefsIsolatedEnv(doc)
 		out, err := cmd.CombinedOutput()
 		if err == nil || !strings.Contains(string(out), "HELD") {
 			t.Fatalf("try %d was not held: %v\n%s", try, err, out)
 		}
 	}
-	p := bootChromeAgainstRepo(t, doc, 390, 844, "--agent", "--no-update")
+	p := bootChromeAgainstRepo(t, doc, 390, 844, "--agent", "--no-update", "--draft")
 	diag := captureDiag(t, p)
 	if err := chromedp.Run(p.ctx); err != nil { // starts the browser, which then outlives the wait below
 		t.Fatal(err)
@@ -90,6 +90,47 @@ func TestE2E_DocumentShownWithOpenProblems(t *testing.T) {
 	if evalInt(t, p, gone+` ? 1 : 0`) != 1 {
 		t.Errorf("a reload brought the box back%s", diag())
 	}
+}
+
+// An existing document opens at once, with what handcar counts. What a reader
+// finds comes to the open page later, and opens a box that was closed.
+func TestE2E_ExistingDocumentIsReadWhileOpen(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "docs")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	doc, read, claude := filepath.Join(dir, "doc.md"), filepath.Join(t.TempDir(), "read"), filepath.Join(t.TempDir(), "claude")
+	if err := os.WriteFile(doc, []byte(openText(1)), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	// This reader answers when the test says so.
+	script := "#!/bin/sh\nid=$(grep -m1 '^TEXT ')\nwhile [ ! -e '" + read + "' ]; do sleep 0.1; done\n" +
+		`printf '{"result":"%s\\nBIG document: the user may expect three tries\\nNOT CLEAR","is_error":false,"subtype":"success"}\n' "$id"` + "\n"
+	if err := os.WriteFile(claude, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("HANDCAR_EXEC_CLAUDE", claude)
+	p := bootChromeAgainstRepo(t, doc, 390, 844, "--agent", "--no-update")
+	diag := captureDiag(t, p)
+	if err := chromedp.Run(p.ctx,
+		chromedp.EmulateViewport(390, 844),
+		chromedp.Navigate(p.url),
+		chromedp.WaitVisible(".open-problems", chromedp.ByQuery),
+	); err != nil {
+		t.Fatalf("%v%s", err, diag())
+	}
+	waitLive(t, p, "the document", diag)
+	summary := `document.querySelector('.open-problems summary')?.textContent.trim()`
+	if got := evalStr(t, p, summary); got != "1 open problem in this document" {
+		t.Errorf("before the reader is done the line says %q%s", got, diag())
+	}
+	const gone = `!document.querySelector('.open-problems')`
+	tapUntil(t, p, `.open-problems button[name="dismissOpenProblems"]`, gone, "the box to close", diag)
+
+	if err := os.WriteFile(read, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	waitJSDiag(t, p, summary+` === '2 open problems in this document' && document.querySelector('.open-problems ul').textContent.includes('the user may expect three tries')`, "what the reader found", diag)
 }
 
 // openText is a document with n sentences that the checks hold it for.

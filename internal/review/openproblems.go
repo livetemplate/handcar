@@ -18,21 +18,31 @@ import (
 // reviewer closed the box on. A later launch that finds others shows it again.
 const openProblemsDismissedFile = "open-problems-dismissed"
 
-// OpenProblems is what the checks of a document still found when its tries were
-// used, or that no reader could read it.
+// OpenProblems is what the checks of a document found, or that no reader could
+// read it. A document that opens before its checks are done gets them later
+// (ShowOpenProblems).
 type OpenProblems struct {
-	All []string
-	// Still is what of All stands in text, the document as it is now.
-	Still func(text string) []string
-
-	mu   sync.Mutex
-	seen string // the document's fingerprint that now was worked out for
-	now  []string
+	mu    sync.Mutex
+	all   []string
+	still func(text string) []string
+	seen  string // the document's fingerprint that now was worked out for
+	now   []string
 }
 
-// id names the launch's problems, for the reviewer's dismissal.
+// NewOpenProblems holds all. still is what of it stands in text, the document
+// as it is now.
+func NewOpenProblems(all []string, still func(text string) []string) *OpenProblems {
+	return &OpenProblems{all: all, still: still}
+}
+
+// id names the problems, for the reviewer's dismissal; "" for none.
 func (p *OpenProblems) id() string {
-	sum := sha256.Sum256([]byte(strings.Join(p.All, "\x00")))
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if len(p.all) == 0 {
+		return ""
+	}
+	sum := sha256.Sum256([]byte(strings.Join(p.all, "\x00")))
 	return hex.EncodeToString(sum[:])
 }
 
@@ -47,9 +57,9 @@ func (p *OpenProblems) in(path string) []string {
 	}
 	data, err := os.ReadFile(path)
 	if err != nil {
-		return p.All // gone for a moment, as an editor saves
+		return p.all // gone for a moment, as an editor saves
 	}
-	p.seen, p.now = fp, p.Still(string(data))
+	p.seen, p.now = fp, p.still(string(data))
 	return p.now
 }
 
@@ -60,14 +70,29 @@ func (c *HandcarController) openProblemsDismissedPath() string {
 // applyOpenProblems puts what is still open in the document on the page, unless
 // the reviewer closed the box.
 func (c *HandcarController) applyOpenProblems(state *HandcarState) {
-	state.OpenProblems = nil
-	if c.OpenProblems == nil || len(c.OpenProblems.All) == 0 {
+	state.OpenProblems, state.OpenProblemsID = nil, ""
+	if c.OpenProblems == nil {
 		return
 	}
-	if closed, _ := os.ReadFile(c.openProblemsDismissedPath()); string(closed) == c.OpenProblems.id() {
+	id := c.OpenProblems.id()
+	if id == "" {
 		return
 	}
+	if closed, _ := os.ReadFile(c.openProblemsDismissedPath()); string(closed) == id {
+		return
+	}
+	state.OpenProblemsID = id
 	state.OpenProblems = c.OpenProblems.in(filepath.Join(c.RepoPath, c.SingleFile))
+}
+
+// ShowOpenProblems puts what later checks of the open document found on every
+// tab, in place of what was there.
+func (c *HandcarController) ShowOpenProblems(all []string, still func(text string) []string) {
+	p := c.OpenProblems
+	p.mu.Lock()
+	p.all, p.still, p.seen, p.now = all, still, "", nil
+	p.mu.Unlock()
+	c.broadcast("LLMStatusChanged")
 }
 
 // DismissOpenProblems closes the box for this review, on every tab and after a
@@ -76,15 +101,15 @@ func (c *HandcarController) DismissOpenProblems(state HandcarState, ctx *livetem
 	if err := ownerOnly(ctx); err != nil {
 		return state, err
 	}
-	if c.OpenProblems == nil {
+	if state.OpenProblemsID == "" {
 		return state, nil
 	}
-	if err := library.WriteFileAtomic(c.openProblemsDismissedPath(), []byte(c.OpenProblems.id()), 0o600); err != nil {
+	if err := library.WriteFileAtomic(c.openProblemsDismissedPath(), []byte(state.OpenProblemsID), 0o600); err != nil {
 		slog.Warn("the open problems could not be dismissed", "err", err)
 		state.Flash = "The box could not be closed: " + err.Error()
 		return state, nil
 	}
-	state.OpenProblems = nil
+	c.applyOpenProblems(&state)     // a list that came in since then stays
 	c.broadcast("LLMStatusChanged") // the other tabs
 	return state, nil
 }

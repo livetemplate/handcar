@@ -79,8 +79,12 @@ var reviewName string
 // copyOf is --copy-of: the folder the reviewed one is a copy of.
 var copyOf string
 
-// asIs is --as-is: open a document with none of the checks of checkDocument.
+// asIs is --as-is: open a document with none of the checks of documentGate.
 var asIs bool
+
+// draft is --draft: the agent wrote the document from scratch, so it is checked
+// before it opens.
+var draft bool
 
 // templateOrder is the canonical parse order: page.tmpl MUST be first — it is
 // livetemplate's main template (its top-level markup becomes "handcar") and the
@@ -395,7 +399,8 @@ func main() {
 	flag.StringVar(&reviewName, "name", "", "a short name for this review on the toolbar and the tab; default: the Claude Code session's title, else the folder's or file's name")
 	flag.StringVar(&nextStep, "next", "", `the agent's next step once the review is done, such as "Start building": its button is how the reviewer approves`)
 	flag.StringVar(&runHeaderJSON, "run-header", "", "used by `handcar exec`: the header of a run's review, as JSON")
-	flag.BoolVar(&asIs, "as-is", false, "with --agent and one document: open it without the plain-English checks, because someone else wrote it")
+	flag.BoolVar(&asIs, "as-is", false, "with --agent and one document: open it with none of the plain-English checks")
+	flag.BoolVar(&draft, "draft", false, "with --agent and one document: the agent wrote it from scratch, so check its English before it opens; without it the document opens at once and the page says what the checks found")
 	flag.StringVar(&copyOf, "copy-of", "", "used by `handcar exec`: the reviewed folder is a copy of this one, kept in step; edits go there")
 	_ = parseInterspersed(flag.CommandLine, os.Args[1:]) // ExitOnError: a bad flag exits inside
 
@@ -542,6 +547,10 @@ func main() {
 	}
 	reportSkillSyncs(os.Stderr, skillSyncs)
 
+	if draft && asIs {
+		slog.Error("--draft checks the document before it opens, and --as-is does not check it: pass one of them")
+		os.Exit(2)
+	}
 	pubURL, listenPort, err := resolvePublicURL(*publicURL, *port, explicitPort, *external != "")
 	if err != nil {
 		slog.Error("fatal", "err", err)

@@ -206,7 +206,8 @@ Full event-schema and comment-field docs: [skill/reference.md](../skill/referenc
 | `--external <url>` | — | Annotate a **live local site**: reverse-proxies `<url>` on a second origin and overlays region annotation. With a directory `[path]` the session reviews it too, one queue for both; without one it's live-only, **requires `--out`** and ignores `--base`. See [External mode](#external-mode---external). |
 | `--no-external` | off | Leave out the live site the repo declares in `.handcar.yml` or has running: review the files only. |
 | `--out <dir>` | the review path | Store root — the directory under which the store holding `comments.csv` + the event log is created. Available in **every** mode (defaults to the review path, so repo mode is unchanged when omitted); **required** with `--external`. The resolved store is printed as the `STORE` stdout line, which is what the [subcommands](#subcommands) take as `--out`. |
-| `--as-is` | `false` | With `--agent` and one document: open it without the [plain-English checks](#plain-english-before-you-see-it), because someone else wrote it. |
+| `--draft` | `false` | With `--agent` and one document: the agent wrote it from scratch, so it passes the [plain-English checks](#plain-english-before-you-see-it) before it opens. Without it, the document opens at once and the page says what the checks found. |
+| `--as-is` | `false` | With `--agent` and one document: open it with none of the [plain-English checks](#plain-english-before-you-see-it). |
 | `--agent` | `false` | Run under a coding agent: stream the review queue as JSON events (consume with `handcar watch`) and show the **Queue** (Pause/Resume) + **End session** UI instead of **Quit**. See [Agent mode](#agent-mode---agent). |
 | `--replace` | `false` | handcar refuses to start a second server for the same store (duplicate servers fight over it). `--replace` stops the running one and takes over. Comments auto-save, so nothing is lost. It stops a server only after that server confirms it is the process named in the store's `server.pid`. A server started by an older handcar can't confirm, so stop that one yourself. |
 | `--skill` / `--stream` | `false` | **Deprecated aliases of `--agent`** — still enable agent mode, print a deprecation warning. Use `--agent`. |
@@ -599,8 +600,9 @@ has comments the agent has not worked, the size stays until it has.
 
 ### Plain English before you see it
 
-handcar checks a plan, a goal and a document before it shows them to you. A text
-that fails goes back to the agent.
+handcar checks a plan, a goal and a document that the agent wrote from scratch
+before it shows them to you. A text that fails goes back to the agent. A document
+that exists already opens at once, and is checked while you read it.
 
 1. **handcar counts.** No sentence has more than 25 words, and there are no stock
    phrases. Your part of a plan has at most 500 words, without diagrams.
@@ -619,14 +621,19 @@ fixes it: handcar counts again, and a reader's problem goes when a line it
 quotes changes. The close button hides the box for this review.
 
 **The reader.** handcar starts it with Claude Code, on the account Claude Code is
-signed in with. It gets the text and no tools. If that does not work, your agent
-starts a reader of its own. If no reader can run, the page says so.
+signed in with. It gets the text and no tools. If that does not work for a goal, a
+plan or a `--draft` document, your agent starts a reader of its own. If no reader
+can run, the page says so. For any other document, handcar tries again at the next
+launch.
 
-**Documents.** `handcar --agent <file>` does the same for one Markdown or text
-file before it prints the link. Only new text is checked: what git has, or what
-you already saw, opens as it is. A text that is held prints `HELD` with the
-reasons, and the command exits with 1. `--as-is` opens a document that someone
-else wrote.
+**Documents.** `handcar --agent <file>` opens one Markdown or text file at once.
+What handcar counts is on the page from the start, and what the reader finds comes
+about a minute later. Only new text is checked, not what git has or what you
+already saw.
+
+If the agent wrote the document from scratch, it adds `--draft`. handcar then does
+the checks before it prints the link. A text that is held prints `HELD` with the
+reasons, and the command exits with 1. `--as-is` opens a document with no check.
 
 **Your rules win.** The built-in guide is only the start. When your comments show
 that you want something else, the [learning](usage.md#learnings) changes that rule

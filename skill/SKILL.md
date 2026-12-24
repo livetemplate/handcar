@@ -74,7 +74,8 @@ diff — every line is "new" and commentable, the base picker is hidden, `--base
 ignored:
 
 ```bash
-handcar --agent ~/.claude/plans/some-plan.md &   # one file
+handcar --agent notes.md &                       # one file
+handcar --agent --draft ~/.claude/plans/some-plan.md &   # one file you wrote from scratch
 handcar --agent ~/.claude/plans &                # whole dir, recursively
 ```
 
@@ -83,9 +84,14 @@ column against it) and `STORE` is that one file's own store. So reviews of two
 files in one directory are independent and can run at the same time. Re-anchoring
 works the same.
 
-**One document is checked before it opens.** With `--agent` and a single Markdown or
-text file, handcar counts words and sentences, and then a reader that has not seen
-the work reads the new text. This takes about a minute. Look in the log:
+**Add `--draft` when you wrote the document from scratch**, such as a plan or a
+report. A document that existed before, also one you only edited, opens at once
+without it: the page itself says what the checks found, so do not fix those
+problems unless the reviewer asks.
+
+With `--draft`, a single Markdown or text file is checked before it opens. handcar
+counts words and sentences, and then a reader that has not seen the work reads the
+new text. This takes about a minute. Look in the log:
 
 - `READY`: it is open. Share the link.
 - `HELD`: it is not open, and the command ended. Fix what the lines below it say,
@@ -93,8 +99,7 @@ the work reads the new text. This takes about a minute. Look in the log:
 - After three tries it opens with the open problems at the top of the page.
 
 Write the document in plain English from the start: `handcar learn rules`
-prints the rules as they are for this reviewer. If someone else wrote the document,
-add `--as-is` and say so to the reviewer. Never use it for your own text.
+prints the rules as they are for this reviewer.
 
 **Clean working tree → handled for you.** When you did *not* pass an explicit
 `--base` and the working tree is clean, handcar reviews the whole tree against the

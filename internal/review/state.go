@@ -464,6 +464,9 @@ type HandcarState struct {
 	// OpenProblems is what is still open in a document that is shown anyway,
 	// worked out again when the document changes (applyOpenProblems).
 	OpenProblems []string `json:"open_problems,omitempty"`
+	// OpenProblemsID names the list this tab shows, for Dismiss: a later check
+	// can replace it at any moment.
+	OpenProblemsID string `json:"open_problems_id,omitempty"`
 
 	// SkillNotice is the launch's skill sync results (#208), mirrored from the
 	// controller at Mount: the banner that says which agents' handcar skill was
