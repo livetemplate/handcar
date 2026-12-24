@@ -20,11 +20,14 @@ func TestOpenProblems(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	stands := func(all []string) func(string) []string {
+		return func(text string) []string {
+			return slices.DeleteFunc(slices.Clone(all), func(p string) bool { return !strings.Contains(text, p) })
+		}
+	}
 	launch := func(all ...string) *HandcarController {
 		return &HandcarController{RepoPath: dir, SingleFile: "doc.md", CSVPath: filepath.Join(dir, ".handcar", "comments.csv"),
-			OpenProblems: &OpenProblems{All: all, Still: func(text string) []string {
-				return slices.DeleteFunc(slices.Clone(all), func(p string) bool { return !strings.Contains(text, p) })
-			}}}
+			OpenProblems: NewOpenProblems(all, stands(all))}
 	}
 	if err := os.MkdirAll(filepath.Join(dir, ".handcar"), 0o755); err != nil {
 		t.Fatal(err)
@@ -42,12 +45,27 @@ func TestOpenProblems(t *testing.T) {
 	shows(c, "one", "two")
 	put("two, longer")
 	shows(c, "two")
-	st, err := c.DismissOpenProblems(HandcarState{OpenProblems: []string{"two"}}, regionCtx("dismissOpenProblems", nil))
+	var tab HandcarState
+	c.applyOpenProblems(&tab)
+	st, err := c.DismissOpenProblems(tab, regionCtx("dismissOpenProblems", nil))
 	if err != nil || len(st.OpenProblems) != 0 {
 		t.Fatalf("dismissed: %q %v", st.OpenProblems, err)
 	}
 	shows(c)
 	shows(launch("one", "two"))
 	shows(launch("longer"), "longer")
+	// What a later check finds comes in while the page is open.
+	late := launch()
+	shows(late)
+	late.ShowOpenProblems([]string{"two", "gone"}, stands([]string{"two", "gone"}))
+	shows(late, "two")
+	// Dismiss closes what the tab shows, not a list that came in since then.
+	tab = HandcarState{}
+	late.applyOpenProblems(&tab)
+	late.ShowOpenProblems([]string{"longer"}, stands([]string{"longer"}))
+	if st, err = late.DismissOpenProblems(tab, regionCtx("dismissOpenProblems", nil)); err != nil || !slices.Equal(st.OpenProblems, []string{"longer"}) {
+		t.Errorf("after a late Dismiss the page shows %q %v", st.OpenProblems, err)
+	}
+	shows(late, "longer")
 	shows(&HandcarController{RepoPath: dir})
 }

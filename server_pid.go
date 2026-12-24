@@ -93,11 +93,11 @@ func otherServer(prereviewDir string, replace bool) error {
 
 // stopGrace is how long --replace lets a confirmed server shut down after
 // SIGTERM: the server's whole graceful shutdown (shutdownTimeout for its HTTP
-// servers, then liveFlushTimeout for stdout) plus a margin. Waiting less
+// servers, readerStopGrace, then liveFlushTimeout for stdout) plus a margin. Waiting less
 // declared a server stuck while it was still shutting down cleanly. stopKillWait
 // bounds the wait after the SIGKILL fallback. Variables so a test can shorten them.
 var (
-	stopGrace    = shutdownTimeout + liveFlushTimeout + time.Second
+	stopGrace    = shutdownTimeout + readerStopGrace + liveFlushTimeout + time.Second
 	stopKillWait = 2 * time.Second
 )
 

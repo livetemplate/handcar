@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -53,7 +54,8 @@ func launchDoc(t *testing.T, env []string, args ...string) (string, bool) {
 	return out.String(), open
 }
 
-// A document an agent opens is checked before its link is printed.
+// A document an agent wrote from scratch (--draft) is checked before its link is
+// printed. Any other opens at once.
 func TestLaunch_DocumentCheckedFirst(t *testing.T) {
 	repo := execruntest.GitRepo(t)
 	doc := filepath.Join(repo, "doc.md")
@@ -66,7 +68,13 @@ func TestLaunch_DocumentCheckedFirst(t *testing.T) {
 	env := append(isolatedEnv(t.TempDir()), "HANDCAR_EXEC_CLAUDE="+execruntest.FakeReader(t))
 
 	put(wordyDoc)
-	out, open := launchDoc(t, env, doc)
+	if out, open := launchDoc(t, env, doc); !open || strings.Contains(out, "HELD") || strings.Contains(out, "READER") {
+		t.Fatalf("an existing document did not open at once:\n%s", out)
+	}
+	if out, open := launchDoc(t, env, "--draft", "--as-is", doc); open {
+		t.Fatalf("--draft and --as-is together opened it:\n%s", out)
+	}
+	out, open := launchDoc(t, env, "--draft", doc)
 	if open || strings.Contains(out, "READY") || !strings.Contains(out, "HELD") || !strings.Contains(out, "stock phrase") {
 		t.Fatalf("a document that fails its checks was opened:\n%s", out)
 	}
@@ -74,18 +82,56 @@ func TestLaunch_DocumentCheckedFirst(t *testing.T) {
 		t.Fatalf("--as-is did not open it:\n%s", out)
 	}
 	put(clearDoc)
-	if out, open = launchDoc(t, env, doc); !open || !strings.Contains(out, "READER") {
+	if out, open = launchDoc(t, env, "--draft", doc); !open || !strings.Contains(out, "READER") {
 		t.Fatalf("a clear document was not read and opened:\n%s", out)
 	}
 	// The same text again is not read again, and neither is committed text.
-	if out, open = launchDoc(t, env, doc); !open || strings.Contains(out, "READER") {
+	if out, open = launchDoc(t, env, "--draft", doc); !open || strings.Contains(out, "READER") {
 		t.Fatalf("shown text was checked again:\n%s", out)
 	}
 	put(wordyDoc)
 	execruntest.Git(t, repo, "add", ".")
 	execruntest.Git(t, repo, "commit", "-q", "-m", "doc")
-	if out, open = launchDoc(t, env, doc); !open {
+	if out, open = launchDoc(t, env, "--draft", doc); !open {
 		t.Fatalf("committed text was held:\n%s", out)
+	}
+}
+
+// The reader of an open document ends with the review.
+func TestLaunch_ReaderEndsWithTheReview(t *testing.T) {
+	dir := t.TempDir()
+	doc, pidFile, claude := filepath.Join(dir, "doc.md"), filepath.Join(dir, "pid"), filepath.Join(dir, "claude")
+	if err := os.WriteFile(doc, []byte(clearDoc), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(claude, []byte("#!/bin/sh\necho $$ > '"+pidFile+".new'\nmv '"+pidFile+".new' '"+pidFile+"'\nexec sleep 60\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command(prereviewBin(t), "--agent", "--port", "0", "--host", "127.0.0.1", doc)
+	cmd.Env = append(isolatedEnv(t.TempDir()), "HANDCAR_EXEC_CLAUDE="+claude)
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = cmd.Process.Kill() }()
+	pid := 0
+	for end := time.Now().Add(30 * time.Second); pid == 0; time.Sleep(20 * time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatal("no reader started")
+		}
+		if data, err := os.ReadFile(pidFile); err == nil {
+			if pid, err = strconv.Atoi(strings.TrimSpace(string(data))); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	if err := cmd.Process.Signal(os.Interrupt); err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd.Wait(); err != nil {
+		t.Fatal(err)
+	}
+	if processAlive(pid) {
+		t.Errorf("the reader (pid %d) still runs", pid)
 	}
 }
 
@@ -158,13 +204,59 @@ func TestDocumentGate(t *testing.T) {
 			t.Fatalf("the last try: %v %v\n%s", open, err, out.String())
 		}
 	})
+	t.Run("an open document is checked later", func(t *testing.T) {
+		g := gate("", wordyDoc, says("BIG document: \"once more\" the user may expect three\nNOT CLEAR"))
+		now, later := g.look()
+		if len(now) != 1 || !strings.Contains(now[0], "stock phrase") || later == nil {
+			t.Fatalf("at the start: %v", now)
+		}
+		open, ok := later(t.Context())
+		if !ok || len(open) != 2 || open[0] != now[0] || !strings.Contains(open[1], "the user may expect three") {
+			t.Fatalf("later: %v %v", open, ok)
+		}
+		if err := g.shown(open); err != nil {
+			t.Fatal(err)
+		}
+		if now, later = g.look(); len(now) != 2 || later != nil {
+			t.Fatalf("the same text again: %v, asks a reader: %v", now, later != nil)
+		}
+		// That it opened does not mean that it passed: as a draft, it is held.
+		d := g
+		d.State, d.Other = documentStateFile, openStateFile
+		g.State, g.Other = openStateFile, documentStateFile
+		if err := errors.Join(os.Remove(filepath.Join(g.Store, documentStateFile)), g.shown(open)); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := d.check(t.Context()); !errors.Is(err, errHeld) {
+			t.Fatalf("a draft that opened with problems is not held: %v", err)
+		}
+		// A reader of the open document that ends now leaves the tries alone.
+		if err := g.shown(open); err != nil || d.load(d.State).Tries != 1 {
+			t.Fatalf("the held draft has %d tries: %v", d.load(d.State).Tries, err)
+		}
+		// One that opened with no problem is not read again.
+		if err := g.shown(nil); err != nil {
+			t.Fatal(err)
+		}
+		if open, err := d.check(t.Context()); err != nil || open != nil {
+			t.Fatalf("a draft that was read already: %v %v", open, err)
+		}
+		// With no reader, the agent is not asked for one.
+		g = gate("", clearDoc, func(string) (string, error) { return "", errors.New("not found") })
+		if now, later = g.look(); len(now) != 0 || later == nil {
+			t.Fatalf("a clear text: %v", now)
+		}
+		if open, ok := later(t.Context()); ok || open != nil || g.load(g.State).Reading || strings.Contains(out.String(), "reader-task.md") {
+			t.Fatalf("no reader: %v %v\n%s", open, ok, out.String())
+		}
+	})
 	t.Run("an edit calls the reader back", func(t *testing.T) {
 		g := gate("", clearDoc, func(string) (string, error) { return "", errors.New("not found") })
 		if _, err := g.check(t.Context()); !errors.Is(err, errHeld) {
 			t.Fatal(err)
 		}
 		g.Text = wordyDoc
-		if _, err := g.check(t.Context()); !errors.Is(err, errHeld) || g.load().Reading {
+		if _, err := g.check(t.Context()); !errors.Is(err, errHeld) || g.load(g.State).Reading {
 			t.Fatalf("still waits for a reader of the old text: %v", err)
 		}
 	})

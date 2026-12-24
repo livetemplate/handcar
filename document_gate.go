@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -21,11 +22,13 @@ import (
 	"github.com/livetemplate/handcar/internal/plain"
 )
 
-// A document an agent opens for review (`handcar --agent <file>`) is checked
-// before the link is printed, as a run's goal and plan are: handcar counts its
-// words and sentences, and a reader who has not seen the work reads it. Only
-// its new text counts: what git has, or what an earlier launch showed, opens as
-// it is. `--as-is` opens someone else's document with no check.
+// A document an agent opens for review (`handcar --agent <file>`) is checked as
+// a run's goal and plan are: handcar counts its words and sentences, and a
+// reader who has not seen the work reads it. Only its new text counts, not what
+// git has or what an earlier launch showed. The document opens at once, and the
+// page says what the checks found (look). With `--draft` the agent says that it
+// wrote the document from scratch: then it opens after it passed (check).
+// `--as-is` opens a document with no check.
 
 // A new goal the agent proposes for a run (`exec goal`) goes through the same
 // gate before the reviewer is asked about it.
@@ -43,7 +46,10 @@ type documentState struct {
 
 const (
 	documentStateFile = "document-checks.json"
-	goalStateFile     = "goal-change-checks.json"
+	// openStateFile is for a document that opened before its checks: a reader
+	// that ends late never writes over the tries of one that is held.
+	openStateFile = "document-open-checks.json"
+	goalStateFile = "goal-change-checks.json"
 )
 
 // How the problems that handcar did not count itself begin.
@@ -63,6 +69,7 @@ type documentGate struct {
 	Old    string // what the reviewer has already: its lines are not checked
 	Store  string // where State and the reader's files are
 	State  string // the state file's name
+	Other  string // the state file of the document's other launches, "" for none
 	Hint   string // what to do when the text is not the agent's own
 	Reader execrun.Reader
 	Out    io.Writer
@@ -74,35 +81,21 @@ func (g documentGate) check(ctx context.Context) (open []string, err error) {
 	if err := os.MkdirAll(g.Store, 0o755); err != nil {
 		return nil, err
 	}
-	text := g.Text
-	st := g.load()
-	if text != "" && text == st.Shown {
-		return st.Open, nil
+	st, other := g.load(g.State), g.load(g.Other)
+	if len(other.Open) > 0 {
+		other = documentState{} // it opened, but it never passed
 	}
-	seen := st.Shown
-	if len(st.Open) > 0 {
-		seen = "" // shown with problems: its lines were never accepted
-	}
-	fresh := newLines(text, g.Old, seen)
+	fresh, open := g.toCheck(st, other)
 	if len(fresh) == 0 {
-		return nil, nil
+		return open, nil
 	}
-
-	changed := library.ChangedRules(library.LoadLearnings(library.Dir()), g.Kind)
-	found := plain.Count(g.Kind, g.Name, text, fresh, changed)
-	found = append(found, ownFindings(g.Name, text, fresh)...)
+	found := g.counted(g.Text, fresh)
 	if len(found) > 0 && st.Tries+1 < plain.MaxTries {
 		return g.sendBack(st, found)
 	}
 	// On its last try it will be shown, so a reader reads it all the same.
 
-	texts := []plain.Text{{Kind: g.Kind, Body: text}}
-	lines := ""
-	if n := strings.Count(strings.TrimRight(text, "\n"), "\n") + 1; len(fresh) < n {
-		lines = lineRanges(fresh, n)
-	}
-	desk := execrun.ReaderDesk{Dir: g.Store, Reader: g.Reader, Out: g.Out, Agent: true}
-	answer, why, ask, err := desk.Answer(ctx, &st.ReaderState, texts, judgeQuestions(g.Name), lines)
+	answer, why, ask, err := g.read(ctx, &st, fresh, true)
 	switch {
 	case err != nil:
 		return nil, err
@@ -117,10 +110,74 @@ func (g documentGate) check(ctx context.Context) (open []string, err error) {
 	case answer.Clear:
 		return found, nil
 	}
+	return g.sendBack(st, withReader(found, answer))
+}
+
+// look checks a document that opens at once. now is what the page can say from
+// the start: what handcar counts, or what an earlier launch found in this same
+// text. later, unless it is nil, asks a reader, which takes about a minute, and
+// returns all that is open then. ok is false when no reader could read it: the
+// next launch tries again.
+func (g documentGate) look() (now []string, later func(ctx context.Context) (open []string, ok bool)) {
+	st := g.load(g.State)
+	fresh, open := g.toCheck(st, g.load(g.Other))
+	if len(fresh) == 0 {
+		return open, nil
+	}
+	now = g.counted(g.Text, fresh)
+	return now, func(ctx context.Context) ([]string, bool) {
+		answer, why, _, err := g.read(ctx, &st, fresh, false)
+		if err != nil || why != "" {
+			if ctx.Err() == nil {
+				slog.Info("no reader read the document", "why", why, "err", err)
+			}
+			return nil, false
+		}
+		if !answer.Clear {
+			return withReader(slices.Clone(now), answer), true
+		}
+		return now, true
+	}
+}
+
+// toCheck returns the lines of the text to check. There are none in a text that
+// one of the earlier launches showed: open is then what was still open in it.
+func (g documentGate) toCheck(earlier ...documentState) (fresh map[int]bool, open []string) {
+	olds := []string{g.Old}
+	for _, st := range earlier {
+		if g.Text != "" && g.Text == st.Shown {
+			return nil, st.Open
+		}
+		if len(st.Open) == 0 { // shown with problems, its lines were never accepted
+			olds = append(olds, st.Shown)
+		}
+	}
+	return newLines(g.Text, olds...), nil
+}
+
+// counted is what handcar finds itself in the fresh lines of text.
+func (g documentGate) counted(text string, fresh map[int]bool) []string {
+	changed := library.ChangedRules(library.LoadLearnings(library.Dir()), g.Kind)
+	return append(plain.Count(g.Kind, g.Name, text, fresh, changed), ownFindings(g.Name, text, fresh)...)
+}
+
+// read has a reader read the text. With agent, the calling agent is asked to
+// start one when handcar cannot.
+func (g documentGate) read(ctx context.Context, st *documentState, fresh map[int]bool, agent bool) (a plain.Answer, why, ask string, err error) {
+	lines := ""
+	if n := strings.Count(strings.TrimRight(g.Text, "\n"), "\n") + 1; len(fresh) < n {
+		lines = lineRanges(fresh, n)
+	}
+	desk := execrun.ReaderDesk{Dir: g.Store, Reader: g.Reader, Out: g.Out, Agent: agent}
+	return desk.Answer(ctx, &st.ReaderState, []plain.Text{{Kind: g.Kind, Body: g.Text}}, judgeQuestions(g.Name), lines)
+}
+
+// withReader is found and the big problems of a reader's answer.
+func withReader(found []string, answer plain.Answer) []string {
 	for _, p := range answer.Big {
 		found = append(found, fromReader+execrun.OneLine(p.Text, 400))
 	}
-	return g.sendBack(st, found)
+	return found
 }
 
 // sendBack holds the document with what was found, until its tries are used.
@@ -157,9 +214,7 @@ func (g documentGate) stillOpen(open []string) func(text string) []string {
 	return func(text string) []string {
 		counted := map[string][]string{} // what is found now, by countedKey
 		if text != g.Text {
-			fresh := newLines(text, g.Old)
-			changed := library.ChangedRules(library.LoadLearnings(library.Dir()), g.Kind)
-			for _, f := range append(plain.Count(g.Kind, g.Name, text, fresh, changed), ownFindings(g.Name, text, fresh)...) {
+			for _, f := range g.counted(text, newLines(text, g.Old)) {
 				counted[countedKey(f)] = append(counted[countedKey(f)], f)
 			}
 		}
@@ -253,8 +308,11 @@ func justWords(text string) string {
 	return " " + strings.Join(strings.FieldsFunc(strings.ToLower(text), func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) }), " ") + " "
 }
 
-func (g documentGate) load() documentState {
-	return library.ReadJSON[documentState](filepath.Join(g.Store, g.State)) // unreadable: checked as new
+func (g documentGate) load(file string) documentState {
+	if file == "" {
+		return documentState{}
+	}
+	return library.ReadJSON[documentState](filepath.Join(g.Store, file)) // unreadable: checked as new
 }
 
 func (g documentGate) save(st documentState) error {
@@ -276,7 +334,7 @@ func gateFor(path, rel, store string, out io.Writer) (g documentGate, ok bool, e
 		return g, false, err
 	}
 	return documentGate{Kind: plain.Document, Name: rel, Text: string(data), Old: committedText(context.Background(), path),
-		Store: store, State: documentStateFile, Hint: "If someone else wrote this document, add --as-is to open it as it is.",
+		Store: store, State: documentStateFile, Other: openStateFile, Hint: "If you did not write this document from scratch, leave out --draft: it then opens at once.",
 		Reader: claudeReader(), Out: out}, true, nil
 }
 

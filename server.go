@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net"
 	"net/http"
@@ -92,10 +93,12 @@ func run(repo, base, host string, explicitHost, explicitBase bool, port int, pub
 	}
 	store := storeDirFor(storeRoot, absTarget)
 
-	// What an agent opens is checked first. A review that is already open stays
-	// open until the new text passes.
+	// What an agent wrote from scratch (--draft) is checked first. A review that
+	// is already open stays open until the new text passes. Any other document
+	// opens at once: a reader reads it while the page is open.
 	var gate documentGate
 	var openProblems []string
+	var readLater func(context.Context) ([]string, bool)
 	gated := false
 	if agentMode && absTarget != "" && !asIs {
 		// Not a minute of reading for a launch that is then refused.
@@ -105,10 +108,16 @@ func run(repo, base, host string, explicitHost, explicitBase bool, port int, pub
 		if gate, gated, err = gateFor(absTarget, tgt.SingleFile, store, os.Stdout); err != nil {
 			return err
 		}
-		if gated {
+		switch {
+		case !gated:
+		case draft:
 			if openProblems, err = gate.check(context.Background()); err != nil {
 				return err
 			}
+		default:
+			gate.Out = io.Discard // the reviewer has the document already
+			gate.State, gate.Other = openStateFile, documentStateFile
+			openProblems, readLater = gate.look()
 		}
 	}
 
@@ -119,7 +128,7 @@ func run(repo, base, host string, explicitHost, explicitBase bool, port int, pub
 		return err
 	}
 	defer release()
-	if gated {
+	if gated && readLater == nil {
 		if err := gate.shown(openProblems); err != nil {
 			return err
 		}
@@ -234,7 +243,7 @@ func run(repo, base, host string, explicitHost, explicitBase bool, port int, pub
 		CSVWriter:    csvWriter,
 		AgentMode:    agentMode,
 		SkillSyncs:   skillSyncs,
-		OpenProblems: &review.OpenProblems{All: openProblems, Still: gate.stillOpen(openProblems)},
+		OpenProblems: review.NewOpenProblems(openProblems, gate.stillOpen(openProblems)),
 		Emitter:      emitter,
 		ShutdownReq:  shutdownReq,
 		ShareWith:    token.guests.share,
@@ -407,7 +416,41 @@ func run(repo, base, host string, explicitHost, explicitBase bool, port int, pub
 	if target == nil && !noExternal && tgt.SingleFile == "" {
 		defer startDeclaredSite(absRepo, store, bindHost, token, proxy, controller, running)()
 	}
+	if readLater != nil {
+		defer inBackground(func(ctx context.Context) {
+			open, ok := readLater(ctx)
+			if !ok {
+				return
+			}
+			controller.ShowOpenProblems(open, gate.stillOpen(open))
+			if err := gate.shown(open); err != nil {
+				slog.Warn("what the document's checks found was not kept", "err", err)
+			}
+		})()
+	}
 	return serveAndWait(srv, ln, proxy, shutdownReq)
+}
+
+// readerStopGrace is how long a shutdown waits for a reader it stopped
+// (stopGrace counts it).
+const readerStopGrace = 2 * time.Second
+
+// inBackground runs f. stop ends it, so that no program it started outlives the
+// server.
+func inBackground(f func(ctx context.Context)) (stop func()) {
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		f(ctx)
+	}()
+	return func() {
+		cancel()
+		select {
+		case <-done:
+		case <-time.After(readerStopGrace):
+		}
+	}
 }
 
 // liveQueueDepth bounds the stdout live channel's queue (#215): worst-case

@@ -184,8 +184,8 @@
 {{- end -}}
 
 {{define "openProblems" -}}
-{{- /* A document shown with open problems: its checks held it, and the agent's
-     tries are used, or no reader could read it. One closed line, because the
+{{- /* A document shown with open problems: the agent's tries are used, no
+     reader could read it, or it existed already and is checked while open. One closed line, because the
      list can fill a phone. A problem goes when the text it is about changes,
      and Dismiss closes the box for this review. lvt-ignore-attrs keeps an open
      list open across live updates. */ -}}
