@@ -6,6 +6,8 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/url"
+	"slices"
 	"strings"
 	"sync"
 
@@ -93,6 +95,36 @@ func (s *sharing) addSite(srv *http.Server, port int) {
 	for ip := range s.page.on {
 		_ = s.listenSite(ip)
 	}
+}
+
+// framers are the origins that may frame the live site for r: this review's
+// page, at the host the browser reached the site by (review.proxyURLFor).
+func (s *sharing) framers(r *http.Request) []string {
+	if s == nil {
+		return nil
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	host := r.Host
+	if h, _, err := net.SplitHostPort(host); err == nil {
+		host = h
+	}
+	if strings.Contains(host, ":") {
+		host = "*" // a policy cannot name an IPv6 address; the port still counts
+	}
+	ports := []int{s.page.port}
+	for _, p := range s.page.on { // a shared address can have a port of its own
+		ports = append(ports, p)
+	}
+	slices.Sort(ports)
+	var out []string
+	for _, p := range slices.Compact(ports) {
+		out = append(out, fmt.Sprintf("http://%s:%d", host, p))
+	}
+	if u, err := url.Parse(s.publicURL); err == nil && u.Host != "" {
+		out = append(out, u.Scheme+"://"+u.Host)
+	}
+	return out
 }
 
 func (s *sharing) listenSite(ip string) error {

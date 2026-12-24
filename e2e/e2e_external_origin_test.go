@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"testing"
 	"time"
 
@@ -73,5 +74,84 @@ func TestE2E_ExternalSiteChecksOrigin(t *testing.T) {
 		case <-time.After(20 * time.Second):
 			t.Fatalf("the %s never reached the site%s", c.what, diag())
 		}
+	}
+}
+
+// TestE2E_ExternalSiteStaysProtected: what the site did not let a page do, the
+// review does not let it do either. A page the site sandboxed does not act as
+// the site, and a page of someone else, on another port of this machine, cannot
+// show the site in a frame to steal a click.
+func TestE2E_ExternalSiteStaysProtected(t *testing.T) {
+	sandboxed, ran, tried := make(chan string, 1), make(chan string, 8), make(chan string, 1)
+	// Someone else's server: it hears that the sandboxed script ran to its end,
+	// and shows the address in its query in a frame.
+	other := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/tried" {
+			select {
+			case tried <- "":
+			default:
+			}
+			return
+		}
+		w.Header().Set("Content-Type", "text/html")
+		_, _ = fmt.Fprintf(w, `<!doctype html><body><iframe src=%q onload="document.body.id='tried'"></iframe>`, r.URL.Query().Get("frame"))
+	}))
+	defer other.Close()
+	site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html")
+		switch r.URL.Path {
+		case "/":
+			_, _ = io.WriteString(w, `<!doctype html><h1>Site</h1><iframe src="/upload"></iframe><script>fetch("/ran", {method: "POST"})</script>`)
+		case "/upload":
+			w.Header().Set("Content-Security-Policy", "default-src *; sandbox allow-scripts")
+			_, _ = fmt.Fprintf(w, `<!doctype html><script>fetch("/delete", {method: "POST", mode: "no-cors"}).finally(() => fetch(%q, {mode: "no-cors"}))</script>`, other.URL+"/tried")
+		case "/delete":
+			select {
+			case sandboxed <- r.Header.Get("Origin"):
+			default:
+			}
+		case "/ran":
+			ran <- r.Header.Get("Origin")
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer site.Close()
+
+	p := bootChromeExternal(t, site.URL, 1200, 900)
+	diag := captureDiag(t, p)
+	var proxied string
+	if err := chromedp.Run(p.ctx, chromedp.Navigate(p.url), chromedp.WaitVisible(`iframe`, chromedp.ByQuery),
+		chromedp.Evaluate(`document.querySelector('iframe').src`, &proxied)); err != nil {
+		t.Fatalf("open the review: %v%s", err, diag())
+	}
+	wait := func(what string, c chan string) string {
+		t.Helper()
+		select {
+		case s := <-c:
+			return s
+		case <-time.After(20 * time.Second):
+			t.Fatalf("%s: nothing came%s", what, diag())
+			return ""
+		}
+	}
+	if o := wait("the page's own request", ran); o != site.URL {
+		t.Errorf("the page's own request had Origin %q, want %q", o, site.URL)
+	}
+	// Its request carries no cookie of the review's, so it does not get through.
+	wait("the end of the sandboxed page's script", tried)
+	if len(sandboxed) != 0 {
+		t.Errorf("the sandboxed page posted to the site as %q%s", <-sandboxed, diag())
+	}
+
+	// The same browser, which holds the review's cookie.
+	for len(ran) > 0 {
+		<-ran
+	}
+	if err := chromedp.Run(p.ctx, chromedp.Navigate(other.URL+"/?frame="+url.QueryEscape(proxied)), chromedp.WaitReady(`#tried`, chromedp.ByQuery), chromedp.Sleep(time.Second)); err != nil {
+		t.Fatalf("open the other page: %v%s", err, diag())
+	}
+	if len(ran) != 0 {
+		t.Errorf("a page on another port framed the live site, and it ran%s", diag())
 	}
 }

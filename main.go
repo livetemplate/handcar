@@ -555,14 +555,14 @@ func main() {
 		slog.Error("--draft checks the document before it opens, and --as-is does not check it: pass one of them")
 		os.Exit(2)
 	}
-	if err := checkProxyPortFlag(proxyPort, *port, *noExternal); err != nil {
-		slog.Error("fatal", "err", err)
-		os.Exit(2)
-	}
 	pubURL, listenPort, err := resolvePublicURL(*publicURL, *port, explicitPort, *external != "")
 	if err != nil {
 		slog.Error("fatal", "err", err)
 		os.Exit(1)
+	}
+	if err := checkProxyPortFlag(proxyPort, listenPort, *noExternal); err != nil {
+		slog.Error("fatal", "err", err)
+		os.Exit(2)
 	}
 
 	// --external with no path is live-only; with one, run reviews the path and

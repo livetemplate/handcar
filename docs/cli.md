@@ -105,7 +105,13 @@ A site often accepts form posts and WebSockets from its own pages only. That wor
 in a review with nothing to set up. A request from the framed page reaches the site
 with the site's own address as its `Origin`: the one you passed to `--external`. A
 request from any other page keeps its `Origin`, so the site can still refuse it. A
-site with a list of accepted origins needs that address on it.
+site with a list of accepted origins needs that address on it. A redirect to that
+address stays in the review.
+
+An app that builds links from the `Origin` gets that address too, which another
+device may not reach. handcar drops the site's content policy so that it can show
+the page, but keeps a `sandbox` rule in it. handcar cannot annotate a page that is
+sandboxed.
 
 The browser itself sees the proxy's address, and its port is new at each launch.
 What the page keeps in the browser's storage is lost with the old port. Give the
@@ -117,7 +123,8 @@ handcar --external http://localhost:5173 --proxy-port 4801 --out ./review
 
 `--proxy-port` sets the proxy's port, and `--port` sets the review page's. They must
 differ. When the port is taken, handcar stops and says so. `--replace` frees the old
-review's port first, so the same command works again.
+review's port first, so the same command works again. It stops the old review even
+when another program turns out to hold the port.
 
 #### Files and the live site together
 

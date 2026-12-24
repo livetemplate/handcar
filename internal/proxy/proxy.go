@@ -103,12 +103,16 @@ func dropServerCookies(r *http.Request) {
 // proxy can't provide. httputil.ReverseProxy upgrades websockets natively.
 //
 // For HTML navigations it strips framing/CSP blockers (so the page can be
-// iframed by the UI) and injects proxyBeaconJS before </body>.
-func NewExternalProxy(target *url.URL) http.Handler {
+// iframed by the UI) and injects proxyBeaconJS before </body>. In their place
+// only the site itself and framers, the origins of the review's page for a
+// request, may frame a response: the site takes the requests of its own page as
+// its own, so a click in a page that someone else framed must not make one.
+func NewExternalProxy(target *url.URL, framers func(*http.Request) []string) http.Handler {
 	siteOrigin := originOf(target)
 	rp := &httputil.ReverseProxy{}
 	rp.Rewrite = func(pr *httputil.ProxyRequest) {
 		pr.SetURL(target)
+		pr.Out.Host = siteOrigin[strings.Index(siteOrigin, "//")+2:] // as in Origin: a site compares the two
 		dropServerCookies(pr.Out)
 		// The site sees its own address as the Host, so its own page must not
 		// look like another site's.
@@ -125,11 +129,18 @@ func NewExternalProxy(target *url.URL) http.Handler {
 
 	rp.ModifyResponse = func(resp *http.Response) error {
 		// Allow the proxied page to be framed by the UI and allow the
-		// injected inline beacon to run. These are the user's own local
-		// dev responses, served back to the user — relaxing them is safe.
+		// injected inline beacon to run. A sandbox stays: the site puts one on
+		// a page it does not trust to act as the site.
 		resp.Header.Del("X-Frame-Options")
+		sandboxes := sandboxPolicies(resp.Header.Values("Content-Security-Policy"))
 		resp.Header.Del("Content-Security-Policy")
+		for _, s := range sandboxes {
+			resp.Header.Add("Content-Security-Policy", s)
+		}
 		resp.Header.Del("Content-Security-Policy-Report-Only")
+		if to := resp.Header.Get("Location"); to != "" {
+			resp.Header.Set("Location", onThisOrigin(to, siteOrigin))
+		}
 
 		if !strings.HasPrefix(resp.Header.Get("Content-Type"), "text/html") {
 			return nil
@@ -159,7 +170,40 @@ func NewExternalProxy(target *url.URL) http.Handler {
 		slog.Debug("proxy upstream error", "url", r.URL.String(), "err", err)
 		http.Error(w, "handcar: proxy target unreachable ("+target.String()+")", http.StatusBadGateway)
 	}
-	return rp
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// rp adds the site's own headers to this one.
+		w.Header().Set("Content-Security-Policy", strings.Join(append([]string{"frame-ancestors 'self'"}, framers(r)...), " "))
+		rp.ServeHTTP(w, r)
+	})
+}
+
+// sandboxPolicies is the sandbox directive of each of the site's policies that
+// has one. A header can hold several policies, with a comma between them.
+func sandboxPolicies(headers []string) []string {
+	var out []string
+	for _, policy := range strings.Split(strings.Join(headers, ","), ",") {
+		for _, d := range strings.Split(policy, ";") {
+			if f := strings.Fields(d); len(f) > 0 && strings.EqualFold(f[0], "sandbox") {
+				out = append(out, strings.Join(f, " "))
+				break // a browser takes the first one of a policy
+			}
+		}
+	}
+	return out
+}
+
+// onThisOrigin is the address a redirect goes to, without its origin when that
+// is the site's own: the browser then stays on the proxy.
+func onThisOrigin(to, siteOrigin string) string {
+	u, err := url.Parse(to)
+	if err != nil || u.Host == "" || !strings.EqualFold(originOf(u), siteOrigin) || strings.HasPrefix(u.EscapedPath(), "//") {
+		return to // "//x" on its own is another host
+	}
+	u.Scheme, u.Host, u.User = "", "", nil
+	if u.Path == "" {
+		u.Path = "/"
+	}
+	return u.String()
 }
 
 // fromProxiedPage reports whether a page of the proxied site itself sent r: its

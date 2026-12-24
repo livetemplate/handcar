@@ -59,7 +59,8 @@ The link handcar prints carries a token: 32 random bytes, new for each launch, i
 - **Port.** A random free port unless you pass `--port`, or `--public-url` carries one (`main.go:257`).
 - **Allowed origins.** Without `--public-url`, a request must come from the page's own origin. `--public-url` replaces that check with a list: the public URL, the bind address, the private-network address and name, and on a loopback bind `localhost` and `127.0.0.1` (`internal/netaddr/netaddr.go:428`).
 - **Extra listeners.** The first share link opens this machine's private addresses when the review is on `127.0.0.1` ([A shared review](#a-shared-review)). `--external` opens a second listener for the proxy (`listenProxy` in `server.go`), on a random free port unless you pass `--proxy-port`. The library review is a separate handcar process on its own random port.
-- **The live site's own origin check.** The proxy gives a request the site's own `Origin` only when the framed page itself sent it. Any other `Origin` reaches the site unchanged (`fromProxiedPage` in `internal/proxy/proxy.go`). A request without this review's token never gets that far.
+- **The live site's own protection.** The proxy gives a request the site's own `Origin` when the framed page itself sent it. Any other `Origin` reaches the site unchanged (`fromProxiedPage` in `internal/proxy/proxy.go`). Only this review's page and the site may show the site in a frame. A request without this review's token never reaches the site.
+- **The live site's content policy.** The proxy removes the site's `X-Frame-Options` and `Content-Security-Policy`, or the page could not be shown and annotated. It keeps a `sandbox` rule. A script that the site's policy blocks therefore runs in the review, as the site. Do not open a page there whose content you do not trust.
 
 ## Network
 

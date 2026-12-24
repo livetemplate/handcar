@@ -337,7 +337,7 @@ func run(repo, base, host string, explicitHost, explicitBase bool, port int, pub
 	}
 	token.guests.serves(srv, actual.Port)
 
-	url := fmt.Sprintf("http://%s:%d", bindHost, actual.Port)
+	url := "http://" + net.JoinHostPort(bindHost, strconv.Itoa(actual.Port))
 	// READY is the canonical, machine-parsed line: the skill and the e2e
 	// harness read the first `READY ` line and nothing else. It now
 	// already points at a reachable address — loopback locally, the
@@ -703,7 +703,7 @@ func runExternal(externalURL, outDir, host string, explicitHost bool, port int, 
 	uiSrv := &http.Server{Handler: guardedHandler(token, mux, nil), ReadHeaderTimeout: 10 * time.Second}
 	token.guests.serves(uiSrv, uiPort)
 
-	uiURL := fmt.Sprintf("http://%s:%d", bindHost, uiPort)
+	uiURL := "http://" + net.JoinHostPort(bindHost, strconv.Itoa(uiPort))
 	links := runningRecord{PID: os.Getpid(), Store: store, Target: externalURL, Ready: token.url(uiURL), StartedAt: time.Now().UTC(), Session: review.AgentSession()}
 	for _, alt := range netaddr.AltURLs(bindHost, privIP, privName, uiPort) {
 		links.Alt = append(links.Alt, token.url(alt))
@@ -751,10 +751,10 @@ func startProxy(target *url.URL, bindHost string, token launchToken) (*http.Serv
 	if err != nil {
 		return nil, "", err
 	}
-	proxyBaseURL := fmt.Sprintf("http://%s:%d/", bindHost, proxyLn.Addr().(*net.TCPAddr).Port)
+	proxyBaseURL := "http://" + net.JoinHostPort(bindHost, strconv.Itoa(proxyLn.Addr().(*net.TCPAddr).Port)) + "/"
 	// The proxy forwards the browser's cookies and auth headers to the target,
 	// so it takes the same token: the UI page's cookie covers this port too.
-	proxySrv := &http.Server{Handler: token.guard(proxy.NewExternalProxy(target)), ReadHeaderTimeout: 10 * time.Second}
+	proxySrv := &http.Server{Handler: token.guard(proxy.NewExternalProxy(target, token.guests.framers)), ReadHeaderTimeout: 10 * time.Second}
 	token.guests.addSite(proxySrv, proxyLn.Addr().(*net.TCPAddr).Port)
 	go func() {
 		if err := proxySrv.Serve(proxyLn); err != nil && !errors.Is(err, http.ErrServerClosed) {
@@ -796,7 +796,7 @@ func checkProxyPortFlag(proxyPort, port int, noExternal bool) error {
 	case proxyPort < 0 || proxyPort > 65535:
 		return fmt.Errorf("--proxy-port %d: want a port from 1 to 65535, or 0 for a random free one", proxyPort)
 	case proxyPort != 0 && proxyPort == port:
-		return fmt.Errorf("--proxy-port and --port are both %d: the live site needs a port of its own", port)
+		return fmt.Errorf("--proxy-port is %d, the port of the review page: the live site needs a port of its own", port)
 	case proxyPort != 0 && noExternal:
 		return errors.New("--proxy-port is for the live site, and --no-external leaves it out: pass one of them")
 	}

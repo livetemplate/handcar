@@ -23,7 +23,7 @@ func TestCheckProxyPortFlag(t *testing.T) {
 		{0, 0, false, ""},
 		{0, 8080, true, ""},
 		{4801, 4800, false, ""},
-		{4800, 4800, false, "both 4800"},
+		{4800, 4800, false, "the port of the review page"},
 		{-1, 0, false, "1 to 65535"},
 		{70000, 0, false, "1 to 65535"},
 		{4801, 0, true, "--no-external"},
@@ -158,5 +158,23 @@ func TestLaunch_ProxyPortTaken(t *testing.T) {
 		if err == nil || strings.Contains(string(out), "READY") || !strings.Contains(string(out), "--proxy-port "+port) {
 			t.Errorf("%s: %v\n%s", name, err, out)
 		}
+	}
+}
+
+// Only this review's page may frame the live site, at each port it has.
+func TestSharingFramers(t *testing.T) {
+	s := &sharing{page: outlet{port: 4800, on: map[string]int{"10.0.0.2": 4800, "10.0.0.3": 4900}}}
+	for host, want := range map[string]string{
+		"127.0.0.1:4801": "http://127.0.0.1:4800 http://127.0.0.1:4900",
+		"box":            "http://box:4800 http://box:4900",
+		"[::1]:4801":     "http://*:4800 http://*:4900",
+	} {
+		if got := strings.Join(s.framers(&http.Request{Host: host}), " "); got != want {
+			t.Errorf("%s: %s, want %s", host, got, want)
+		}
+	}
+	s = &sharing{publicURL: "https://vm.example:4799/", page: outlet{port: 4799}}
+	if got := s.framers(&http.Request{Host: "vm.example:4801"}); len(got) != 2 || got[1] != "https://vm.example:4799" {
+		t.Errorf("with a public URL: %v", got)
 	}
 }
