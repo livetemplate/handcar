@@ -462,7 +462,7 @@ type HandcarState struct {
 	CopyOf string `json:"copy_of,omitempty" lvt:"persist"`
 
 	// OpenProblems is what is still open in a document that is shown anyway,
-	// mirrored from the controller at Mount.
+	// worked out again when the document changes (applyOpenProblems).
 	OpenProblems []string `json:"open_problems,omitempty"`
 
 	// SkillNotice is the launch's skill sync results (#208), mirrored from the

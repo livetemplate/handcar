@@ -14,15 +14,16 @@ import (
 	"github.com/chromedp/chromedp"
 )
 
-// A document whose tries are used opens with what is still open at its top, on
-// a phone too.
+// A document whose tries are used opens with one line that says how much is
+// still open, on a phone too. A tap opens the list. A problem goes when the
+// agent fixes it, and Dismiss closes the box for good.
 func TestE2E_DocumentShownWithOpenProblems(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "docs")
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)
 	}
 	doc := filepath.Join(dir, "doc.md")
-	if err := os.WriteFile(doc, []byte("# The login\n\nIn order to help, a failed login is tried once more.\n"), 0o644); err != nil {
+	if err := os.WriteFile(doc, []byte(openText(24)), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	for try := 1; try <= 2; try++ {
@@ -35,8 +36,6 @@ func TestE2E_DocumentShownWithOpenProblems(t *testing.T) {
 	}
 	p := bootChromeAgainstRepo(t, doc, 390, 844, "--agent", "--no-update")
 	diag := captureDiag(t, p)
-	var notice string
-	var overflow bool
 	if err := chromedp.Run(p.ctx); err != nil { // starts the browser, which then outlives the wait below
 		t.Fatal(err)
 	}
@@ -46,15 +45,54 @@ func TestE2E_DocumentShownWithOpenProblems(t *testing.T) {
 		chromedp.EmulateViewport(390, 844),
 		chromedp.Navigate(p.url),
 		chromedp.WaitVisible(".open-problems", chromedp.ByQuery),
-		chromedp.Text(".open-problems", &notice, chromedp.ByQuery),
-		chromedp.Evaluate("document.documentElement.scrollWidth > window.innerWidth", &overflow),
 	); err != nil {
 		t.Fatalf("%v%s", err, diag())
 	}
-	if !strings.Contains(notice, "Shown with open problems") || !strings.Contains(notice, "stock phrase") {
-		t.Errorf("the notice says %q%s", notice, diag())
+	waitLive(t, p, "the document", diag)
+	summary := `document.querySelector('.open-problems summary').textContent.trim()`
+	height := `Math.round(document.querySelector('.open-problems').getBoundingClientRect().height)`
+	if got := evalStr(t, p, summary); got != "24 open problems in this document" {
+		t.Errorf("the line says %q%s", got, diag())
 	}
-	if overflow {
+	if h := evalInt(t, p, height); h > 60 {
+		t.Errorf("closed, the box is %dpx tall, want one line%s", h, diag())
+	}
+	captureShot(t, p.ctx, "open-problems-closed")
+	if err := chromedp.Run(p.ctx, chromedp.Click(".open-problems summary", chromedp.ByQuery), chromedp.WaitVisible(".open-problems li", chromedp.ByQuery)); err != nil {
+		t.Fatalf("a tap does not open the list: %v%s", err, diag())
+	}
+	if notice := evalStr(t, p, `document.querySelector('.open-problems ul').innerText`); !strings.Contains(notice, "stock phrase") {
+		t.Errorf("the list says %q%s", notice, diag())
+	}
+	if h := evalInt(t, p, height); h > 844/2 {
+		t.Errorf("open, the box is %dpx of 844%s", h, diag())
+	}
+	if evalInt(t, p, "document.documentElement.scrollWidth > window.innerWidth ? 1 : 0") != 0 {
 		t.Error("the page is wider than the phone")
 	}
+	captureShot(t, p.ctx, "open-problems-open")
+
+	// The agent fixes all but two: the list follows, and stays open.
+	if err := os.WriteFile(doc, []byte(openText(2)), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	waitJSDiag(t, p, summary+` === '2 open problems in this document' && document.querySelectorAll('.open-problems li').length === 2 && document.querySelector('.open-problems details').open`, "the fixed problems to go", diag)
+
+	const gone = `!document.querySelector('.open-problems')`
+	if err := chromedp.Run(p.ctx, chromedp.Click(`.open-problems button[name="dismissOpenProblems"]`, chromedp.ByQuery)); err != nil {
+		t.Fatal(err)
+	}
+	waitJSDiag(t, p, gone, "the box to close", diag)
+	if err := chromedp.Run(p.ctx, chromedp.Reload(), chromedp.WaitVisible(".md-view", chromedp.ByQuery)); err != nil {
+		t.Fatal(err)
+	}
+	waitLive(t, p, "the page again", diag)
+	if evalInt(t, p, gone+` ? 1 : 0`) != 1 {
+		t.Errorf("a reload brought the box back%s", diag())
+	}
+}
+
+// openText is a document with n sentences that the checks hold it for.
+func openText(n int) string {
+	return "# The login\n\n" + strings.Repeat("In order to help, a failed login is tried once more.\n\n", n) + "The end.\n"
 }

@@ -9,7 +9,10 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
+	"slices"
 	"strings"
+	"unicode"
 
 	"github.com/livetemplate/handcar/internal/checks"
 	"github.com/livetemplate/handcar/internal/execrun"
@@ -41,6 +44,12 @@ type documentState struct {
 const (
 	documentStateFile = "document-checks.json"
 	goalStateFile     = "goal-change-checks.json"
+)
+
+// How the problems that handcar did not count itself begin.
+const (
+	fromReader = "You could agree to the wrong thing here: "
+	noReader   = "No new reader checked this before you: "
 )
 
 // errHeld means a document is not shown yet; what to do was printed.
@@ -104,12 +113,12 @@ func (g documentGate) check(ctx context.Context) (open []string, err error) {
 		fmt.Fprintf(g.Out, "HELD   %s is not shown yet\n%s\nThen run the same command again.\n", g.Name, indent(ask))
 		return nil, errHeld
 	case why != "":
-		return append(found, "No new reader checked this before you: "+why+"."), nil
+		return append(found, noReader+why+"."), nil
 	case answer.Clear:
 		return found, nil
 	}
 	for _, p := range answer.Big {
-		found = append(found, "You could agree to the wrong thing here: "+execrun.OneLine(p.Text, 400))
+		found = append(found, fromReader+execrun.OneLine(p.Text, 400))
 	}
 	return g.sendBack(st, found)
 }
@@ -138,6 +147,110 @@ func (g documentGate) sendBack(st documentState, found []string) ([]string, erro
 // shown records that the reviewer sees the text now, with open.
 func (g documentGate) shown(open []string) error {
 	return g.save(documentState{Shown: g.Text, Open: open})
+}
+
+// stillOpen returns a function that says which of open, found in g.Text, stand
+// in a later text of the document. handcar counts what it can count again. A
+// reader's problem quotes the text it is about, and is gone once a line it
+// quotes changes: the reviewer then reads another text than the reader did.
+func (g documentGate) stillOpen(open []string) func(text string) []string {
+	return func(text string) []string {
+		counted := map[string][]string{} // what is found now, by countedKey
+		if text != g.Text {
+			fresh := newLines(text, g.Old)
+			changed := library.ChangedRules(library.LoadLearnings(library.Dir()), g.Kind)
+			for _, f := range append(plain.Count(g.Kind, g.Name, text, fresh, changed), ownFindings(g.Name, text, fresh)...) {
+				counted[countedKey(f)] = append(counted[countedKey(f)], f)
+			}
+		}
+		var still []string
+		for _, p := range open {
+			switch {
+			case text == g.Text || strings.HasPrefix(p, noReader):
+				still = append(still, p)
+			case strings.HasPrefix(p, fromReader):
+				if quotesStand(p, g.Text, text) {
+					still = append(still, p)
+				}
+			default:
+				if now := counted[countedKey(p)]; len(now) > 0 {
+					still, counted[countedKey(p)] = append(still, now[0]), now[1:] // with its line as it is now
+				}
+			}
+		}
+		return still
+	}
+}
+
+// countedKey is a counted finding without its numbers: its line moves, and a
+// sentence that is still too long can have another length.
+func countedKey(finding string) string {
+	return strings.Map(func(r rune) rune {
+		if unicode.IsDigit(r) {
+			return -1
+		}
+		return r
+	}, finding)
+}
+
+var (
+	quotedRE  = regexp.MustCompile(`"([^"]+)"|“([^”]+)”`)
+	quoteCuts = regexp.MustCompile(`\||…|\.\.\.`) // where a reader joins the cells of a row, or leaves words out
+)
+
+// quotesStand reports whether the line of each passage that problem quotes from
+// the text a reader read is as it was. A fix often keeps the quoted words and
+// changes the rest of their line. A quote that is not in what was read, word
+// for word, says nothing.
+func quotesStand(problem, read, now string) bool {
+	was, is := wordLines(read), map[string]bool{}
+	for _, l := range wordLines(now) {
+		is[l] = true
+	}
+	for _, m := range quotedRE.FindAllStringSubmatch(problem, -1) {
+		var parts []string
+		for _, part := range quoteCuts.Split(m[1]+m[2], -1) {
+			if p := justWords(part); strings.TrimSpace(p) != "" {
+				parts = append(parts, p)
+			}
+		}
+		if len(parts) == 0 {
+			continue
+		}
+		var held []string // the lines with all of the quote
+		for _, l := range was {
+			if !slices.ContainsFunc(parts, func(p string) bool { return !strings.Contains(l, p) }) {
+				held = append(held, l)
+			}
+		}
+		if len(held) > 0 {
+			if !slices.ContainsFunc(held, func(l string) bool { return is[l] }) {
+				return false
+			}
+			continue
+		}
+		// A quote over more than one line.
+		all, left := justWords(read), justWords(now)
+		if slices.ContainsFunc(parts, func(p string) bool { return strings.Contains(all, p) && !strings.Contains(left, p) }) {
+			return false
+		}
+	}
+	return true
+}
+
+// wordLines is justWords of each line of text.
+func wordLines(text string) []string {
+	lines := strings.Split(text, "\n")
+	for i, l := range lines {
+		lines[i] = justWords(l)
+	}
+	return lines
+}
+
+// justWords is text's words in lower case, a space around each: a reader quotes
+// without the marks of Markdown.
+func justWords(text string) string {
+	return " " + strings.Join(strings.FieldsFunc(strings.ToLower(text), func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) }), " ") + " "
 }
 
 func (g documentGate) load() documentState {

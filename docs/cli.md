@@ -613,7 +613,10 @@ Your part of a plan comes first and holds everything you decide. The heading
 not check that part.
 
 After three failed tries you see the text anyway, with what is still open at the
-top.
+top. On a document's page this is one line, such as "4 open problems in this
+document". Tap it to read them. A problem goes from the list when the agent
+fixes it: handcar counts again, and a reader's problem goes when a line it
+quotes changes. The close button hides the box for this review.
 
 **The reader.** handcar starts it with Claude Code, on the account Claude Code is
 signed in with. It gets the text and no tools. If that does not work, your agent

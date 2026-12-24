@@ -234,7 +234,7 @@ func run(repo, base, host string, explicitHost, explicitBase bool, port int, pub
 		CSVWriter:    csvWriter,
 		AgentMode:    agentMode,
 		SkillSyncs:   skillSyncs,
-		OpenProblems: openProblems,
+		OpenProblems: &review.OpenProblems{All: openProblems, Still: gate.stillOpen(openProblems)},
 		Emitter:      emitter,
 		ShutdownReq:  shutdownReq,
 		ShareWith:    token.guests.share,

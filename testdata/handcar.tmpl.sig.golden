@@ -1463,13 +1463,16 @@
 </article></dialog>{{end}}
 === openProblems ===
 {{if .OpenProblems}}
-<div class="skill-notice open-problems" role="status">
-  <div class="skill-notice-body">
-    <strong>Shown with open problems</strong>
+<div class="open-problems" role="status">
+  <details lvt-ignore-attrs>
+    <summary>{{len .OpenProblems}} open problem{{if ne (len .OpenProblems) 1}}s{{end}} in this document</summary>
     <ul>{{range .OpenProblems}}
       <li>{{.}}</li>{{end}}
     </ul>
-  </div>
+  </details>{{if not .Guest}}
+  <form method="POST" class="toast-dismiss-form">
+    <button type="submit" name="dismissOpenProblems" class="toast-dismiss" aria-label="Dismiss">{{template "iconClose14"}}</button>
+  </form>{{end}}
 </div>{{end}}
 === pastEndAnnotations ===
 {{if or (gt $.PastEndCount 0) $.PastEndHidden}}
