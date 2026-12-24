@@ -741,8 +741,8 @@ func goalQuestion(r *Run, g Goal) *review.QuestionSet {
 		rec := 0
 		steps = append(steps, review.QuestionStep{
 			ID: "run", Header: "Checks",
-			Prompt: "After each round of work, handcar will run these commands on this machine to check the goal: `" +
-				strings.Join(checks, "`, `") + "`. Run them?",
+			Prompt: "After each round of work, handcar will run these commands on this machine to check the goal. Run them?",
+			Shown:  shownCommands("", checks...),
 			Options: []review.QuestionOption{
 				{Label: runThem, Detail: "The work reaches you only when they pass."},
 				{Label: runNothing, Detail: "No command is run. You judge the work at the code review."},

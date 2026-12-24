@@ -3997,6 +3997,15 @@ dialog#files-drawer .file-row > .viewed-changed {
 .inline-comment .question-card > header { justify-content: flex-start; font-weight: 400; }
 .question-card.is-resolved { opacity: 0.7; border-left-color: var(--pico-muted-color); }
 .question-prompt { font-weight: 600; margin: 0.2rem 0 0.45rem; color: var(--text-strong); white-space: pre-line; }
+/* What the answer approves, word for word: it wraps, and nothing cuts it. */
+.question-shown { margin: 0 0 0.5rem; }
+.question-shown small { display: block; margin: 0.35rem 0 0.15rem; color: var(--text-muted); }
+.question-shown pre {
+  margin: 0 0 0.3rem; padding: 0.4rem 0.55rem; font-size: 0.78rem; line-height: 1.4;
+  white-space: pre-wrap; overflow-wrap: anywhere; color: var(--text-strong);
+  background: color-mix(in srgb, var(--accent) 6%, var(--surface));
+  border: 1px solid var(--pr-comment-bd); border-radius: 4px;
+}
 .question-hint { font-weight: 400; color: var(--pico-muted-color); }
 .question-options { display: flex; flex-direction: column; gap: 0.35rem; }
 .question-option-form, .question-inline { margin: 0; }

@@ -645,17 +645,21 @@ The goal and plan page does not ask about the run's settings when the answer is 
 
 ```
 Settings for this run:
-• Checks: handcar runs `go test ./...` after each round of work.
+• Checks: handcar runs the commands below after each round of work.
 • Dev stack: none.
 • Ticket: https://github.com/acme/app/issues/12 gets a note at each step.
 
 Go ahead?
+
+Checks
+  go test ./...
 ```
 
 - **Checks.** The commands in the goal run after each round of work. The card lists them, and approving the goal approves them. A goal you edit on the page gets a new card.
 - **Dev stack.** The run uses the stack you kept for the repository. With none found, no stack runs. A stack found in the repository is a command the repository chose, so the page asks about it once, and keeps your answer.
 - **Ticket.** A GitHub issue in the repository's own remote gets its note when you approve the page. Its state does not change until the work is merged, and then the issue is closed. An issue in another repository is still asked about, because a note there reaches people you may not know.
 - **A goal change** asks about its commands only when the new goal holds one the old goal did not. Otherwise it asks nothing.
+- **A command is always shown whole.** When a question is long, its card keeps a short line and links to the rest. A command that you approve, or a note that is posted for you, stays on the card word for word.
 - **Leave the card alone** and these stand.
 - **Ask me again** opens the page again with each question. What you answer is kept for the repository.
 - **An answer you gave on an earlier run wins** over a decision. The card then says "Kept from the last run here".

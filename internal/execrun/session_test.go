@@ -7,6 +7,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -393,7 +394,7 @@ func TestSession_HandOffAndNext(t *testing.T) {
 		}
 	}
 	// The reviewer is shown the commands that will run, on the "Done when" line.
-	if len(s.reviews.asked) != 1 || s.reviews.asked[0].FromLine != ParseGoal(s.read(goalFile)).DoneLine || s.reviews.asked[0].FromLine <= 5 || !strings.Contains(s.reviews.asked[0].Steps[0].Prompt, "`go test ./auth/...`, `make lint`") {
+	if len(s.reviews.asked) != 1 || s.reviews.asked[0].FromLine != ParseGoal(s.read(goalFile)).DoneLine || s.reviews.asked[0].FromLine <= 5 || !slices.Equal(shownTexts(s.reviews.asked[0]), []string{"go test ./auth/...", "make lint"}) {
 		t.Errorf("checks question = %+v", s.reviews.asked)
 	}
 }
@@ -712,7 +713,7 @@ func TestGate_ChangedCommandsAreAskedAgain(t *testing.T) {
 		t.Fatalf("stage %q hash %q err %v", r.Stage, r.GoalHash, err)
 	}
 	s.call(false) // resume: the review opens again
-	if n := len(s.reviews.asked); n != 2 || s.reviews.asked[1].ID == first || !strings.Contains(s.reviews.asked[1].Steps[0].Prompt, "make deploy") {
+	if n := len(s.reviews.asked); n != 2 || s.reviews.asked[1].ID == first || !slices.Contains(shownTexts(s.reviews.asked[1]), "make lint && make deploy") {
 		t.Fatalf("asked again = %+v", s.reviews.asked)
 	}
 	s.approve()

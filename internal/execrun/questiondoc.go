@@ -22,7 +22,8 @@ const (
 )
 
 // fitQuestions shortens each prompt in sets that is longer than maxPrompt and
-// writes the prompts in full to questionsFile. Only the answer options and the
+// writes the prompts in full to questionsFile. What an answer approves is in
+// Shown, not in the prompt, so it is never shortened. Only the answer options and the
 // card's id are what the run reads back, so a shorter prompt changes nothing
 // the run decides.
 func (d Deps) fitQuestions(r *Run, sets ...*review.QuestionSet) error {
@@ -37,7 +38,7 @@ func (d Deps) fitQuestions(r *Run, sets ...*review.QuestionSet) error {
 				continue
 			}
 			short := shortPrompt(s.Prompt)
-			doc.WriteString("## " + short + "\n\n" + asMarkdown(s.Prompt) + "\n\n" + answersMarkdown(*s))
+			doc.WriteString("## " + short + "\n\n" + asMarkdown(s.Prompt) + "\n\n" + shownMarkdown(*s) + answersMarkdown(*s))
 			s.Prompt, s.Doc = short, questionsDoc
 		}
 	}
@@ -45,6 +46,32 @@ func (d Deps) fitQuestions(r *Run, sets ...*review.QuestionSet) error {
 		return nil
 	}
 	return library.WriteFileAtomic(d.path(r, questionsFile), []byte("# Questions in full\n\n"+doc.String()), 0o600)
+}
+
+// shownMarkdown is the exact texts step s's answer approves.
+func shownMarkdown(s review.QuestionStep) string {
+	var b strings.Builder
+	for _, x := range s.Shown {
+		if x.Note != "" {
+			b.WriteString(x.Note + ":\n\n")
+		}
+		fence := "```"
+		for strings.Contains(x.Text, fence) {
+			fence += "`"
+		}
+		b.WriteString(fence + "\n" + x.Text + "\n" + fence + "\n\n")
+	}
+	return b.String()
+}
+
+// shownCommands is commands as a question shows them.
+func shownCommands(note string, commands ...string) []review.QuestionShown {
+	var out []review.QuestionShown
+	for _, c := range commands {
+		out = append(out, review.QuestionShown{Note: note, Text: c})
+		note = "" // it stands over the first
+	}
+	return out
 }
 
 // answersMarkdown lists step s's answers as the card shows them: each label,

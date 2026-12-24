@@ -129,13 +129,14 @@ func (d Deps) releaseAsk(ctx context.Context, r *Run, open bool) *review.Questio
 	if r.ReleaseCmd == "" {
 		return nil
 	}
-	prompt := "After the merge, release " + r.Name + " so the next pull request can use it? handcar runs this in a fresh clone of " + r.SendRemote + " at its default branch, once that holds this change: " + r.ReleaseCmd
+	prompt := "After the merge, release " + r.Name + " so the next pull request can use it? handcar runs the command in a fresh clone of the repository at its default branch, once that holds this change."
+	shown := append(shownCommands("Command", r.ReleaseCmd), shownCommands("Repository", r.SendRemote)...)
 	if r.ReleaseCheck != "" {
-		prompt += ". Then it waits until this succeeds: " + r.ReleaseCheck
+		shown = append(shown, shownCommands("Then handcar waits until this succeeds", r.ReleaseCheck)...)
 	}
 	id := releaseQ + "now-" + hashBytes([]byte(r.ID + "\x00" + r.Name + "\x00" + r.ReleaseCmd + "\x00" + r.ReleaseCheck))[:12]
 	return &review.QuestionSet{ID: id, File: r.mergeName(), NoWork: true, Kind: review.QuestionKindFile,
-		Steps: []review.QuestionStep{{ID: "now", Header: "Release", Prompt: prompt,
+		Steps: []review.QuestionStep{{ID: "now", Header: "Release", Prompt: prompt, Shown: shown,
 			Options: []review.QuestionOption{{Label: releaseIt}, {Label: releaseNotNow, Detail: "The run goes on to the next pull request without a release."}}}}}
 }
 

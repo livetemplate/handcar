@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -87,14 +88,14 @@ func TestRelease_OnlyAfterApproval(t *testing.T) {
 	}
 	var asked bool
 	for _, q := range s.reviews.asked {
-		if strings.HasPrefix(q.ID, releaseQ+"now-") && strings.Contains(q.Steps[0].Prompt, "pwd > "+mark) && strings.Contains(q.Steps[0].Prompt, client.SendRemote) {
+		if strings.HasPrefix(q.ID, releaseQ+"now-") && slices.Contains(shownTexts(q), "pwd > "+mark) && slices.Contains(shownTexts(q), client.SendRemote) {
 			asked = true
 		}
 	}
 	if !asked {
 		for _, q := range s.reviews.asked {
 			if strings.HasPrefix(q.ID, releaseQ) {
-				t.Logf("asked: %s", q.Steps[0].Prompt)
+				t.Logf("asked: %s, showing %q", q.Steps[0].Prompt, shownTexts(q))
 			}
 		}
 		t.Fatalf("the merge review does not ask to release, with the command and the remote %q", client.SendRemote)

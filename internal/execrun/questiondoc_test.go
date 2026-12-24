@@ -2,6 +2,7 @@ package execrun
 
 import (
 	"os"
+	"slices"
 	"strings"
 	"testing"
 	"unicode/utf8"
@@ -99,5 +100,55 @@ func TestFitQuestions_AtTheCodeReview(t *testing.T) {
 	}
 	if page := s.read(questionsFile); !strings.Contains(page, "- Another note with no line.") {
 		t.Errorf("the run's page = %q", page)
+	}
+}
+
+// shownTexts is what q's first question shows word for word.
+func shownTexts(q review.QuestionSet) []string {
+	var out []string
+	for _, x := range q.Steps[0].Shown {
+		out = append(out, x.Text)
+	}
+	return out
+}
+
+// What an answer approves stays on the card, whatever its length: a command
+// that runs, where it runs, and a note that is posted (#411).
+func TestFitQuestions_NeverHidesWhatIsApproved(t *testing.T) {
+	d := Deps{Store: newStore(t)}
+	long := strings.TrimSpace(strings.Repeat("go test ./pkg/one && ", 15)) + " true"
+	r := &Run{ID: "r-1", Input: "https://git.example/acme/app/issues/7"}
+	r.Name, r.SendRemote = "client", "https://git.example/"+strings.Repeat("deep/", 40)+"client.git"
+	r.ReleaseCmd, r.ReleaseCheck = long, long+" # published"
+	if err := os.MkdirAll(d.Store.Dir(r.ID), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	goal := "## Done when\n- `" + long + "` exits 0.\n\n## Must stay true\n- It works.\n"
+	g := ParseGoal(goal)
+	k := &kept{lines: []string{"• Checks: handcar runs the commands below after each round of work.", "• " + strings.Repeat("A long line. ", 30)}, shown: shownCommands("Checks", g.Checks()...)}
+	settings := k.question(r)
+	note := sendQuestion(r, stepStarted, nil, goalFile)
+	for name, tc := range map[string]struct {
+		q    *review.QuestionSet
+		want []string
+	}{
+		"the goal's checks": {checksQuestionFor(g), []string{long}},
+		"the settings":      {&settings, []string{long}},
+		"the release":       {d.releaseAsk(t.Context(), r, false), []string{r.ReleaseCmd, r.SendRemote, r.ReleaseCheck}},
+		"the ticket's note": {&note, []string{ticketNote(stepStarted, nil)}},
+	} {
+		if err := d.fitQuestions(r, tc.q); err != nil {
+			t.Fatal(err)
+		}
+		if err := review.ValidateQuestionSet(*tc.q); err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
+		if got := shownTexts(*tc.q); !slices.Equal(got, tc.want) {
+			t.Errorf("%s shows %q, want %q", name, got, tc.want)
+		}
+	}
+	// The page that holds a long question in full has them too.
+	if page, _ := os.ReadFile(d.path(r, questionsFile)); !strings.Contains(string(page), long) {
+		t.Errorf("the run's page lacks the command:\n%s", page)
 	}
 }
