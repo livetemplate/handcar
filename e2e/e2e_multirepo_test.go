@@ -30,7 +30,13 @@ func TestE2E_ExecTwoRepos(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	tools := t.TempDir()
+	// A short path: the release question names it twice, and a card shortens a
+	// question that is over a length.
+	tools, err := os.MkdirTemp("", "t")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(tools) })
 	remotes := map[string]string{}
 	for _, name := range []string{"client", "app"} {
 		repo := filepath.Join(ws, name)
