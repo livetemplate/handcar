@@ -67,6 +67,9 @@ func runExplain(args []string) error {
 	if err != nil {
 		return err
 	}
+	if err := holdWording(os.Stderr, dir, library.ExplainText, []string{"walkthrough"}, explainPieces(exps)); err != nil {
+		return err
+	}
 	steps := 0
 	vs := make([]any, len(exps))
 	for i := range exps {
@@ -77,7 +80,6 @@ func runExplain(args []string) error {
 		return fmt.Errorf("append explanations: %w", err)
 	}
 	fmt.Printf("submitted %d explanation(s), %d step(s)\n", len(exps), steps)
-	checkAgentText(os.Stderr, library.ExplainText, explainPieces(exps))
 	return nil
 }
 

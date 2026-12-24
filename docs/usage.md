@@ -859,11 +859,14 @@ shows them:
   suggestion or quiz question gets its own skill from the first one. The skills are
   `learned-agent-replies`, `learned-suggestions` and `learned-quiz-questions`, each
   extending `learned-writing`, so they never apply to your docs. Each snapshot tells
-  your agent which skills to load before writing each kind. `handcar reply`,
-  `suggest` and `quiz` check what the agent sent and show it any findings, after
-  posting. The built-in checks (filler words, sentence length, weasel words) don't
-  run on this text, because they're tuned for documents, and a suggestion's proposed
-  text is checked as part of its file.
+  your agent which skills to load before writing each kind.
+- **handcar checks the agent's text before you see it.** It runs your own checks, and
+  looks for stock phrases, passive sentences that hide who acts, and a bare "this is".
+  When it finds one, the agent has to look at the wording once and send the text again.
+  The second try is always posted. A question the agent asks in its own chat, which
+  handcar copies to the page, is not checked. The built-in checks (filler words, sentence length,
+  weasel words) don't run on this text, because they're tuned for documents. A
+  suggestion's proposed text is checked as part of its file.
 - The tab's **Tell agents to use these skills** switch removes the block and the hook
   (and puts them back), and its pills say where each went. Both also go away when you
   have no learned skills left.
