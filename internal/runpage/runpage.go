@@ -307,6 +307,7 @@ type askStep struct {
 	ID, Prompt string
 	Multi      bool
 	Options    []askOption
+	Shown      []rq.QuestionShown
 }
 
 type askOption struct {
@@ -434,7 +435,7 @@ func (s *Server) view(run *execrun.Run, name string, now review, live bool, prob
 		if q, ok := s.Store.PendingQuestion(run.ID); ok {
 			v.QuestionID, v.ChatAsk, v.InChat = q.ID, execrun.ChatQuestion(q.ID), run.InSession
 			for _, st := range q.Steps {
-				as := askStep{ID: st.ID, Prompt: st.Prompt, Multi: st.Multi}
+				as := askStep{ID: st.ID, Prompt: st.Prompt, Multi: st.Multi, Shown: st.Shown}
 				for i, o := range st.Options {
 					as.Options = append(as.Options, askOption{o.Label, o.Detail, st.Recommended != nil && *st.Recommended == i})
 				}

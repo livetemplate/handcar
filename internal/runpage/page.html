@@ -120,7 +120,7 @@ header.bar.rp-bar{flex-wrap:nowrap}
 <form class="ask" method="POST" action="/_run/answer" data-key="ask-{{.QuestionID}}" lvt-ignore lvt-form:no-intercept>
 <input type="hidden" name="id" value="{{.QuestionID}}">
 {{range .Ask}}<p class="question-prompt">{{.Prompt}}{{if .Multi}} <small class="question-hint">Pick any.</small>{{end}}</p>
-<div class="question-options">
+{{with .Shown}}<div class="question-shown">{{range .}}{{with .Note}}<small>{{.}}</small>{{end}}<pre>{{.Text}}</pre>{{end}}</div>{{end}}<div class="question-options">
 {{$step := .}}{{range .Options}}<label class="question-option{{if .Recommended}} is-recommended{{end}}"><input type="{{if $step.Multi}}checkbox{{else}}radio{{end}}" name="s:{{$step.ID}}" value="{{.Label}}"><span class="question-box{{if not $step.Multi}} is-radio{{end}}" aria-hidden="true"></span><span class="question-option-label">{{.Label}}</span>{{if .Recommended}}<span class="question-rec">Recommended</span>{{end}}{{with .Detail}}<span class="question-option-detail">{{.}}</span>{{end}}</label>
 {{end}}<div class="question-other"><label class="question-option-label" for="t-{{.ID}}">Something else</label><textarea id="t-{{.ID}}" name="t:{{.ID}}" placeholder="Your answer"></textarea></div>
 </div>

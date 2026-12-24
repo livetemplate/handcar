@@ -164,7 +164,8 @@ func sendQuestion(r *Run, step string, links []string, file string) review.Quest
 	}
 	return review.QuestionSet{ID: sendQuestionID(r, step), File: file, NoWork: true, Kind: review.QuestionKindFile,
 		Steps: []review.QuestionStep{{ID: "send", Header: "Ticket",
-			Prompt:  "When you approve this page, update " + r.Input + ": move it to the state mapped for \"" + stepNames[step] + "\", and post this note: «" + note + "» Send it?",
+			Prompt:  "When you approve this page, update " + r.Input + ": move it to the state mapped for \"" + stepNames[step] + "\", and post the note below. Send it?",
+			Shown:   []review.QuestionShown{{Note: "Note", Text: note}},
 			Options: []review.QuestionOption{{Label: ticketSend}, {Label: ticketSkip, Detail: "The ticket is left as it is at this step."}}}}}
 }
 

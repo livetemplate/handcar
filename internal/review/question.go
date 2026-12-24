@@ -159,6 +159,15 @@ type QuestionStep struct {
 	// Doc is a page of the run, such as /_run/questions, that holds what a
 	// short prompt leaves out. The card links to it.
 	Doc string `json:"doc,omitempty"`
+	// Shown is the exact text the answer approves: a command that will run, a
+	// note that will be posted. The card has it whole, whatever its length.
+	Shown []QuestionShown `json:"shown,omitempty"`
+}
+
+// QuestionShown is one such text, with what it is.
+type QuestionShown struct {
+	Note string `json:"note,omitempty"`
+	Text string `json:"text"`
 }
 
 // QuestionOption is one choice of a step.
@@ -272,6 +281,11 @@ func ValidateQuestionSet(s QuestionSet) error {
 		}
 		if st.Doc != "" && !runDocRE.MatchString(st.Doc) {
 			return fmt.Errorf("%s: \"doc\" %q must be a page of the run, such as /_run/questions", where, st.Doc)
+		}
+		for j, x := range st.Shown {
+			if x.Text == "" {
+				return fmt.Errorf("%s: \"shown\" %d has no \"text\"", where, j+1)
+			}
 		}
 		// A digest's one question may have a single option: its entries are
 		// the other choices.

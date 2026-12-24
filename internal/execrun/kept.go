@@ -39,6 +39,7 @@ type kept struct {
 	stack  string // the stack's command, or "" for none
 	ticket string // keptSend or keptSkip; "" with no ticket
 	lines  []string
+	shown  []review.QuestionShown // the commands the lines speak of
 	// decided is set when some answer is handcar's decision, not one the
 	// reviewer gave on an earlier run.
 	decided bool
@@ -75,7 +76,8 @@ func (d Deps) keptFor(ctx context.Context, r *Run, g Goal, plan string) *kept {
 			// The reviewer approves these commands by approving the goal, and
 			// the card lists them. A goal edited on the page is another card.
 			k.decided = k.decided || slices.ContainsFunc(checks, func(c string) bool { return !slices.Contains(s.Checks, c) })
-			k.lines = append(k.lines, "• Checks: handcar runs `"+strings.Join(checks, "`, `")+"` after each round of work.")
+			k.lines = append(k.lines, "• Checks: handcar runs the commands below after each round of work.")
+			k.shown = append(k.shown, shownCommands("Checks", checks...)...)
 		}
 	}
 	if r.M3 {
@@ -90,7 +92,8 @@ func (d Deps) keptFor(ctx context.Context, r *Run, g Goal, plan string) *kept {
 			k.lines = append(k.lines, "• Dev stack: none.")
 		} else {
 			k.stack = stack
-			k.lines = append(k.lines, "• Dev stack: the change is tried in `"+stack+"` before the code review.")
+			k.lines = append(k.lines, "• Dev stack: the change is tried in the stack below before the code review.")
+			k.shown = append(k.shown, shownCommands("Dev stack", stack)...)
 		}
 	}
 	if _, key, ok := d.tracker(r); ok {
@@ -161,9 +164,14 @@ func (k *kept) question(r *Run) review.QuestionSet {
 	if k.decided {
 		head, keep = "Settings for this run:", keptGoAhead
 	}
-	return review.QuestionSet{ID: keptQuestion + hashBytes([]byte(r.ID + "\n" + strings.Join(k.lines, "\n")))[:10], File: approvalFile, NoWork: true, Kind: review.QuestionKindFile, Level: review.LevelLow,
+	shows := r.ID + "\n" + strings.Join(k.lines, "\n")
+	for _, x := range k.shown {
+		shows += "\x00" + x.Note + "\x00" + x.Text
+	}
+	return review.QuestionSet{ID: keptQuestion + hashBytes([]byte(shows))[:10], File: approvalFile, NoWork: true, Kind: review.QuestionKindFile, Level: review.LevelLow,
 		Steps: []review.QuestionStep{{ID: "keep", Header: "Settings",
 			Prompt: head + "\n" + strings.Join(k.lines, "\n") + "\n\n" + keep + "?",
+			Shown:  k.shown,
 			Options: []review.QuestionOption{
 				{Label: keep},
 				{Label: keptAsk, Detail: "The page opens again with each question."},

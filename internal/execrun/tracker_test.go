@@ -82,7 +82,7 @@ func TestTracker_StepOnlyAfterApproval(t *testing.T) {
 		case strings.HasPrefix(q.ID, mapQuestion):
 			mapQ = len(q.Steps) == 3 && q.Steps[0].Options[0].Label == "in progress" && q.Steps[1].Options[0].Label == "needs review" && q.Steps[2].Options[0].Label == "closed"
 		case strings.HasPrefix(q.ID, besideQuestion+"ticket-started-"):
-			sendQ = strings.Contains(q.Steps[0].Prompt, "«handcar: work on this has started.")
+			sendQ = len(q.Steps[0].Shown) == 1 && strings.HasPrefix(q.Steps[0].Shown[0].Text, "handcar: work on this has started.")
 		}
 	}
 	if !mapQ || !sendQ {

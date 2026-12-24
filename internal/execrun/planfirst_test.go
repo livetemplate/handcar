@@ -3,6 +3,7 @@ package execrun
 import (
 	"errors"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -123,7 +124,7 @@ func TestGoalProposal_NeedsApproval(t *testing.T) {
 		}
 	}
 	q := s.reviews.asked[len(s.reviews.asked)-1]
-	if !strings.Contains(q.Steps[0].Prompt, "test -f other.txt") || strings.Split(s.read(changeFile), "\n")[q.FromLine-1] != "## Done when" {
+	if !slices.Equal(shownTexts(q), []string{"test -f other.txt"}) || strings.Split(s.read(changeFile), "\n")[q.FromLine-1] != "## Done when" {
 		t.Errorf("the new command is not asked about on its line: %+v", q)
 	}
 

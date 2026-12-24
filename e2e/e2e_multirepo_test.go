@@ -30,13 +30,7 @@ func TestE2E_ExecTwoRepos(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// A short path: the release question names it twice, and a card shortens a
-	// question that is over a length.
-	tools, err := os.MkdirTemp("", "t")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = os.RemoveAll(tools) })
+	tools := t.TempDir()
 	remotes := map[string]string{}
 	for _, name := range []string{"client", "app"} {
 		repo := filepath.Join(ws, name)
@@ -86,7 +80,7 @@ esac
 	// client is released by a command the reviewer gave on an earlier run,
 	// kept for the repository. It records where it ran.
 	released := filepath.Join(tools, "released-client")
-	release := "pwd > " + released
+	release := "pwd > " + released + " && : " + strings.Repeat("a long release command ", 13) // over what a prompt may hold
 	keepRepo(t, e.repo, remotes["client"], "release", release)
 	e.sendsByPR(remotes["client"])
 	e.sendsByPR(remotes["app"])
@@ -232,8 +226,16 @@ esac
 		t.Fatalf("no release question on the merge review: %v%s", err, diag())
 	}
 	var card string
-	if err := chromedp.Run(p.ctx, chromedp.Text(releaseCard, &card, chromedp.ByQuery)); err != nil || !strings.Contains(card, release) || !strings.Contains(card, "fresh clone of "+remotes["client"]) {
+	if err := chromedp.Run(p.ctx, chromedp.Text(releaseCard, &card, chromedp.ByQuery)); err != nil || !strings.Contains(card, strings.TrimSpace(release)) || !strings.Contains(card, remotes["client"]) {
 		t.Errorf("the release question does not show the command and where it runs: %q %v%s", card, err, diag())
+	}
+	phoneWidth(t, p, diag)
+	if evalInt(t, p, `(() => { const c = document.querySelector('`+releaseCard+`'); const pre = [...c.querySelectorAll('.question-shown pre')]; return pre.length === 2 && pre.every(e => e.scrollWidth <= e.clientWidth && e.scrollHeight <= e.clientHeight + 2 && e.getBoundingClientRect().right <= innerWidth) ? 1 : 0; })()`) != 1 {
+		t.Errorf("on a phone the command is cut, or wider than the screen%s", diag())
+	}
+	captureShot(t, p.ctx, "release-command")
+	if err := chromedp.Run(p.ctx, chromedp.EmulateReset()); err != nil {
+		t.Fatal(err)
 	}
 	if _, err := os.Stat(released); err == nil {
 		t.Fatal("released before the approval")

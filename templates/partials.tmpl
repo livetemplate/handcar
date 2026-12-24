@@ -774,6 +774,7 @@
   </div>
   {{- end}}
   <p class="question-prompt">{{.Step.Prompt}}{{with .Step.Doc}} <a href="{{.}}" class="question-doc">Read it in full</a>{{end}}{{if .Step.Multi}} <small class="question-hint">Pick any.</small>{{end}}</p>
+  {{- template "questionShown" .Step}}
   <div class="question-options">
     {{- range .Options}}
     <form method="POST" class="question-option-form"><input type="hidden" name="set" value="{{$card.ID}}"><input type="hidden" name="step" value="{{$card.Step.ID}}"><input type="hidden" name="choice" value="{{.Index}}"><button type="submit" name="pickQuestionOption" class="question-option{{if .Recommended}} is-recommended{{end}}{{if .Picked}} is-picked{{end}}"{{if $card.Step.Multi}} aria-pressed="{{if .Picked}}true{{else}}false{{end}}"{{end}}>{{if $card.Step.Multi}}<span class="question-box" aria-hidden="true"></span>{{end}}<span class="question-option-label">{{.Label}}</span>{{if .Recommended}}<span class="question-rec">Recommended</span>{{end}}{{if .Detail}}<span class="question-option-detail">{{.Detail}}</span>{{end}}</button></form>
@@ -829,6 +830,11 @@
 </div>
 {{- end}}
 {{end}}
+
+{{/* questionShown — the exact text a question's answer approves, such as a
+     command that will run: whole and word for word, never shortened. Called
+     with the QuestionStep as `.`. */}}
+{{define "questionShown"}}{{with .Shown}}<div class="question-shown">{{range .}}{{with .Note}}<small>{{.}}</small>{{end}}<pre>{{.Text}}</pre>{{end}}</div>{{end}}{{end}}
 
 {{/* replyForm — the #149 reviewer reply form, shared by every card that takes a
      reply (comment, suggestion, simple comment, external annotation). Called with the

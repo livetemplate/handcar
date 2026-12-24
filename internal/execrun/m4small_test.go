@@ -149,7 +149,7 @@ func TestGoalChange_ShownAgainstTheApprovedGoal(t *testing.T) {
 		if r.Stage != StageGoalChange || !strings.Contains(page, "+ Must stay true: The first file may change") || !strings.Contains(page, "+ Done when: `true`") {
 			t.Errorf("kept %v: stage %q, the loosened lines are not shown as changes:\n%s", kept, r.Stage, page)
 		}
-		if q := s.reviews.asked[len(s.reviews.asked)-1]; !strings.Contains(q.Steps[0].Prompt, "`true`") {
+		if q := s.reviews.asked[len(s.reviews.asked)-1]; !slices.Equal(shownTexts(q), []string{"true"}) {
 			t.Errorf("kept %v: the new command is not asked about: %+v", kept, q)
 		}
 		if kept && !strings.Contains(s.read(goalFile), "`a.txt` stays as it is") {

@@ -3,6 +3,7 @@ package execrun
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 
@@ -76,7 +77,7 @@ func TestKept_DecidedWhenNothingKept(t *testing.T) {
 	if card == nil || askedWith(s, checksQuestion) != nil {
 		t.Fatalf("the page asked %+v", s.reviews.asked)
 	}
-	if p := card.Steps[0].Prompt; !strings.Contains(p, "Settings for this run") || !strings.Contains(p, "test -f done.txt") || card.Level != review.LevelLow {
+	if p := card.Steps[0].Prompt; !strings.Contains(p, "Settings for this run") || !slices.Equal(shownTexts(*card), []string{"test -f done.txt"}) || card.Level != review.LevelLow {
 		t.Errorf("the card: level %q, prompt %q", card.Level, p)
 	}
 	s.approvePage(approvalFile)
