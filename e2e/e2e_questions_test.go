@@ -3,6 +3,7 @@
 package e2e
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"os"
@@ -57,7 +58,10 @@ func waitQuestions(t *testing.T, p *runningPrereview, what string, ok func([]rev
 func tapIn(t *testing.T, p *runningPrereview, sel, what string, diag func() string) {
 	t.Helper()
 	waitLive(t, p, what, diag)
-	if err := chromedp.Run(p.ctx,
+	// Bounded: a control that never shows fails this test, not the whole suite.
+	ctx, cancel := context.WithTimeout(p.ctx, 30*time.Second)
+	defer cancel()
+	if err := chromedp.Run(ctx,
 		chromedp.WaitVisible(sel, chromedp.ByQuery),
 		chromedp.Evaluate(`document.querySelector(`+jsQuote(sel)+`).scrollIntoView({block: 'center'}), true`, nil),
 		chromedp.Click(sel, chromedp.ByQuery),

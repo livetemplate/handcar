@@ -243,10 +243,7 @@ esac
 	if c, _ := os.ReadFile(calls); strings.Contains(string(c), "pr merge") {
 		t.Fatal("merged before the approval")
 	}
-	tapIn(t, p, releaseCard+` .question-option-form:nth-of-type(1) button[name='pickQuestionOption']`, "release it", diag)
-	if err := chromedp.Run(p.ctx, chromedp.WaitVisible(releaseCard+`.is-sent`, chromedp.ByQuery)); err != nil {
-		t.Fatalf("not sent: %v%s", err, diag())
-	}
+	tapUntil(t, p, releaseCard+` .question-option-form:nth-of-type(1) button[name='pickQuestionOption']`, `!!document.querySelector('`+releaseCard+`.is-sent')`, "release it", diag)
 	e.end(p, "approveAndEnd", execrun.ReviewApproved, diag)
 	out = e.exec("next", e.id)
 	// Released in a fresh clone of the remote, after the merge, and the other

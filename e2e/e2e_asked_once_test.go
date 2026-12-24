@@ -172,6 +172,9 @@ func phoneWidth(t *testing.T, p *runningPrereview, diag func() string) {
 func tapUntil(t *testing.T, p *runningPrereview, sel, done, what string, diag func() string) {
 	t.Helper()
 	for try := 0; try < 5; try++ {
+		if try > 0 && evalInt(t, p, `(`+done+`) ? 1 : 0`) == 1 {
+			return // the last tap took effect late, and its control can be gone
+		}
 		tapIn(t, p, sel, what, diag)
 		ctx, cancel := context.WithTimeout(p.ctx, 3*time.Second)
 		err := chromedp.Run(ctx, chromedp.Poll(done, nil, chromedp.WithPollingInterval(50*time.Millisecond)))
