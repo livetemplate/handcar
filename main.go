@@ -79,6 +79,9 @@ var reviewName string
 // copyOf is --copy-of: the folder the reviewed one is a copy of.
 var copyOf string
 
+// proxyPort is --proxy-port: the port of the live site's proxy, 0 for a free one.
+var proxyPort int
+
 // asIs is --as-is: open a document with none of the checks of documentGate.
 var asIs bool
 
@@ -384,6 +387,7 @@ func main() {
 	external := flag.String("external", "", "annotate a live local website: reverse-proxies this http(s):// URL and overlays the region-annotation UI. With a [path] the session also reviews that path, and the header switches between the files and the live site. Without one it is live-only and requires --out.")
 	out := flag.String("out", "", "directory to create the annotation store under (its .handcar/ holds comments.csv). Defaults to the review path; required with --external and no path. The resolved store is printed as the STORE line.")
 	port := flag.Int("port", 0, "TCP port to listen on (0 = random free port)")
+	flag.IntVar(&proxyPort, "proxy-port", 0, "TCP port of the live site's proxy (0 = random free port). Fix it when the site lists the origins it accepts: a new port at each launch is a new origin")
 	publicURL := flag.String("public-url", names.Env("PUBLIC_URL"), "the URL a browser outside this machine uses to reach the review, e.g. a sandbox proxy's https://vm.exe.xyz:4799 (also HANDCAR_PUBLIC_URL). Printed as READY and allowed as a WebSocket origin; the bind port defaults to its port. The bind address is unchanged: widen it with --host")
 	host := flag.String("host", "127.0.0.1", "host/IP to bind on. Unset on a remote (SSH) box, handcar binds the VPN address the SSH session came in on, so a phone can reach it without exposing it publicly; over a LAN or a public address, and locally, it stays 127.0.0.1. Pass an explicit value to override.")
 	agent := flag.Bool("agent", false, "run under a coding agent: stream the review queue as JSON events (consume with `handcar watch`); shows the Queue (Pause/Resume) + End session UI")
@@ -549,6 +553,10 @@ func main() {
 
 	if draft && asIs {
 		slog.Error("--draft checks the document before it opens, and --as-is does not check it: pass one of them")
+		os.Exit(2)
+	}
+	if err := checkProxyPortFlag(proxyPort, *port, *noExternal); err != nil {
+		slog.Error("fatal", "err", err)
 		os.Exit(2)
 	}
 	pubURL, listenPort, err := resolvePublicURL(*publicURL, *port, explicitPort, *external != "")

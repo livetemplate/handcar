@@ -14,6 +14,7 @@ import (
 	"os/signal"
 	"path"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -215,6 +216,8 @@ func run(repo, base, host string, explicitHost, explicitBase bool, port int, pub
 			return err
 		}
 		proxy.set(srv)
+	} else if err := proxyPortFree(bindHost); err != nil {
+		return err // a live site can still join, and must find its port then
 	}
 
 	// A bad timing in .handcar.yml must not stop a review: say so and go on
@@ -739,13 +742,14 @@ func parseExternalURL(externalURL string) (*url.URL, error) {
 }
 
 // startProxy serves the reverse proxy for an --external target and returns it
-// with its base URL. The proxy gets its OWN origin (a random port on the same
-// bind host) so the framed app's root-relative URLs resolve against the proxy
-// root. It is bound before the UI renders, which iframes it.
+// with its base URL. The proxy gets its OWN origin (its own port on the same
+// bind host, random without --proxy-port) so the framed app's root-relative
+// URLs resolve against the proxy root. It is bound before the UI renders, which
+// iframes it.
 func startProxy(target *url.URL, bindHost string, token launchToken) (*http.Server, string, error) {
-	proxyLn, err := net.Listen("tcp", net.JoinHostPort(bindHost, "0"))
+	proxyLn, err := listenProxy(bindHost)
 	if err != nil {
-		return nil, "", fmt.Errorf("listen proxy: %w", err)
+		return nil, "", err
 	}
 	proxyBaseURL := fmt.Sprintf("http://%s:%d/", bindHost, proxyLn.Addr().(*net.TCPAddr).Port)
 	// The proxy forwards the browser's cookies and auth headers to the target,
@@ -758,6 +762,45 @@ func startProxy(target *url.URL, bindHost string, token launchToken) (*http.Serv
 		}
 	}()
 	return proxySrv, proxyBaseURL, nil
+}
+
+// listenProxy opens the proxy's port. It never falls back from a port the user
+// chose: the site would refuse the origin they did not expect.
+func listenProxy(bindHost string) (net.Listener, error) {
+	ln, err := net.Listen("tcp", net.JoinHostPort(bindHost, strconv.Itoa(proxyPort)))
+	switch {
+	case err != nil && proxyPort != 0:
+		return nil, fmt.Errorf("--proxy-port %d can't be used on %s: %w; stop what uses it, or pass another port", proxyPort, bindHost, err)
+	case err != nil:
+		return nil, fmt.Errorf("listen proxy: %w", err)
+	}
+	return ln, nil
+}
+
+// proxyPortFree reports a --proxy-port that is taken, before the live site is
+// up and startProxy needs it.
+func proxyPortFree(bindHost string) error {
+	if proxyPort == 0 {
+		return nil
+	}
+	ln, err := listenProxy(bindHost)
+	if err != nil {
+		return err
+	}
+	return ln.Close()
+}
+
+// checkProxyPortFlag refuses a --proxy-port that can never work.
+func checkProxyPortFlag(proxyPort, port int, noExternal bool) error {
+	switch {
+	case proxyPort < 0 || proxyPort > 65535:
+		return fmt.Errorf("--proxy-port %d: want a port from 1 to 65535, or 0 for a random free one", proxyPort)
+	case proxyPort != 0 && proxyPort == port:
+		return fmt.Errorf("--proxy-port and --port are both %d: the live site needs a port of its own", port)
+	case proxyPort != 0 && noExternal:
+		return errors.New("--proxy-port is for the live site, and --no-external leaves it out: pass one of them")
+	}
+	return nil
 }
 
 func serveBytes(contentType string, body []byte) http.HandlerFunc {

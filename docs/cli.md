@@ -99,6 +99,22 @@ separate origin the UI iframes. Both bind the same `--host`, so both are reachab
 the private network on a remote box. Stdout gains an extra `PROXY <url>` line (the proxy origin) after
 the `ALT` lines and before `REPO`/`STORE`; `READY` is still the UI url.
 
+#### Keep the proxy's port
+
+The proxy's port is new at each launch, and so is the origin the site sees. A site
+that lists the origins it accepts then answers form posts and WebSockets with 403.
+Give the proxy a fixed port, and add that origin to the site's list once:
+
+```bash
+handcar --external http://localhost:5173 --proxy-port 4801 --out ./review
+```
+
+`--proxy-port` sets the proxy's port, and `--port` sets the review page's. They must
+differ. When the port is taken, handcar stops and says so. `--replace` frees the old
+review's port first, so the same command works again.
+
+#### Files and the live site together
+
 Pass a path as well and one session reviews both: the path as usual, and the live
 site behind the header's **Live** toggle (or <kbd>l</kbd>). The two
 share one store and one queue, so the agent reads a box on the page and a comment on
@@ -200,6 +216,7 @@ Full event-schema and comment-field docs: [skill/reference.md](../skill/referenc
 |---|---|---|
 | `--base <ref>` | `HEAD` | Git ref to diff against: `HEAD~1`, `main`, `origin/master`, a tag, a SHA — any rev-spec. **Git mode only** (ignored for a non-git dir / single file). |
 | `--port <n>` | `0` | TCP port; `0` = OS-assigned random free port. |
+| `--proxy-port <n>` | `0` | TCP port of the live site's proxy; `0` = random free port. A port that is taken stops the launch. See [Keep the proxy's port](#keep-the-proxys-port). |
 | `--name <text>` | the session's title | A short name for the review, first on the toolbar on a desktop and at the start of the tab's title, so several open reviews are told apart. Without it, a review launched from Claude Code uses that session's title (its `/rename` name, else Claude's own), and any other review uses the folder's or file's name. |
 | `--host <ip>` | `127.0.0.1` | Bind address — see [Binding](#binding--remote-access). |
 | `--public-url <url>` | — | The URL a browser outside this machine uses, such as a sandbox proxy's `https://vm.exe.xyz:4799`. Printed as `READY` and allowed as a WebSocket origin; the bind port defaults to the URL's port. Doesn't change the bind address, and can't be combined with `--external`. See [Behind a proxy or in a sandbox](#behind-a-proxy-or-in-a-sandbox). |
@@ -1483,7 +1500,7 @@ Per sandbox:
 | GitHub Codespaces | `handcar --agent --port 4799 --public-url https://$CODESPACE_NAME-4799.$GITHUB_CODESPACES_PORT_FORWARDING_DOMAIN` | Forwarded ports are private to you by default. |
 
 `--external` can't run behind a one-port proxy: it serves the live site from a
-second, random port. handcar refuses `--external` with `--public-url`.
+second port. handcar refuses `--external` with `--public-url`.
 
 ## Environment
 
