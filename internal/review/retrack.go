@@ -110,7 +110,7 @@ func recaptureAnchors(comments []Comment, placed []int, diff *gitdiff.FileDiff) 
 		if c.ToLine > len(lines) {
 			continue
 		}
-		snippet := c.Anchor.Snippet
+		snippet, section := c.Anchor.Snippet, c.Anchor.Section
 		c.Anchor = captureAnchor(diff, c.FromLine, c.ToLine, c.Side)
 		if c.IsTextLevel() && c.FromLine == c.ToLine {
 			r := []rune(lines[c.FromLine-1])
@@ -118,8 +118,9 @@ func recaptureAnchors(comments []Comment, placed []int, diff *gitdiff.FileDiff) 
 				snippet = string(r[c.FromCol:c.ToCol])
 			}
 		}
-		c.Anchor.Snippet = snippet
+		c.Anchor.Snippet, c.Anchor.Section = snippet, section
 		c.AnchorStatus = anchorOK
+		refreshSection(diff, c)
 	}
 }
 

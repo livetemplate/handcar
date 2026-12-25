@@ -75,6 +75,9 @@ type CommentAnchor struct {
 	// reviewer pointed, so the preview can show it. Zero when the comment
 	// was made by tapping a block or in the source view.
 	Box Area `json:"box,omitzero"`
+	// Section is set on a comment on a whole section (section.go), whose lines
+	// are the heading's.
+	Section *SectionRef `json:"section,omitempty"`
 }
 
 // Empty reports whether there is nothing to re-locate against (legacy
@@ -117,6 +120,9 @@ func relocateComments(comments []Comment, file string, diff *gitdiff.FileDiff) b
 			continue
 		}
 		if relocate(diff, &comments[i]) {
+			changed = true
+		}
+		if refreshSection(diff, &comments[i]) {
 			changed = true
 		}
 	}

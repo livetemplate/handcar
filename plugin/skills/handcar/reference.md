@@ -496,6 +496,10 @@ mirrors the CSV columns minus the opaque `anchor` and `resolved`).
   it: a box or a group by its label (`Database`), an arrow or a message as
   `Web server → Database: reads`. `from_line` is the line of the diagram's source that
   draws it. When the range is the whole diagram, find the part by its name.
+  A comment on a whole section of a Markdown document has `section`: `{"heading", "level",
+  "path": [the headings it is under], "from_line", "to_line"}`. The comment's own
+  `from_line` and `to_line` are the heading's; `section` holds all lines of the section now,
+  subsections included.
   Rendered-Markdown ("block") selections anchor at line level (`from_col==to_col==0`)
   with the phrase in `text`. Apply the body to that range/phrase.
 - `file` — applies to the whole file. `from_line`/`to_line` are `0` and `side`/`anchor`/

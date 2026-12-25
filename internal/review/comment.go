@@ -208,6 +208,8 @@ func (c Comment) Snippet() string {
 	switch {
 	case c.IsTextLevel():
 		return c.Anchor.Snippet
+	case c.IsSection():
+		return c.Anchor.Section.Heading
 	case c.Source != nil: // an import whose quote wasn't found (#209): the text it was on
 		return c.Source.Quote
 	}
@@ -263,6 +265,9 @@ func (c Comment) LineSpan() string {
 	}
 	if c.IsFileLevel() {
 		return "file"
+	}
+	if c.IsSection() {
+		return "section " + lineSpan(c.FromLine, c.Anchor.Section.To)
 	}
 	if c.IsTextLevel() {
 		// Rendered-origin (Preview) text comments carry no source columns

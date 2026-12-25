@@ -128,6 +128,9 @@ func (c *HandcarController) addCommentBody(state HandcarState, body string) (Han
 	// if this selection came from one (SelectBlock; an edit reloads it).
 	anchor := captureAnchor(state.CurrentDiff, from, to, state.SelectionSide)
 	anchor.Box = state.SelectionArea
+	if state.CommentMode == commentModeSection {
+		anchor.Section = sectionAt(state.CurrentDiff, from, to)
+	}
 
 	// Re-anchor mode: the user picked a NEW location for an outdated
 	// comment. Re-point it and re-capture its anchor at the chosen
@@ -143,12 +146,16 @@ func (c *HandcarController) addCommentBody(state HandcarState, body string) (Han
 			state.Comments[idx].Side = state.SelectionSide
 			state.Comments[idx].Anchor = anchor
 			state.Comments[idx].AnchorStatus = anchorOK
-			setPhrase(&state.Comments[idx], state.SelectionText)
+			phrase := state.SelectionText
+			if state.CommentMode == commentModeSection {
+				phrase = "" // there it is the heading
+			}
+			setPhrase(&state.Comments[idx], phrase)
 			if err := c.persist(state.Comments); err != nil {
 				state.Comments[idx] = prev
 				return state, fmt.Errorf("persist re-anchor: %w", err)
 			}
-			state.SelectionText = ""
+			state.CommentMode, state.SelectionText = "", ""
 			state.SelectionAnchor = 0
 			state.SelectionEnd = 0
 			state.SelectionSide = ""
@@ -231,6 +238,7 @@ func (c *HandcarController) addCommentBody(state HandcarState, body string) (Han
 		return state, fmt.Errorf("persist comment: %w", err)
 	}
 
+	state.CommentMode, state.SelectionText = "", "" // a section's box is done
 	state.SelectionAnchor = 0
 	state.SelectionEnd = 0
 	state.SelectionSide = ""
@@ -571,6 +579,10 @@ func (c *HandcarController) EditComment(state HandcarState, ctx *livetemplate.Co
 		state.SelectionAnchor = 0
 		state.SelectionEnd = 0
 		state.SelectionSide = ""
+	case cm.IsSection():
+		state.CommentMode, state.SelectionText = commentModeSection, cm.Anchor.Section.Heading
+		state.SelectionAnchor, state.SelectionEnd, state.SelectionSide = cm.FromLine, cm.ToLine, cm.Side
+		state.SelectionArea = Area{}
 	case cm.IsTextLevel() && cm.Anchor.Snippet != "":
 		state.CommentMode = commentKindText // the phrase stays with the comment
 		state.SelectionText = cm.Anchor.Snippet

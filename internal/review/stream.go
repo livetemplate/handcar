@@ -290,6 +290,9 @@ type StreamComment struct {
 	// on — essential for rendered-view (Preview) comments, which anchor at
 	// line level (no columns) so the phrase is the only sub-line signal.
 	Text string `json:"text,omitempty"`
+	// Section is set on a comment on a whole section of a document: from_line
+	// and to_line are its heading's, and Section says what is under it now.
+	Section *StreamSection `json:"section,omitempty"`
 	// Thread is the #149 conversation on this comment: the agent's prior replies
 	// and the reviewer's follow-ups, oldest first. Present when non-empty so the
 	// agent has the full exchange — and can tell a fresh comment (no thread) from a
@@ -310,6 +313,16 @@ type StreamComment struct {
 	// Author is the guest who wrote the comment in a shared review (share.go).
 	// It asks for the same work as the owner's; the name is for the reply.
 	Author string `json:"author,omitempty"`
+}
+
+// StreamSection is a section of a Markdown document: its heading, the headings
+// it is under, and all its lines, subsections included.
+type StreamSection struct {
+	Heading  string   `json:"heading"`
+	Level    int      `json:"level"`
+	Path     []string `json:"path,omitempty"`
+	FromLine int      `json:"from_line"`
+	ToLine   int      `json:"to_line"`
 }
 
 // StreamQuiz is one quiz's outcome as the agent sees it. Taken is false when the
@@ -396,6 +409,9 @@ func toStreamComment(c Comment) StreamComment {
 	}
 	if c.IsTextLevel() {
 		sc.Text = c.Anchor.Snippet
+	}
+	if s := c.Anchor.Section; s != nil {
+		sc.Section = &StreamSection{Heading: s.Heading, Level: s.Level, Path: s.Path, FromLine: c.FromLine, ToLine: s.To}
 	}
 	sc.Source, sc.Author = c.Source, c.Author
 	return sc

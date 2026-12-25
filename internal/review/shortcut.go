@@ -171,7 +171,7 @@ const chipsShown = 4
 // or region one, and not while re-anchoring a comment.
 func (s HandcarState) ShowShortcuts() bool {
 	switch s.CommentMode {
-	case "", "text", "file":
+	case "", "text", "file", commentModeSection:
 	default:
 		return false
 	}

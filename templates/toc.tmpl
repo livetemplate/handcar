@@ -25,13 +25,13 @@
     </form>
   </div>
   <nav class="toc-modal-list">
-    {{range .}}<a
+    {{range .}}<div class="toc-row"><a
       href="#{{.ID}}"
       lvt-spy-link
       lvt-on:click="navigateToHeading"
       data-id="{{.ID}}"
       class="toc-link toc-l{{.Level}}"
-    >{{.Text}}</a>
+    >{{.Text}}</a>{{template "tocComment" .}}</div>
     {{end}}
   </nav>
 </div>
@@ -57,9 +57,20 @@
     <strong>On this page</strong>
   </div>
   <nav class="toc-list">
-    {{range .}}<a href="#{{.ID}}" lvt-spy-link class="toc-link toc-l{{.Level}}">{{.Text}}</a>
+    {{range .}}<div class="toc-row"><a href="#{{.ID}}" lvt-spy-link class="toc-link toc-l{{.Level}}">{{.Text}}</a>{{template "tocComment" .}}</div>
     {{end}}
   </nav>
 </aside>
 {{end}}
 {{- end -}}
+
+{{/* tocComment — beside an entry of the contents list: comment on that whole
+     section, or open its comment. `.` is the heading, `$` stays the root state. */}}
+{{define "tocComment"}}{{$open := index $.SectionComments .ID}}<button
+      type="button"
+      class="toc-comment{{if $open}} has-open{{end}}"
+      lvt-on:click="selectSection"
+      data-id="{{.ID}}"
+      aria-label="{{if $open}}Open the comment on the section {{.Text}}{{else}}Comment on the section {{.Text}}{{end}}"
+      title="{{if $open}}Open the comment on this section{{else}}Comment on this whole section{{end}}"
+    >{{template "iconComments"}}{{if $open}}<span class="toc-count">{{$open}}</span>{{end}}</button>{{end}}

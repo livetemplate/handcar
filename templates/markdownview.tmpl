@@ -20,6 +20,7 @@
         (ne $.SelectionEndMax 0)
         (ge $.SelectionEndMax $bs)
         (le $.SelectionEndMax $be)}} selected{{end -}}
+    {{- if and (ne $.SectionTo 0) (ge $bs $.SectionFrom) (le $bs $.SectionTo)}} in-section{{end -}}
     {{- if $mbstatus}} md-{{$mbstatus}}{{end -}}
     {{- if index $.RowToggled $mbkey}} row-toggled{{end -}}
     "

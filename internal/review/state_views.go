@@ -1574,6 +1574,11 @@ func (s HandcarState) SelectionLabel() string {
 	if s.SelectionAnchor == 0 {
 		return ""
 	}
+	if s.CommentMode == commentModeSection {
+		if from, to := s.selectedSection(); from != 0 {
+			return lineSpan(from, to)
+		}
+	}
 	// Text mode carries character offsets; render them so a word/phrase
 	// selection reads precisely (the columns pair with anchor/end, which
 	// SelectText stores doc-ordered — do not swap lines without the cols).
