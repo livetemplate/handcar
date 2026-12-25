@@ -54,6 +54,84 @@ describe("diagramParts", () => {
     expect(says(svg, ["stateDiagram-v2", "A --> B : go", "B --> C"])).toEqual([]);
   });
 
+  const lineOf = (svg: Element, def: string[], text: string) => diagramParts(svg, def.join("\n")).find((p) => p.text === text)?.line;
+  const participant = (id: string, label = id) => `<g data-et="participant" data-id="${id}"><text>${label}</text></g>`;
+  const messages = (...m: [string, string, string][]) =>
+    m.map(([f, t]) => `<line data-et="message" data-from="${f}" data-to="${t}"></line>`).join("") + m.map(([, , l]) => `<text class="messageText">${l}</text>`).join("");
+
+  test("the lines of a composite state follow the numbers, not the drawing", () => {
+    const svg = draw(edge("edge0") + edge("edge3", "error") + edge("edge4", "retry") + edge("edge1") + edge("edge2", "close"));
+    const def = ["stateDiagram-v2", "[*] --> Active", "state Active {", "[*] --> Open", "Open --> Closed : close", "}", "Active --> Failed : error", "Failed --> Active : retry"];
+    expect(says(svg, def).sort()).toEqual(["Active → Failed: error @6", "Failed → Active: retry @7", "Open → Closed: close @4", "[*] → Active @1", "[*] → Open @3"]);
+  });
+
+  test("arrows that end in x or o are read too", () => {
+    const seq = draw(participant("Client") + participant("Server") + messages(["Client", "Server", "request"], ["Client", "Server", "timeout"], ["Client", "Server", "lost"]));
+    const def = ["sequenceDiagram", "Client->>Server: request", "Client-xServer: timeout", "Client--xServer: lost"];
+    expect(says(seq, def).slice(2)).toEqual(["Client → Server: request @1", "Client → Server: timeout @2", "Client → Server: lost @3"]);
+    const flow = draw(node("A") + node("C") + edge("L_A_C_0") + edge("L_A_C_1") + edge("L_A_C_2"));
+    expect(says(flow, ["graph LR", "A--xC", "A-->C", "A--oC"]).slice(2)).toEqual(["A → C @1", "A → C @2", "A → C @3"]);
+  });
+
+  test("a line that is not understood gives no line, never a wrong one", () => {
+    const svg = draw(node("A") + node("C") + edge("L_A_C_0") + edge("L_A_C_1"));
+    expect(says(svg, ["graph LR", "A ?? C", "A --> C"]).slice(2)).toEqual(["A → C @-1", "A → C @-1"]);
+    const labelled = draw(node("A") + node("C") + edge("L_A_C_0", "owns"));
+    expect(says(labelled, ["graph LR", "A --> C"])[2]).toBe("A → C: owns @-1");
+  });
+
+  test("entity relations with bars on both sides", () => {
+    const entity = (id: string, n: number) => `<g class="node" id="mmd-svg-0-entity-${id}-${n}"><text>${id}</text></g>`;
+    const svg = draw(entity("CUSTOMER", 0) + entity("ADDRESS", 1) + edge("id_entity-CUSTOMER-0_entity-ADDRESS-1_0", "uses") + edge("id_entity-CUSTOMER-0_entity-ADDRESS-1_1", "owns"));
+    const def = ["erDiagram", "CUSTOMER }|..|{ ADDRESS : uses", "CUSTOMER ||--o{ ADDRESS : owns", "ADDRESS {", "string CUSTOMER", "}"];
+    expect(says(svg, def)).toEqual(["CUSTOMER @1", "ADDRESS @3", "CUSTOMER → ADDRESS: uses @1", "CUSTOMER → ADDRESS: owns @2"]);
+  });
+
+  test("a style, a group's title or another's alias does not draw a box", () => {
+    const flow = draw(node("Web") + node("API") + node("DB", "Main"));
+    const def = ["graph TD", "class API,DB hot", "subgraph Web tier", "Web --> API", "end", "subgraph data [DB and Cache]", "DB[(Main)]", "end"];
+    expect(says(flow, def)).toEqual(["Web @3", "API @3", "Main @6"]);
+    const seq = draw(participant("W", "Web to API") + participant("API", "Gateway"));
+    expect(says(seq, ["sequenceDiagram", "participant W as Web to API", "participant API as Gateway"])).toEqual(["Web to API @1", "Gateway @2"]);
+  });
+
+  test("a name in a member, a message or a label does not draw a box", () => {
+    const cls = (id: string, n: number) => `<g class="node" id="mmd-svg-0-classId-${id}-${n}"><text>${id}</text></g>`;
+    expect(says(draw(cls("Order", 0) + cls("Item", 1)), ["classDiagram", "class Order {", "+Item[] items", "}", "class Item {", "}"])).toEqual(["Order @1", "Item @4"]);
+    expect(says(draw(cls("Order", 0) + cls("Item", 1)), ["classDiagram", "class Order {", "+Item item", "}", "Order --> Item"])).toEqual(["Order @1", "Item @4"]);
+    expect(lineOf(draw(participant("Web") + participant("API") + participant("DB")), ["sequenceDiagram", "Web->>API: ask DB (main)", "API->>DB: read"], "DB")).toBe(2);
+    expect(lineOf(draw(node("A") + node("B", "Bee")), ["graph TD", 'A -->|"calls B (v1)"| D', "A -- via B (x) --> D", "C --> B[Bee]"], "Bee")).toBe(3);
+  });
+
+  test("names in any script", () => {
+    const svg = draw(node("客户管理") + node("客户") + node("订单") + edge("L_客户_订单_0"));
+    expect(says(svg, ["graph TD", "客户管理 --> 订单", "客户 --> 订单"])).toEqual(["客户管理 @1", "客户 @2", "订单 @1", "客户 → 订单 @2"]);
+    expect(lineOf(draw(node("Client") + node("café") + node("caf")), ["graph TD", "Client --> café", "caf --> café"], "caf")).toBe(2);
+  });
+
+  test("the dots of a state diagram are no parts, whatever holds them", () => {
+    const dot = (id: string) => `<g class="node" id="mmd-svg-0-state-${id}-0"><circle></circle></g>`;
+    expect(says(draw(dot("root_start") + dot("Running_end")), ["stateDiagram-v2", "[*] --> A"])).toEqual([]);
+  });
+
+  test("an arrow from a group is the group's", () => {
+    const group = '<g class="cluster" id="mmd-svg-0-a_b"><g class="cluster-label">Group</g></g>';
+    const svg = draw(group + node("a") + node("c") + edge("L_a_b_c_0"));
+    expect(says(svg, ["graph TD", "subgraph a_b [Group]", "a", "end", "a_b --> c"])).toContain("Group → c @4");
+    const twice = draw(group + node("a") + node("b_c") + node("c") + edge("L_a_b_c_0"));
+    expect(says(twice, ["graph TD", "a_b --> c"]).some((s) => s.includes("→"))).toBe(false);
+  });
+
+  test("a large diagram is read quickly", () => {
+    const n = 400;
+    const ids = [...Array(n).keys()].map((i) => "node_" + i);
+    const svg = draw(ids.map((id) => node(id)).join("") + ids.slice(1).map((id, i) => edge(`L_${ids[i]}_${id}_0`)).join(""));
+    const start = Date.now();
+    const parts = diagramParts(svg, ["graph TD", ...ids.slice(1).map((id, i) => `${ids[i]} -->|${"-- ".repeat(40)}| ${id}`)].join("\n"));
+    expect(parts).toHaveLength(2 * n - 1);
+    expect(Date.now() - start).toBeLessThan(5000);
+  });
+
   test("an unknown kind of diagram has no parts", () => {
     expect(says(draw('<g class="slice"><path></path></g>'), ["pie", '"a": 1'])).toEqual([]);
   });

@@ -143,10 +143,12 @@ func (c *HandcarController) addCommentBody(state HandcarState, body string) (Han
 			state.Comments[idx].Side = state.SelectionSide
 			state.Comments[idx].Anchor = anchor
 			state.Comments[idx].AnchorStatus = anchorOK
+			setPhrase(&state.Comments[idx], state.SelectionText)
 			if err := c.persist(state.Comments); err != nil {
 				state.Comments[idx] = prev
 				return state, fmt.Errorf("persist re-anchor: %w", err)
 			}
+			state.SelectionText = ""
 			state.SelectionAnchor = 0
 			state.SelectionEnd = 0
 			state.SelectionSide = ""
@@ -194,6 +196,7 @@ func (c *HandcarController) addCommentBody(state HandcarState, body string) (Han
 				// relocate would drag the edited comment back.
 				state.Comments[idx].Anchor = anchor
 				state.Comments[idx].AnchorStatus = anchorOK
+				setPhrase(&state.Comments[idx], "")
 			}
 			rollback = func() { state.Comments[idx] = prev }
 		}
@@ -486,6 +489,19 @@ func (c *HandcarController) addTextComment(state HandcarState, body string) (Han
 	return state, nil
 }
 
+// setPhrase makes a comment that was just placed anew one on phrase, or on its
+// lines when there is none: a phrase comment that moved to other lines does not
+// quote its old words.
+func setPhrase(cm *Comment, phrase string) {
+	cm.FromCol, cm.ToCol, cm.Anchor.Snippet = 0, 0, phrase
+	switch {
+	case phrase != "":
+		cm.Kind = commentKindText
+	case cm.IsTextLevel():
+		cm.Kind = ""
+	}
+}
+
 // newTextComment builds a new character-range (kind=text) comment — the reviewer's
 // own selection (addTextComment) or a queued check finding (QueueFinding).
 func newTextComment(file string, from, to, fromCol, toCol int, side, body string, anchor CommentAnchor) Comment {
@@ -555,6 +571,12 @@ func (c *HandcarController) EditComment(state HandcarState, ctx *livetemplate.Co
 		state.SelectionAnchor = 0
 		state.SelectionEnd = 0
 		state.SelectionSide = ""
+	case cm.IsTextLevel() && cm.Anchor.Snippet != "":
+		state.CommentMode = commentKindText // the phrase stays with the comment
+		state.SelectionText = cm.Anchor.Snippet
+		state.SelectionFromCol, state.SelectionToCol = cm.FromCol, cm.ToCol
+		state.SelectionAnchor, state.SelectionEnd, state.SelectionSide = cm.FromLine, cm.ToLine, cm.Side
+		state.SelectionArea = Area{}
 	default:
 		state.CommentMode = ""
 		state.SelectionAnchor = cm.FromLine

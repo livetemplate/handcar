@@ -33,6 +33,21 @@ var diagramKinds = []struct {
 	}},
 	{"sequence", "# S\n\n```mermaid\nsequenceDiagram\n  participant A as Alice\n  actor Bob\n  A->>+Bob: Hello\n  Note over A,Bob: about A->>Bob\n  Bob-->>-A: Hi\n  A->>A: think\n  A->>Bob: Bye\n```\n", []string{"Alice L5", "Bob L6", "Alice → Bob: Hello L7", "Bob → Alice: Hi L9", "Alice → Alice: think L10", "Alice → Bob: Bye L11"}},
 	{"state", "# T\n\n```mermaid\nstateDiagram-v2\n  [*] --> Idle\n  Idle --> Running : start\n  Running --> Idle : stop\n  Running --> [*]\n```\n", []string{"Idle L5", "Running L6", "[*] → Idle L5", "Idle → Running: start L6", "Running → Idle: stop L7", "Running → [*] L8"}},
+	{"composite state", "# U\n\n```mermaid\nstateDiagram-v2\n  [*] --> Active\n  state Active {\n    [*] --> Open\n    Open --> Closed : close\n  }\n  Active --> Failed : error\n  Failed --> Active : retry\n  state \"On hold\" as Hold {\n    Wait --> Ask\n  }\n  Active --> Hold\n```\n", []string{
+		"Active L6", "Open L7", "Closed L8", "Failed L10", "[*] → Active L5", "[*] → Open L7", "Open → Closed: close L8", "Active → Failed: error L10", "Failed → Active: retry L11",
+		"On hold L12", "Wait L13", "Ask L13", "Wait → Ask L13", "Active → On hold L15",
+	}},
+	{"hard names", "# H\n\n```mermaid\n---\ntitle: Names\n---\ngraph LR\n  客户管理 --> 订单\n  客户 -- calls 订单 (v1) --> 订单\n  A--xC\n  A-->C\n  A--oC\n  subgraph Web tier\n    Web --> API & DB\n  end\n  API <-->|\"sync, both\"| DB\n  API ==> C; DB -.-> C\n  classDef hot fill:#f96\n  class API,DB hot\n```\n", []string{
+		"客户管理 L8", "订单 L8", "客户 L9", "A L10", "C L10", "Web L14", "API L14", "DB L14", "Web tier L13",
+		"客户管理 → 订单 L8", "客户 → 订单: calls 订单 (v1) L9", "A → C L10", "A → C L11", "A → C L12",
+		"Web → API L14", "Web → DB L14", "API → DB: sync, both L16", "API → C L17", "DB → C L17",
+	}},
+	{"busy sequence", "# B\n\n```mermaid\nsequenceDiagram\n  autonumber\n  box Front\n  participant W as Web to API\n  end\n  participant API as Gateway\n  W->>API: ask DB (main)\n  API->>DB: read\n  alt found\n    DB-->>API: row\n  else missing\n    DB-xAPI: none\n  end\n  loop each minute\n    W-)API: ping\n  end\n```\n", []string{
+		"Web to API L7", "Gateway L9", "DB L11", "Web to API → Gateway: ask DB (main) L10", "Gateway → DB: read L11",
+		"DB → Gateway: row L13", "DB → Gateway: none L15", "Web to API → Gateway: ping L18",
+	}},
+	{"class members", "# M\n\n```mermaid\nclassDiagram\n  class Order {\n    +Item[] items\n  }\n  class Item {\n    +int id\n  }\n  Order \"1\" *-- \"many\" Item : holds\n```\n", []string{"Order L5", "Item L8", "Order → Item: holds L11"}},
+	{"entity bars", "# R\n\n```mermaid\nerDiagram\n  CUSTOMER }|..|{ ADDRESS : uses\n  CUSTOMER ||--o{ ADDRESS : owns\n```\n", []string{"CUSTOMER L5", "ADDRESS L5", "CUSTOMER → ADDRESS: uses L5", "CUSTOMER → ADDRESS: owns L6"}},
 	{"class", "# C\n\n```mermaid\nclassDiagram\n  Animal <|-- Duck\n  Animal : +int age\n  class Duck{\n    +swim()\n  }\n```\n", []string{"Animal L5", "Duck L7", "Animal → Duck L5"}},
 	{"entities", "# E\n\n```mermaid\nerDiagram\n  CUSTOMER ||--o{ ORDER : places\n  ORDER {\n    int id\n  }\n```\n", []string{"CUSTOMER L5", "ORDER L6", "CUSTOMER → ORDER: places L5"}},
 }
@@ -201,6 +216,16 @@ func TestE2E_DiagramComment(t *testing.T) {
 			}
 			arrow := "document.querySelector('.md-mermaid path[data-id=\"L_Web_my_q_0\"]')"
 
+			// A tap on a part closes an open menu, as a tap anywhere does.
+			menu := "document.querySelector('header.bar .queue-trigger').closest('.tb-dropdown')"
+			if err := chromedp.Run(p.ctx, chromedp.Evaluate(menu+".querySelector('.queue-trigger').click()", nil)); err != nil {
+				t.Fatal(err)
+			}
+			waitJSDiag(t, p, menu+".classList.contains('open')", "the open menu", diag)
+			if err := chromedp.Run(p.ctx, chromedp.Evaluate(part("DB")+".dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))", nil)); err != nil {
+				t.Fatal(err)
+			}
+			waitJSDiag(t, p, "!"+menu+".classList.contains('open')", "the menu to close", diag)
 			tap(part("DB"))
 			quoted("Main database")
 			waitJSDiag(t, p, part("DB")+".classList.contains('dg-picked')", "the picked part", diag)

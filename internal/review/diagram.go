@@ -23,11 +23,16 @@ func (c *HandcarController) SelectDiagramPart(state HandcarState, ctx *livetempl
 	if from <= 0 || to < from || text == "" {
 		return state, fmt.Errorf("selectDiagramPart: invalid part %q at %d-%d", text, from, to)
 	}
-	if state.ReanchorCommentID != "" {
-		return c.SelectBlock(state, ctx) // the comment moves to the part's lines
+	if state.ReanchorCommentID != "" { // the comment moves to this part
+		state, err := c.SelectBlock(state, ctx)
+		state.SelectionText = text
+		return state, err
 	}
 	for _, cm := range state.FileComments() {
-		if cm.Snippet() == text && cm.IsTextLevel() && cm.ToLine >= from && cm.ToLine <= to && !cm.Resolved && !cm.AnchorOutdated() {
+		// On the part's own line, or on the whole diagram: a phrase selected in
+		// the drawing has no line of its own.
+		here := (cm.ToLine >= from && cm.ToLine <= to) || (cm.FromLine <= from && cm.ToLine >= to)
+		if here && cm.Snippet() == text && cm.IsTextLevel() && !cm.Resolved && !cm.AnchorOutdated() {
 			openThread(&state, cm.ID)
 			for _, b := range state.RenderedMarkdown() {
 				if from >= b.StartLine && to <= b.EndLine {

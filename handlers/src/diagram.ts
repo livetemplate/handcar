@@ -28,138 +28,238 @@ const clean = (s: string | null | undefined): string => {
   return t.length > MAX_TEXT ? t.slice(0, MAX_TEXT - 1) + "…" : t;
 };
 
-// Does id stand at pos in line as a name of its own, not inside a longer one?
-// A name can hold single dashes (api-gw), and arrows start with two.
-function isWordAt(line: string, id: string, pos: number): boolean {
-  const before = line[pos - 1] ?? " ";
-  const after = line[pos + id.length] ?? " ";
-  if (/\w/.test(before) || /\w/.test(after)) return false;
-  if (before === "-" && /\w/.test(line[pos - 2] ?? " ")) return false;
-  return !(after === "-" && /\w/.test(line[pos + id.length + 1] ?? " "));
-}
+const isWord = (c: string | undefined): boolean => c !== undefined && /[\p{L}\p{N}\p{M}\p{Cs}_]/u.test(c);
 
-function wordsAt(line: string, id: string): number[] {
-  const out: number[] = [];
-  if (!id) return out;
-  for (let i = line.indexOf(id); i >= 0; i = line.indexOf(id, i + 1)) {
-    if (isWordAt(line, id, i)) out.push(i);
+type Kind = "flow" | "sequence" | "state" | "class" | "entity" | "other";
+
+function kindOf(lines: string[]): Kind {
+  let front = false;
+  for (const [i, raw] of lines.entries()) {
+    const l = raw.trim();
+    if (l === "---" && (i === 0 || front)) {
+      front = !front;
+      continue;
+    }
+    if (front || l === "" || l.startsWith("%%")) continue;
+    if (/^(graph|flowchart)\b/.test(l)) return "flow";
+    if (/^sequenceDiagram\b/.test(l)) return "sequence";
+    if (/^stateDiagram\b/.test(l)) return "state";
+    if (/^classDiagram\b/.test(l)) return "class";
+    if (/^erDiagram\b/.test(l)) return "entity";
+    return "other";
   }
-  return out;
+  return "other";
 }
 
-// The line without what is only text in it: a comment, and the labels in
-// quotes, brackets and pipes. "X[Web page]" does not mention a node Web.
-function bare(line: string): string {
-  if (/^\s*%%/.test(line)) return "";
-  let out = line.replace(/"[^"]*"/g, " ");
-  for (let prev = ""; prev !== out; ) {
-    prev = out;
-    out = out.replace(/\[[^[\]]*\]|\([^()]*\)|\{[^{}]*\}/g, " ");
+// The labels of a flowchart line, blanked: what quotes, brackets and pipes
+// hold, and the text in "A -- text --> B". The opening bracket stays, so that a
+// name with a label can be told from one without. "X[Web page]" has no box Web.
+function blankLabels(line: string): string {
+  let out = "";
+  let depth = 0;
+  let quote = false;
+  let pipe = false;
+  for (const c of line) {
+    const inside = quote || pipe || depth > 0;
+    if (c === '"') quote = !quote;
+    else if (!quote && c === "|" && depth === 0) pipe = !pipe;
+    else if (!quote && !pipe && "[({".includes(c)) depth++;
+    else if (!quote && !pipe && "])}".includes(c)) depth = Math.max(0, depth - 1);
+    else {
+      out += inside ? " ".repeat(c.length) : c;
+      continue;
+    }
+    out += !inside && "[({".includes(c) ? c : " ";
   }
-  return out.replace(/\|[^|]*\|/g, " ");
+  return out.replace(/((?:^|[^-])--|(?:^|[^=])==|-\.)(\s+\S.*?)(?=\s(?:--|==|\.-))/g, (_, a: string, text: string) => a + " ".repeat(text.length));
 }
 
-// The line a box is on: where it gets its label, else where its name first is.
-function nodeLine(lines: string[], id: string): number {
-  const defines = lines.findIndex((l) => {
-    if (/^\s*%%/.test(l)) return false;
-    if (/^\s*(participant|actor|class|state|service|subgraph)\b/.test(l) && wordsAt(l, id).length > 0) return true;
-    return wordsAt(l, id).some((p) => /^\s*(\[|\(|\{|>|@\{)/.test(l.slice(p + id.length)));
-  });
-  return defines >= 0 ? defines : lines.findIndex((l) => wordsAt(bare(l), id).length > 0);
-}
+// Lines of a definition as its kind reads them. What is only text, a style or
+// a member of a class is blank, so that a name in it is not taken for a box.
+class Source {
+  readonly kind: Kind;
+  readonly names: string[]; // every line, with only the names and arrows left
 
-// The lines that join from to to, with no other known name between the two.
-function joinLines(lines: string[], from: string, to: string, ids: string[]): number[] {
-  const out: number[] = [];
-  lines.forEach((l, i) => {
-    const b = bare(l).split(/:(?!::)/)[0];
-    if (/^\s*(participant|actor|note|subgraph|class\s|style|click|linkStyle)\b/i.test(b)) return;
-    const others = ids.filter((id) => id !== from && id !== to);
-    const joined = (x: string, y: string) =>
-      wordsAt(b, x).some((p) =>
-        wordsAt(b, y).some((q) => {
-          const between = b.slice(p + x.length, q);
-          if (q <= p || !/[-=~.]/.test(between)) return false;
-          return between.includes("&") || !others.some((id) => wordsAt(between, id).length > 0);
+  constructor(
+    readonly lines: string[],
+    readonly ids: string[]
+  ) {
+    this.kind = kindOf(lines);
+    let body = false; // inside the braces of a class or an entity
+    this.names = lines.map((l) => {
+      if (/^\s*%%/.test(l)) return "";
+      switch (this.kind) {
+        case "sequence":
+          if (/^\s*(note|activate|deactivate|destroy|loop|alt|else|opt|par|and|critical|option|break|rect|box|end|links?|title|autonumber)\b/i.test(l)) return "";
+          return l.split(":")[0];
+        case "class":
+        case "entity": {
+          const was = body;
+          if (/^\s*namespace\b/.test(l)) return "";
+          if (/\{\s*$/.test(l) && !/--|\.\./.test(l)) body = true;
+          else if (/^\s*\}/.test(l)) body = false;
+          if (was || /^\s*(note|style|classDef|cssClass|click|link|callback|direction|<<)/.test(l)) return "";
+          return l.split(":")[0].replace(/"[^"]*"/g, (q) => " ".repeat(q.length));
+        }
+        case "state":
+          if (/^\s*(note|end note|classDef|class|direction|style)\b/.test(l)) return "";
+          return l.split(":")[0].replace(/"[^"]*"/g, (q) => " ".repeat(q.length));
+        default:
+          if (/^\s*(classDef|class|style|linkStyle|click|direction|accTitle|accDescr|subgraph|end)\b/.test(l)) return "";
+          return blankLabels(l);
+      }
+    });
+  }
+
+  // Where id stands in text as a name of its own, not in a longer one. A name
+  // can hold single dashes (api-gw), and an arrow can end in x or o (A-xB).
+  at(text: string, id: string): number[] {
+    const out: number[] = [];
+    if (!id) return out;
+    for (let i = text.indexOf(id); i >= 0; i = text.indexOf(id, i + 1)) {
+      const before = text.slice(0, i);
+      const after = text.slice(i + id.length);
+      const head = /[-=.][xo]$/.test(before);
+      if (!head && (isWord(before.slice(-1) || undefined) || (before.endsWith("-") && isWord(before[before.length - 2])))) continue;
+      const tail = after.startsWith("-x") && this.ids.some((o) => after.slice(2).replace(/^[+-]/, "").startsWith(o));
+      if (!tail && (isWord(after[0]) || (after[0] === "-" && isWord(after[1])))) continue;
+      const longer = this.ids.some((o) => {
+        if (o.length <= id.length || !o.includes(id)) return false;
+        for (let k = o.indexOf(id); k >= 0; k = o.indexOf(id, k + 1)) if (text.startsWith(o, i - k)) return true;
+        return false;
+      });
+      if (!longer) out.push(i);
+    }
+    return out;
+  }
+
+  // The line a box is on: where it is declared or gets its label, else the
+  // first that names it.
+  box(id: string): number {
+    const declares = (l: string, i: number): boolean => {
+      const word = (re: RegExp) => {
+        const m = re.exec(l);
+        return m !== null && this.at(l, id).includes(m[0].length);
+      };
+      switch (this.kind) {
+        case "sequence":
+          return word(/^\s*(?:create\s+)?(?:participant|actor)\s+/);
+        case "class":
+          return word(/^\s*class\s+`?/);
+        case "entity":
+          return word(/^\s*"?/) && /^"?\s*(\[[^\]]*\])?\s*\{/.test(l.slice(/^\s*"?/.exec(l)![0].length + id.length));
+        case "state":
+          return word(/^\s*state\s+(?:"[^"]*"\s+as\s+)?/);
+        default:
+          return this.at(this.names[i], id).some((p) => /^(\s*[[({]|>|@\{)/.test(this.names[i].slice(p + id.length)));
+      }
+    };
+    const line = this.lines.findIndex((l, i) => !/^\s*%%/.test(l) && declares(l, i));
+    return line >= 0 ? line : this.names.findIndex((l) => this.at(l, id).length > 0);
+  }
+
+  group(id: string, title: string): number {
+    if (this.kind === "state") return this.box(id);
+    const starts = this.lines.findIndex((l) => {
+      const m = /^\s*(?:subgraph|namespace)\s+/.exec(l);
+      return m !== null && this.at(l, id).includes(m[0].length);
+    });
+    return starts >= 0 ? starts : this.lines.findIndex((l) => /^\s*subgraph\b/.test(l) && l.includes(title));
+  }
+
+  // The lines that draw an arrow from one name to another.
+  arrows(from: string, to: string): number[] {
+    const out: number[] = [];
+    this.names.forEach((l, i) => {
+      if (/^\s*(?:create\s+)?(?:participant|actor)\b/.test(l) && this.kind === "sequence") return;
+      const joined = this.at(l, from).some((p) =>
+        this.at(l, to).some((q) => {
+          if (q < p + from.length) return false;
+          const between = l.slice(p + from.length, q);
+          if (!/[-=~.]/.test(between)) return false;
+          return between.includes("&") || !this.ids.some((id) => this.at(between, id).length > 0);
         })
       );
-    if (joined(from, to) || (from !== to && joined(to, from))) out.push(i);
-  });
-  return out;
+      if (joined) out.push(i);
+    });
+    return out;
+  }
 }
 
 // parts reads the SVG that mermaid drew of definition.
 export function diagramParts(svg: Element, definition: string): DiagramPart[] {
   const lines = definition.split("\n");
   const prefix = svg.id + "-";
-  const out: DiagramPart[] = [];
+  const own = (el: Element) => (el.id.startsWith(prefix) ? el.id.slice(prefix.length) : el.id);
   const names = new Map<string, string>(); // a box's name in the source → its label
   const keys = new Map<string, string>(); // its name inside an arrow's id → its name
-
-  const box = (el: Element, id: string, label: string, key = id): void => {
-    const text = clean(label) || id;
-    names.set(id, text);
+  const boxes: { el: Element; id: string; group: boolean }[] = [];
+  const box = (el: Element, id: string, label: string, key = id, group = false): void => {
+    // A dot of a state diagram has no name in the source.
+    if (!clean(label) && /(^|_)(start|end)$/.test(id)) return;
+    if (!names.has(id)) names.set(id, clean(label) || id);
     keys.set(key, id);
-    out.push({ text, line: nodeLine(lines, id), els: [el] });
+    boxes.push({ el, id, group });
   };
-
   for (const el of svg.querySelectorAll("g.node[id], g.architecture-service[id]")) {
-    const raw = el.id.startsWith(prefix) ? el.id.slice(prefix.length) : el.id;
-    const m = /^(?:flowchart|state|classId)-(.+)-\d+$/.exec(raw);
-    const entity = /^entity-(.+)-\d+$/.exec(raw);
-    if (entity) box(el, entity[1], entity[1], raw);
-    else if (m && /^root_(start|end)$/.test(m[1])) continue;
-    else if (m && raw.startsWith("classId-")) box(el, m[1], m[1]);
-    else box(el, m ? m[1] : raw.replace(/^service-/, ""), el.textContent ?? "");
+    const raw = own(el);
+    const m = /^(flowchart|state|classId|entity)-(.+)-\d+$/.exec(raw);
+    if (m?.[1] === "entity") box(el, m[2], m[2], raw);
+    else if (m?.[1] === "classId") box(el, m[2], m[2]);
+    else box(el, m ? m[2] : raw.replace(/^service-/, ""), el.textContent ?? "");
   }
-  for (const el of svg.querySelectorAll("g.cluster[id]")) {
-    const id = el.id.startsWith(prefix) ? el.id.slice(prefix.length) : el.id;
-    const label = clean(el.textContent) || id;
-    let line = nodeLine(lines, id);
-    if (line < 0) line = lines.findIndex((l) => /^\s*subgraph\b/.test(l) && l.includes(label));
-    out.push({ text: label, line, els: [el] });
+  for (const el of svg.querySelectorAll("g.cluster[id], g.statediagram-cluster[id]")) {
+    const raw = own(el);
+    box(el, /^state-(.+)-\d+$/.exec(raw)?.[1] ?? raw, el.querySelector(".cluster-label")?.textContent || el.textContent || "", undefined, true);
   }
   for (const el of svg.querySelectorAll('g[data-et="participant"][data-id]')) {
-    const id = el.getAttribute("data-id")!;
-    box(el, id, el.textContent ?? "");
-    out[out.length - 1].els.push(...svg.querySelectorAll(`[data-et="life-line"][data-id="${CSS.escape(id)}"]`));
+    box(el, el.getAttribute("data-id")!, el.textContent ?? "");
   }
 
-  // Arrows. The n-th arrow between two boxes is on the n-th line that joins them.
-  const seen = new Map<string, DiagramPart[]>();
-  const arrow = (els: Element[], from: string, to: string, label: string): void => {
+  const source = new Source(lines, [...names.keys()]);
+  const out: DiagramPart[] = boxes.map(({ el, id, group }) => {
+    const text = names.get(id)!;
+    const els = [el, ...svg.querySelectorAll(`[data-et="life-line"][data-id="${CSS.escape(id)}"]`)];
+    return { text, line: group ? source.group(id, text) : source.box(id), els };
+  });
+
+  // Arrows. The n-th arrow between two boxes is on the n-th line that joins
+  // them. When the numbers differ, some line was not understood, and a line
+  // without the arrow's label is not its line: then it gets none.
+  const pairs = new Map<string, { part: DiagramPart; label: string }[]>();
+  const arrow = (els: Element[], from: string, to: string, label: string, line = -1): void => {
     const name = (id: string) => names.get(id) ?? id;
-    const text = clean(`${name(from)} → ${name(to)}${label ? ": " + label : ""}`);
-    const part = { text, line: -1, els };
+    const part = { text: clean(`${name(from)} → ${name(to)}${label ? ": " + label : ""}`), line, els };
     const pair = from + "\n" + to;
-    seen.set(pair, [...(seen.get(pair) ?? []), part]);
+    pairs.set(pair, [...(pairs.get(pair) ?? []), { part, label }]);
     out.push(part);
   };
-  const edges = [...svg.querySelectorAll('[data-et="edge"][data-id]')];
+  const says = (line: number, label: string): boolean => {
+    const words = label.match(/[\p{L}\p{N}]+/gu) ?? [];
+    return words.length === 0 || words.some((w) => lines[line].includes(w));
+  };
   const labelOf = (id: string) => svg.querySelector(`g.label[data-id="${CSS.escape(id)}"]`);
   // A state diagram only numbers its arrows, in the order of the source.
-  const numbered = edges.filter((e) => /^edge\d+$/.test(e.getAttribute("data-id")!));
   const transitions = lines
-    .map((l, line) => ({ m: /^\s*(\[\*\]|[\w.-]+?)\s*-->\s*(\[\*\]|[\w.-]+)/.exec(l), line }))
+    .map((l, line) => ({ m: /^\s*(\[\*\]|[^\s:[\]]+)\s*-->\s*(\[\*\]|[^\s:[\]]+)/.exec(l), line }))
     .filter((t) => t.m);
+  const edges = [...svg.querySelectorAll('[data-et="edge"][data-id]')];
+  const numbered = edges.filter((e) => /^edge\d+$/.test(e.getAttribute("data-id")!)).length;
   for (const el of edges) {
     const id = el.getAttribute("data-id")!;
-    const label = labelOf(id);
-    const els = label ? [el, label] : [el];
-    const text = clean(label?.textContent);
-    const n = numbered.indexOf(el);
-    if (n >= 0) {
-      if (numbered.length !== transitions.length) continue;
-      const { m, line } = transitions[n];
-      arrow(els, m![1], m![2], text);
-      out[out.length - 1].line = line;
+    const shown = labelOf(id);
+    const els = shown ? [el, shown] : [el];
+    const label = clean(shown?.textContent);
+    const n = /^edge(\d+)$/.exec(id);
+    if (n) {
+      const t = transitions[Number(n[1])];
+      if (numbered === transitions.length && t && says(t.line, label)) arrow(els, t.m![1], t.m![2], label, t.line);
       continue;
     }
     const middle = id.replace(/^(L|id)_/, "").replace(/_\d+$/, "");
-    const pairs = [...keys.keys()].filter((k) => middle.startsWith(k + "_") && keys.has(middle.slice(k.length + 1)));
-    if (pairs.length !== 1) continue; // names with "_" can read in two ways
-    arrow(els, keys.get(pairs[0])!, keys.get(middle.slice(pairs[0].length + 1))!, text);
+    const ends = [...keys.keys()].filter((k) => middle.startsWith(k + "_") && keys.has(middle.slice(k.length + 1)));
+    if (ends.length !== 1) continue; // names with "_" can read in two ways
+    arrow(els, keys.get(ends[0])!, keys.get(middle.slice(ends[0].length + 1))!, label);
   }
   const messages = [...svg.querySelectorAll('[data-et="message"][data-from][data-to]')];
   const texts = [...svg.querySelectorAll(".messageText")];
@@ -167,16 +267,11 @@ export function diagramParts(svg: Element, definition: string): DiagramPart[] {
     const shown = texts.length === messages.length ? texts[i] : null;
     arrow(shown ? [el, shown] : [el], el.getAttribute("data-from")!, el.getAttribute("data-to")!, clean(shown?.textContent));
   });
-  for (const [pair, parts] of seen) {
+  for (const [pair, arrows] of pairs) {
+    if (arrows.every((a) => a.part.line >= 0)) continue;
     const [from, to] = pair.split("\n");
-    let on = joinLines(lines, from, to, [...names.keys()]);
-    if (seen.has(to + "\n" + from) && from !== to) {
-      // Both directions exist: only the lines that name from first.
-      on = on.filter((i) => (wordsAt(bare(lines[i]), from)[0] ?? 0) < (wordsAt(bare(lines[i]), to)[0] ?? -1));
-    }
-    parts.forEach((p, i) => {
-      if (p.line < 0 && (on.length === parts.length || on.length === 1)) p.line = on[on.length === 1 ? 0 : i];
-    });
+    const on = source.arrows(from, to);
+    if (on.length === arrows.length && arrows.every((a, i) => says(on[i], a.label))) arrows.forEach((a, i) => (a.part.line = on[i]));
   }
   return out;
 }
@@ -259,10 +354,12 @@ export const diagramHandler: DeclarativeHandler = {
         const parts = box && drawn.get(box);
         const sel = window.getSelection();
         if (!parts || (sel && !sel.isCollapsed)) return; // a drag over a label is a selection
-        const part = parts.find((p) => p.els.some((el) => el.contains(target)) );
+        const part = parts.find((p) => p.els.some((el) => el.contains(target)));
         const block = blockOf(box);
         if (!part || !block) return;
         e.stopPropagation();
+        // The menus on the page close on a click that reaches the document.
+        document.body.dispatchEvent(new MouseEvent("click", { bubbles: true }));
         const line = block.own && part.line >= 0 && block.from + part.line <= block.to ? block.from + part.line : 0;
         const now = sends.get(host) ?? ctx;
         now.send?.({ action: now.value, data: { from: line || block.from, to: line || block.to, text: part.text } });

@@ -2568,8 +2568,8 @@ html { scroll-padding-top: calc(var(--pr-bar-h) + 0.5rem); }
 [lvt-x\:diagram] .dg-part, [lvt-x\:diagram] .dg-hit { cursor: pointer; }
 .dg-hit { stroke: transparent; stroke-width: 18px; fill: none; pointer-events: none; }
 [lvt-x\:diagram] .dg-hit { pointer-events: stroke; }
-[lvt-x\:diagram] g.dg-part:is(:hover, .dg-commented, .dg-picked) :is(rect, polygon, circle, ellipse, path, line):not(.label *, .dg-hit) { stroke: var(--accent) !important; }
-[lvt-x\:diagram] g.dg-part:is(.dg-commented, .dg-picked) :is(rect, polygon, circle, ellipse, path, line):not(.label *, .dg-hit) { stroke-width: 3px !important; }
+[lvt-x\:diagram] g.dg-part:is(:hover, .dg-commented, .dg-picked) :is(rect, polygon, circle, ellipse, path, line):not(.label *, .cluster-label *, .dg-hit) { stroke: var(--accent) !important; }
+[lvt-x\:diagram] g.dg-part:is(.dg-commented, .dg-picked) :is(rect, polygon, circle, ellipse, path, line):not(.label *, .cluster-label *, .dg-hit) { stroke-width: 3px !important; }
 [lvt-x\:diagram] :is(path, line).dg-part:is(.dg-commented, .dg-picked),
 [lvt-x\:diagram] :is(path, line).dg-part:has(+ .dg-hit:hover) { stroke: var(--accent) !important; stroke-width: 3px !important; }
 [lvt-x\:diagram] .dg-picked { stroke-dasharray: 6 3; }

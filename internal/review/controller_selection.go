@@ -33,6 +33,7 @@ func (c *HandcarController) SelectLine(state HandcarState, ctx *livetemplate.Con
 		side = "new"
 	}
 
+	dropPhrase(&state)
 	// Only on a FRESH click (no range in progress). Mid-range the reviewer is deliberately
 	// extending a selection across lines, and one of those lines happening to carry a comment
 	// must not hijack it.
@@ -66,6 +67,17 @@ func (c *HandcarController) SelectLine(state HandcarState, ctx *livetemplate.Con
 	}
 	dropDrawnBox(&state)
 	return state, nil
+}
+
+// dropPhrase forgets the phrase that a comment box was open for, when the
+// reviewer picks lines or a block instead: the next comment is not on it.
+func dropPhrase(state *HandcarState) {
+	if state.CommentMode != commentKindText {
+		return
+	}
+	state.CommentMode, state.SelectionText = "", ""
+	state.SelectionFromCol, state.SelectionToCol = 0, 0
+	state.SelectionAnchor, state.SelectionEnd, state.SelectionSide = 0, 0, ""
 }
 
 // dropDrawnBox forgets the box drawn on an HTML preview when the line selection
@@ -145,7 +157,7 @@ func openThreadOnBlock(state HandcarState, from, to int) (HandcarState, bool) {
 		if cm.Resolved || cm.AnchorOutdated() {
 			continue
 		}
-		if diagram && cm.IsTextLevel() {
+		if diagram && cm.IsTextLevel() && cm.FromLine > from {
 			continue // on one part, which has its own tap; this one is for the whole
 		}
 		// Un-collapse the block (#174's badge) so the thread is actually on screen.
@@ -158,6 +170,7 @@ func openThreadOnBlock(state HandcarState, from, to int) (HandcarState, bool) {
 
 // openThread opens the reply box of comment id.
 func openThread(state *HandcarState, id string) {
+	dropPhrase(state)
 	state.ReplyingID = id
 	state.ReplyDraft = ""
 	// Clear the selection, or the NEW-comment composer renders inside the block on top
@@ -198,6 +211,7 @@ func (c *HandcarController) SelectBlock(state HandcarState, ctx *livetemplate.Co
 		side = "new"
 	}
 
+	dropPhrase(&state)
 	// Only a plain CLICK opens a thread. A region DRAWN over a preview reaches this same
 	// handler (lvt-fx:region-select), but drawing a box is an unambiguous "comment on THIS
 	// area" gesture, and the overlay that captures it only exists while armed — so an armed
@@ -258,6 +272,9 @@ func (c *HandcarController) SelectText(state HandcarState, ctx *livetemplate.Con
 
 // startTextComment opens the comment box for a phrase.
 func startTextComment(state *HandcarState, from, to int, side string, fromCol, toCol int, text string) {
+	if state.EditingCommentID != "" {
+		state.DraftBody = "" // the text of the comment being edited is not this one's
+	}
 	state.ShowMoreShortcuts = false // a new or changed box starts with four chips (#275)
 	state.SelectionAnchor = from
 	state.SelectionEnd = to

@@ -123,3 +123,114 @@ func TestDiagram_RefusesABadPart(t *testing.T) {
 		}
 	}
 }
+
+func editBody(t *testing.T, c *HandcarController, st HandcarState, id, body string) HandcarState {
+	t.Helper()
+	st, err := c.EditComment(st, regionCtx("editComment", map[string]any{"id": id}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return save(t, c, st, body)
+}
+
+// A comment for the whole diagram, or for other text, does not take the name of
+// a part that was picked before it.
+func TestDiagram_APickIsForgotten(t *testing.T) {
+	for _, lines := range [][2]int{{4, 6}, {9, 9}} {
+		c, st := diagramReview(t)
+		st = tapPart(t, c, st, 5, 5, "Database")
+		st, err := c.SelectBlock(st, regionCtx("selectBlock", map[string]any{"from": lines[0], "to": lines[1]}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if st.DiagramPicked() != "" {
+			t.Errorf("%v: %q is still picked", lines, st.DiagramPicked())
+		}
+		st = save(t, c, st, "other")
+		if cm := st.Comments[0]; cm.IsTextLevel() || cm.Snippet() != "" || cm.FromLine != lines[0] || cm.ToLine != lines[1] {
+			t.Errorf("%v: saved %+v", lines, cm)
+		}
+	}
+}
+
+func TestDiagram_EditKeepsThePart(t *testing.T) {
+	c, st := diagramReview(t)
+	st = save(t, c, tapPart(t, c, st, 5, 5, "Database"), "wich one?")
+	id := st.Comments[0].ID
+	st = editBody(t, c, st, id, "which one?")
+	if cm := st.Comments[0]; len(st.Comments) != 1 || cm.Body != "which one?" || cm.Snippet() != "Database" || cm.FromLine != 5 {
+		t.Fatalf("after an edit: %+v", st.Comments)
+	}
+	if got := st.DiagramMarks()[markdownBlockKey(4, 6)]; got != `["Database"]` {
+		t.Errorf("marks after an edit: %s", got)
+	}
+
+	// Leaving the edit for another part starts there with an empty box.
+	st, err := c.EditComment(st, regionCtx("editComment", map[string]any{"id": id}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st = tapPart(t, c, st, 6, 6, "Queue"); st.DraftBody != "" || st.EditingCommentID != "" {
+		t.Errorf("the box on the next part holds %q, editing %q", st.DraftBody, st.EditingCommentID)
+	}
+}
+
+func TestDiagram_ReanchorToAPart(t *testing.T) {
+	c, st := diagramReview(t)
+	st = save(t, c, tapPart(t, c, st, 5, 5, "Database"), "which one?")
+	st.Comments[0].AnchorStatus = anchorOutdated
+	st, err := c.ReanchorComment(st, regionCtx("reanchorComment", map[string]any{"id": st.Comments[0].ID}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	st = save(t, c, tapPart(t, c, st, 6, 6, "Queue"), "which one?")
+	if cm := st.Comments[0]; len(st.Comments) != 1 || cm.Snippet() != "Queue" || cm.FromLine != 6 || cm.AnchorOutdated() {
+		t.Errorf("after a move: %+v", st.Comments)
+	}
+	if st.SelectionText != "" {
+		t.Errorf("the name %q stays behind", st.SelectionText)
+	}
+}
+
+// A label selected with the mouse is a comment on the whole diagram's lines. Its
+// part, which is marked, opens it, and so does a tap beside the parts.
+func TestDiagram_ASelectedLabelIsItsPart(t *testing.T) {
+	c, st := diagramReview(t)
+	st, err := c.SelectText(st, regionCtx("selectText", map[string]any{"fromLine": 4, "toLine": 6, "text": "Database"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	st = save(t, c, st, "which one?")
+	if got := tapPart(t, c, st, 5, 5, "Database"); got.ReplyingID != st.Comments[0].ID {
+		t.Errorf("a tap on the part replies to %q", got.ReplyingID)
+	}
+	got, err := c.SelectBlock(st, regionCtx("selectBlock", map[string]any{"from": 4, "to": 6}))
+	if err != nil || got.ReplyingID != st.Comments[0].ID {
+		t.Errorf("a tap beside the parts replies to %q (%v)", got.ReplyingID, err)
+	}
+}
+
+// The same for a phrase in a line of code: a click on another line is a comment
+// on that line, and an edit keeps the phrase.
+func TestPhrase_LinesAndEdits(t *testing.T) {
+	c, st := diagramReview(t)
+	phrase := func(st HandcarState) HandcarState {
+		st, err := c.SelectText(st, regionCtx("selectText", map[string]any{"fromLine": 9, "toLine": 9, "fromCol": 0, "toCol": 4, "text": "Text"}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return st
+	}
+	st, err := c.SelectLine(phrase(st), regionCtx("selectLine", map[string]any{"line": 1, "side": "new"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st.SelectionAnchor != 1 || st.SelectionEnd != 1 || st.CommentMode != "" || st.SelectionText != "" {
+		t.Errorf("a line after a phrase: %d-%d %q %q", st.SelectionAnchor, st.SelectionEnd, st.CommentMode, st.SelectionText)
+	}
+	st = save(t, c, phrase(st), "a")
+	st = editBody(t, c, st, st.Comments[0].ID, "b")
+	if cm := st.Comments[0]; cm.Snippet() != "Text" || cm.FromCol != 0 || cm.ToCol != 4 || cm.Body != "b" {
+		t.Errorf("after an edit: %+v", cm)
+	}
+}
