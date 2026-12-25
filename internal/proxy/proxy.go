@@ -7,6 +7,7 @@ package proxy
 
 import (
 	"bytes"
+	"context"
 	"io"
 	"log/slog"
 	"net/http"
@@ -95,6 +96,15 @@ func dropServerCookies(r *http.Request) {
 	}
 }
 
+// framePolicyKey holds, in a request's context, the policy that names who may
+// frame the answer.
+type framePolicyKey struct{}
+
+func setFramePolicy(h http.Header, r *http.Request) {
+	policy, _ := r.Context().Value(framePolicyKey{}).(string)
+	h.Set("Content-Security-Policy", policy)
+}
+
 // NewExternalProxy builds the reverse proxy that fronts the user's live local
 // server in `--external` mode. It runs on its OWN port (a separate origin from
 // the handcar UI) so the app's root-relative URLs (`/api/…`, `/@vite/client`,
@@ -121,9 +131,12 @@ func NewExternalProxy(target *url.URL, framers func(*http.Request) []string) htt
 		}
 		// Only document navigations get the beacon injected, so only those
 		// need to come back uncompressed. Asset responses keep their
-		// upstream compression untouched.
+		// upstream compression untouched. A page also comes back whole, never as
+		// a 304: the browser's stored copy can name the framers of an old review.
 		if isHTMLNavigation(pr.Out) {
 			pr.Out.Header.Del("Accept-Encoding")
+			pr.Out.Header.Del("If-None-Match")
+			pr.Out.Header.Del("If-Modified-Since")
 		}
 	}
 
@@ -132,10 +145,14 @@ func NewExternalProxy(target *url.URL, framers func(*http.Request) []string) htt
 		// injected inline beacon to run. A sandbox stays: the site puts one on
 		// a page it does not trust to act as the site.
 		resp.Header.Del("X-Frame-Options")
-		sandboxes := sandboxPolicies(resp.Header.Values("Content-Security-Policy"))
-		resp.Header.Del("Content-Security-Policy")
-		for _, s := range sandboxes {
-			resp.Header.Add("Content-Security-Policy", s)
+		policies := resp.Header.Values("Content-Security-Policy")
+		// The headers of a 304 replace the stored ones. Without a policy of the
+		// site it gets none here, or the stored sandbox would go.
+		if resp.StatusCode != http.StatusNotModified || len(policies) > 0 {
+			setFramePolicy(resp.Header, resp.Request)
+			for _, s := range sandboxPolicies(policies) {
+				resp.Header.Add("Content-Security-Policy", s)
+			}
 		}
 		resp.Header.Del("Content-Security-Policy-Report-Only")
 		if to := resp.Header.Get("Location"); to != "" {
@@ -168,12 +185,13 @@ func NewExternalProxy(target *url.URL, framers func(*http.Request) []string) htt
 
 	rp.ErrorHandler = func(w http.ResponseWriter, r *http.Request, err error) {
 		slog.Debug("proxy upstream error", "url", r.URL.String(), "err", err)
+		setFramePolicy(w.Header(), r)
 		http.Error(w, "handcar: proxy target unreachable ("+target.String()+")", http.StatusBadGateway)
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		// rp adds the site's own headers to this one.
-		w.Header().Set("Content-Security-Policy", strings.Join(append([]string{"frame-ancestors 'self'"}, framers(r)...), " "))
-		rp.ServeHTTP(w, r)
+		// Not on w: rp clears its headers when the site sends some early (103).
+		policy := strings.Join(append([]string{"frame-ancestors 'self'"}, framers(r)...), " ")
+		rp.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), framePolicyKey{}, policy)))
 	})
 }
 
