@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -14,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/livetemplate/handcar/internal/checks"
 	"github.com/livetemplate/handcar/internal/execrun/execruntest"
 	"github.com/livetemplate/handcar/internal/plain"
 )
@@ -275,39 +277,57 @@ func TestDocumentGate(t *testing.T) {
 	})
 }
 
-// While the page is open, a problem goes once the text it is about changes.
-func TestDocumentGate_StillOpen(t *testing.T) {
+// The review page's checks follow the text: handcar counts again, and a reader's
+// problem goes once a line it quotes changes. Each problem stands at its quote.
+func TestDocumentGate_Results(t *testing.T) {
 	t.Setenv("HANDCAR_LIBRARY_DIR", t.TempDir())
-	read := "# The login\n\nIn order to help, a failed login is tried **once** more.\n\n| Story | When |\n|---|---|\n| Lock the user | milestone 2 |\n"
-	count := "doc.md:3: "
+	read := "# The login\n\nIn order to help, a failed login is tried **once** more.\n\n| Story | When |\n|---|---|\n| Lock the user | milestone 2 |\n\nA user who waits\nlong gives up.\n"
 	reader := fromReader + "\"tried once more\" The user may expect \"three tries\"."
 	row := fromReader + "“Lock the user | milestone 2” Nothing says how to unlock."
+	wrapped := fromReader + "\"who waits long\" How long?"
 	bare := fromReader + "the whole text never says who it is for."
-	none := noReader + "no sub-agents."
+	bare2 := fromReader + "the whole text never says when."
 	g := documentGate{Kind: plain.Document, Name: "doc.md", Text: read}
-	for _, f := range plain.Count(g.Kind, g.Name, read, nil, nil) {
-		if strings.Contains(f, "stock phrase") {
-			count = f
+	results := g.results([]string{"doc.md:3: counted at the launch (plain-words)", reader, row, wrapped, bare, bare2})
+	// at names each finding by its check and its place.
+	at := func(text string) []string {
+		var out []string
+		for _, r := range results(strings.Split(strings.TrimSuffix(text, "\n"), "\n")) {
+			if (r.Status == checks.StatusFail) != (len(r.Findings) > 0) {
+				t.Errorf("%s: %s with %d findings", r.ID, r.Status, len(r.Findings))
+			}
+			for _, f := range r.Findings {
+				out = append(out, fmt.Sprintf("%s %d:%d-%d:%d", r.ID, f.Line, f.FromCol, f.EndLine, f.ToCol))
+			}
 		}
+		return out
 	}
-	all := []string{count, reader, row, bare, none}
-	still := g.stillOpen(all)
+	const word, once, lock, waits, all, all2 = "plain-words 3:0-3:11", "new-reader 3:36-3:55", "new-reader 7:2-7:15", "new-reader 9:7-10:4", "new-reader 1:0-1:11", "new-reader 1:0-1:10"
 	for name, tc := range map[string]struct {
 		text string
 		want []string
 	}{
-		"the same text":        {read, all},
-		"an edit elsewhere":    {strings.Replace(read, "# The login", "# Signing in", 1), all},
-		"other Markdown marks": {strings.Replace(read, "**once**", "_once_", 1), all},
-		"the counted phrase":   {strings.Replace(read, "In order to help, a", "A", 1), []string{row, bare, none}},
-		"a quoted passage":     {strings.Replace(read, "**once** more", "three more times", 1), []string{count, row, bare, none}},
-		"a quoted cell":        {strings.Replace(read, "milestone 2", "milestone 1", 1), []string{count, reader, bare, none}},
-		"the quoted line":      {strings.Replace(read, "more.", "more, after a minute.", 1), []string{count, row, bare, none}},
-		"a quoted row":         {strings.Replace(read, "| Lock the user |", "| Lock the user, or warn them |", 1), []string{count, reader, bare, none}},
-		"a line moved":         {"New.\n\n" + read, []string{strings.Replace(count, ":3:", ":5:", 1), reader, row, bare, none}},
+		"the same text":       {read, []string{word, once, lock, waits, all, all2}},
+		"other marks":         {strings.Replace(read, "**once**", "_once_", 1), []string{word, "new-reader 3:36-3:53", lock, waits, all, all2}},
+		"the counted phrase":  {strings.Replace(read, "In order to help, a", "A", 1), []string{lock, waits, all, all2}},
+		"a quoted passage":    {strings.Replace(read, "**once** more", "three more times", 1), []string{word, lock, waits, all, all2}},
+		"a quoted cell":       {strings.Replace(read, "milestone 2", "milestone 1", 1), []string{word, once, waits, all, all2}},
+		"a new stock phrase":  {read + "\nIt is robust.\n", []string{word, "plain-words 12:6-12:12", once, lock, waits, all, all2}},
+		"the text moved down": {"New.\n\n" + read, []string{"plain-words 5:0-5:11", "new-reader 5:36-5:55", "new-reader 9:2-9:15", "new-reader 11:7-12:4", "new-reader 1:0-1:4", "new-reader 1:0-1:3"}},
 	} {
-		if got := still(tc.text); !slices.Equal(got, tc.want) {
-			t.Errorf("%s: still open:\n%s\nwant:\n%s", name, strings.Join(got, "\n"), strings.Join(tc.want, "\n"))
+		if got := at(tc.text); !slices.Equal(got, tc.want) {
+			t.Errorf("%s:\n got %q\nwant %q", name, got, tc.want)
 		}
+	}
+
+	// What git has is not checked.
+	g.Old = read
+	if got := g.results(nil)(strings.Split(read, "\n")); len(got) != 2 || got[0].Status != checks.StatusPass || got[1].Status != checks.StatusPass {
+		t.Errorf("a committed text: %+v", got)
+	}
+	// A document that no reader could read says so.
+	got := g.results([]string{noReader + "no sub-agents."})([]string{"A text."})
+	if r := got[len(got)-1]; r.ID != "new-reader" || r.Status != checks.StatusError || !strings.Contains(r.Err, "no sub-agents") {
+		t.Errorf("no reader: %+v", r)
 	}
 }

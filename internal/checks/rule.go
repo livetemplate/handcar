@@ -45,6 +45,9 @@ const (
 	// (checks M4), in a folder handcar owns. Like a repo's rules they can never
 	// run a command: whatever wrote the learning, it can't make handcar execute.
 	SourceLearned = "learned"
+	// SourceGuide is handcar's writing guide, checked on the document an agent
+	// opened for review. Its rules are in no folder, so there is none to edit.
+	SourceGuide = "guide"
 )
 
 // DefaultFiles are the globs a rule applies to when it sets no `files:`. Prose

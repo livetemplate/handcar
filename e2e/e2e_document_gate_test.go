@@ -14,9 +14,9 @@ import (
 	"github.com/chromedp/chromedp"
 )
 
-// A document the agent wrote, whose tries are used, opens with one line that says how much is
-// still open, on a phone too. A tap opens the list. A problem goes when the
-// agent fixes it, and Dismiss closes the box for good.
+// A document the agent wrote, whose tries are used, opens with what is still
+// open among its checks, and with no box above the text, on a phone too. A
+// problem goes when the agent fixes it.
 func TestE2E_DocumentShownWithOpenProblems(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "docs")
 	if err := os.MkdirAll(dir, 0o755); err != nil {
@@ -44,56 +44,38 @@ func TestE2E_DocumentShownWithOpenProblems(t *testing.T) {
 	if err := chromedp.Run(ctx,
 		chromedp.EmulateViewport(390, 844),
 		chromedp.Navigate(p.url),
-		chromedp.WaitVisible(".open-problems", chromedp.ByQuery),
+		openCheckStrip(),
 	); err != nil {
 		t.Fatalf("%v%s", err, diag())
 	}
 	waitLive(t, p, "the document", diag)
-	summary := `document.querySelector('.open-problems summary').textContent.trim()`
-	height := `Math.round(document.querySelector('.open-problems').getBoundingClientRect().height)`
-	if got := evalStr(t, p, summary); got != "24 open problems in this document" {
-		t.Errorf("the line says %q%s", got, diag())
+	pick := `document.querySelector('.ck-strip-list')?.innerText`
+	if got := strings.Join(strings.Fields(evalStr(t, p, pick)), " "); !strings.Contains(got, "Plain words 24") {
+		t.Errorf("the failing checks are %q%s", got, diag())
 	}
-	if h := evalInt(t, p, height); h > 60 {
-		t.Errorf("closed, the box is %dpx tall, want one line%s", h, diag())
+	if n := evalInt(t, p, `document.querySelector('.banner-slot').innerText.trim().length`); n != 0 {
+		t.Errorf("a banner is above the document%s", diag())
 	}
-	captureShot(t, p.ctx, "open-problems-closed")
-	if err := chromedp.Run(p.ctx, chromedp.Click(".open-problems summary", chromedp.ByQuery), chromedp.WaitVisible(".open-problems li", chromedp.ByQuery)); err != nil {
-		t.Fatalf("a tap does not open the list: %v%s", err, diag())
-	}
-	if notice := evalStr(t, p, `document.querySelector('.open-problems ul').innerText`); !strings.Contains(notice, "stock phrase") {
-		t.Errorf("the list says %q%s", notice, diag())
-	}
-	if h := evalInt(t, p, height); h > 844/2 {
-		t.Errorf("open, the box is %dpx of 844%s", h, diag())
-	}
+	captureShot(t, p.ctx, "document-checks")
+	clickStripPick(t, p, "Plain words", diag)
+	waitJSDiag(t, p, `document.querySelectorAll('.finding-card').length === 24`, "a card at each place", diag)
 	if evalInt(t, p, "document.documentElement.scrollWidth > window.innerWidth ? 1 : 0") != 0 {
 		t.Error("the page is wider than the phone")
 	}
-	captureShot(t, p.ctx, "open-problems-open")
+	captureShot(t, p.ctx, "document-checks-open")
 
-	// The agent fixes all but two: the list follows, and stays open.
+	// The agent fixes all but two.
 	if err := os.WriteFile(doc, []byte(openText(2)), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	waitJSDiag(t, p, summary+` === '2 open problems in this document' && document.querySelectorAll('.open-problems li').length === 2 && document.querySelector('.open-problems details').open`, "the fixed problems to go", diag)
-
-	const gone = `!document.querySelector('.open-problems')`
-	if err := chromedp.Run(p.ctx, chromedp.Click(`.open-problems button[name="dismissOpenProblems"]`, chromedp.ByQuery)); err != nil {
+	if err := chromedp.Run(p.ctx, chromedp.Reload()); err != nil {
 		t.Fatal(err)
 	}
-	waitJSDiag(t, p, gone, "the box to close", diag)
-	if err := chromedp.Run(p.ctx, chromedp.Reload(), chromedp.WaitVisible(".md-view", chromedp.ByQuery)); err != nil {
-		t.Fatal(err)
-	}
-	waitLive(t, p, "the page again", diag)
-	if evalInt(t, p, gone+` ? 1 : 0`) != 1 {
-		t.Errorf("a reload brought the box back%s", diag())
-	}
+	waitJSDiag(t, p, `document.querySelectorAll('.finding-card').length === 2`, "the fixed problems to go", diag)
 }
 
-// An existing document opens at once, with what handcar counts. What a reader
-// finds comes to the open page later, and opens a box that was closed.
+// An existing document opens at once, with what handcar counts among its checks.
+// What a reader finds joins them later, on the open page.
 func TestE2E_ExistingDocumentIsReadWhileOpen(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "docs")
 	if err := os.MkdirAll(dir, 0o755); err != nil {
@@ -115,22 +97,21 @@ func TestE2E_ExistingDocumentIsReadWhileOpen(t *testing.T) {
 	if err := chromedp.Run(p.ctx,
 		chromedp.EmulateViewport(390, 844),
 		chromedp.Navigate(p.url),
-		chromedp.WaitVisible(".open-problems", chromedp.ByQuery),
+		openCheckStrip(),
 	); err != nil {
 		t.Fatalf("%v%s", err, diag())
 	}
 	waitLive(t, p, "the document", diag)
-	summary := `document.querySelector('.open-problems summary')?.textContent.trim()`
-	if got := evalStr(t, p, summary); got != "1 open problem in this document" {
-		t.Errorf("before the reader is done the line says %q%s", got, diag())
+	picks := `document.querySelector('.ck-strip-list')?.innerText ?? ''`
+	if got := evalStr(t, p, picks); !strings.Contains(got, "Plain words") || strings.Contains(got, "New reader") {
+		t.Errorf("before the reader is done the failing checks are %q%s", got, diag())
 	}
-	const gone = `!document.querySelector('.open-problems')`
-	tapUntil(t, p, `.open-problems button[name="dismissOpenProblems"]`, gone, "the box to close", diag)
-
 	if err := os.WriteFile(read, nil, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	waitJSDiag(t, p, summary+` === '2 open problems in this document' && document.querySelector('.open-problems ul').textContent.includes('the user may expect three tries')`, "what the reader found", diag)
+	waitJSDiag(t, p, `(`+picks+`).includes('New reader')`, "what the reader found", diag)
+	clickStripPick(t, p, "New reader", diag)
+	waitJSDiag(t, p, `[...document.querySelectorAll('.finding-card')].some(c => c.innerText.includes('the user may expect three tries'))`, "the reader's problem on its card", diag)
 }
 
 // openText is a document with n sentences that the checks hold it for.

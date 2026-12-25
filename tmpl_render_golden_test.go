@@ -644,10 +644,6 @@ func renderFixtures() []renderFixture {
 		{ID: "c1", File: "app.go", Body: "rename", Kind: "line", FromLine: 2, ToLine: 2, Side: "new"},
 	}
 
-	// A document shown with open problems: one line, closed, with a dismiss.
-	openProblems := goBase()
-	openProblems.OpenProblems = []string{"doc.md:3: 'In order to' is a stock phrase.", "You could agree to the wrong thing here: \"once more\" how often?"}
-
 	// The agent waits in its chat: the notice above the file, and no "working"
 	// message beside it.
 	agentWaits := agent
@@ -1028,7 +1024,6 @@ func renderFixtures() []renderFixture {
 		{"skill-notice-external", skillNoticeExt},
 		{"version-view", version},
 		{"agent-mode", agent},
-		{"open-problems", openProblems},
 		{"agent-waits", agentWaits},
 		{"agent-progress", agentProgress},
 		{"external-agent-waits", externalWaits},
