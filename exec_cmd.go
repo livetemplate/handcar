@@ -424,6 +424,12 @@ func execAsk(store execrun.Store, args []string, stdout io.Writer) error {
 	if err := json.Unmarshal(raw, &in); err != nil {
 		return fmt.Errorf("reading the questions: %w", err)
 	}
+	if err := store.CheckAsk(fs.Arg(0), in.Steps); err != nil {
+		return err
+	}
+	if err := holdWording(os.Stderr, store.Dir(fs.Arg(0)), library.QuestionText, []string{"exec ask"}, questionPieces("", in.Steps)); err != nil {
+		return err
+	}
 	if err := store.RequestAsk(fs.Arg(0), in.Steps); err != nil {
 		return err
 	}

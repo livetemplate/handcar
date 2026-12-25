@@ -355,12 +355,21 @@ handcar check     [--json] <file>...
   edit (appends to `.handcar/answered.jsonl`), so it reads "answered" rather than
   "done". `--check` checks the reply and posts nothing. See
   [Threads](../skill/reference.md#threads).
-- **`reply`, `suggest`, `quiz` and `explain` check what they post** against your
-  checks and learned checks, then print any findings and the questions of judges
-  scoped to that text to stderr. They exit 0 whatever they find. The text is checked
-  as `reply.md`, `suggestion.md` (a suggestion's note), `quiz.md` or `explain.md`, so
-  a check's `files:` can pick one. A suggestion's proposed text is checked under its own file's path. The
-  built-in checks run only on that proposed text.
+- **handcar checks the agent's wording before it is posted.** This covers `reply`,
+  `suggest`, `ask`, `quiz`, `explain`, `withdraw` and `exec ask`. Your checks and
+  learned checks run, and three word lists: stock phrases, passive verbs that hide who
+  acts, and a sentence that starts with a bare "this" or "that".
+  - With a finding, the first try posts nothing. It prints `HELD`, what was found and
+    three questions about the wording to stderr, and exits 1. The second try is posted
+    whatever it says. `agent-wording.json` in the store remembers what was held.
+  - With no finding, the text is posted at the first try.
+  - The text is checked as `reply.md` (also a withdrawal's reason), `suggestion.md` (a
+    suggestion's note), `question.md`, `quiz.md` or `explain.md`, so a check's
+    `files:` can pick one. A suggestion's proposed text is checked under its own file's
+    path, with the built-in checks too. Wording that the replaced text already had is
+    not a finding.
+  - A learning that changes the rule `active`, `clear-this` or `plain-words` turns that
+    word list off.
 - **`handcar applied`** — ack that you **applied** an accepted suggestion's edit
   to the file, so the UI flips the card from "accepted" to "applied" and drops it
   from the snapshot. Ids come from a snapshot's `suggestions[]` (`verdict=accept`);
@@ -1627,6 +1636,7 @@ Alongside `comments.csv`, `.handcar/` holds a set of sidecar files. Those the
 | `llm-status.json` | **agent** (`handcar status`) | the agent's live working/done status (reset each launch) |
 | `progress.jsonl` | **agent** (`handcar status --for`) | notes on the comments the agent works on (reset each launch) |
 | `waiting/` | **agent** (Claude Code's hooks) | one file while the agent waits in its chat: a time and a process number, never what it asked (reset each launch) |
+| `agent-wording.json` | **agent** | the texts that handcar held once for their wording, until they are posted |
 | `agent-cursor.json` | **agent** (`handcar watch`, `comments --json`) | who is reading the queue: a watch heartbeat or a one-shot read, plus the last `seq` delivered — drives the Queue's agent line (reset each launch) |
 | `viewed.json` | server | the files marked viewed and what each held then (durable) |
 | `last-look.json` | server | what each file showed the last time it was on screen, for "changed since your last look" (durable) |

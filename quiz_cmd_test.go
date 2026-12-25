@@ -15,7 +15,7 @@ const quizPayload = `{
   "file": "a.go",
   "questions": [
     {"probe": "consequence", "prompt": "what breaks?",
-     "options": ["nothing", "rows are deleted"], "answer": 1,
+     "options": ["nothing", "every row goes"], "answer": 1,
      "why": "it is a write-back buffer", "from_line": 10, "to_line": 12}
   ]
 }`

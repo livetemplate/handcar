@@ -3,9 +3,11 @@ package main
 import (
 	"flag"
 	"fmt"
+	"os"
 	"path/filepath"
 	"time"
 
+	"github.com/livetemplate/handcar/internal/library"
 	"github.com/livetemplate/handcar/internal/review"
 )
 
@@ -71,6 +73,17 @@ func runAsk(args []string) error {
 	}
 	revised, err := checkAsk(dir, sets)
 	if err != nil {
+		return err
+	}
+	var keys []string
+	var pieces []agentPiece
+	for _, s := range sets {
+		keys = append(keys, fmt.Sprintf("%s %s:%d-%d", s.For, s.File, s.FromLine, s.ToLine), "id "+s.ID)
+		pieces = append(pieces, questionPieces(" of "+s.ID, s.Steps)...)
+	}
+	if *check {
+		checkAgentText(os.Stderr, library.QuestionText, pieces)
+	} else if err := holdWording(os.Stderr, dir, library.QuestionText, keys, pieces); err != nil {
 		return err
 	}
 	verb := "asked"

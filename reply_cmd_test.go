@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"io"
 	"os"
 	"path/filepath"
@@ -269,7 +270,7 @@ func captureStderr(t *testing.T, fn func()) string {
 }
 
 // TestRunReply_Check: --check prints what the checks find in the reply and posts
-// nothing; a posted reply is checked too, and its findings never fail it. A check
+// nothing; a reply with a finding is held once. A check
 // turned off on the Checks page stays off for replies.
 func TestRunReply_Check(t *testing.T) {
 	dir := t.TempDir()
@@ -296,8 +297,12 @@ func TestRunReply_Check(t *testing.T) {
 		t.Fatalf("--check posted %d replies", n)
 	}
 	got = captureStderr(t, func() { err = runReply([]string{"--out", dir, "--body", "Renamed it, basically.", "c1"}) })
-	if err != nil || !strings.Contains(got, "(No basically)") || len(agentReplies(t, dir)) != 1 {
-		t.Fatalf("posted reply: %v, stderr %q", err, got)
+	if !errors.Is(err, errWording) || !strings.Contains(got, "(No basically)") || len(agentReplies(t, dir)) != 0 {
+		t.Fatalf("a reply with a finding: %v, stderr %q", err, got)
+	}
+	captureStderr(t, func() { err = runReply([]string{"--out", dir, "--body", "Renamed it, basically.", "c1"}) })
+	if err != nil || len(agentReplies(t, dir)) != 1 {
+		t.Fatalf("the second try: %v", err)
 	}
 	if err := os.WriteFile(prefs, []byte(`{"disabled_checks":["learned-l1"]}`), 0o644); err != nil {
 		t.Fatal(err)

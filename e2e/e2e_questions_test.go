@@ -548,7 +548,7 @@ func TestE2E_QuizReachesAgent(t *testing.T) {
 	p.clickFile("docs.md")
 	runAgentVerb(t, p, "quiz", `{"id":"zm","file":"docs.md","questions":[{"id":"q1","probe":"consequence",
 	 "prompt":"QUIZ-MD What did the edit change?","options":["the title","the second clause"],"answer":1,
-	 "why":"line 4 was edited","from_line":4,"to_line":4,"side":"new"}]}`)
+	 "why":"the edit is on line 4","from_line":4,"to_line":4,"side":"new"}]}`)
 	card := `.md-view .quiz-card[data-key='quiz-q1']`
 	waitJSDiag(t, p, `(() => { const c = document.querySelector("`+card+`"); return !!c && c.offsetParent !== null; })()`, "the quiz question under its rendered block", diag)
 

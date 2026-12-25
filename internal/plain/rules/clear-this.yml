@@ -1,0 +1,8 @@
+# A sentence that starts with a bare "this" or "that": the reader has to guess
+# what it stands for. wording.go drops the ones that say it ("This is the file").
+extends: existence
+name: Clear this
+message: "'%s': name what the word stands for."
+level: warning
+tokens:
+  - '(?:This|That|These|Those) (?:also |now |only |still )?(?:is|are|was|were|has|have|does|do|will|can|means?|makes?|keeps?|lets?|gives?|needs?|happens?|covers?|matches|works?)(?: (?:the|a|an|your|my|our))?'

@@ -720,11 +720,8 @@ func (s Store) pausable(id string) error {
 	return nil
 }
 
-// RequestAsk records that the agent doing run id's build cannot go on without
-// the reviewer's answer to steps: the run pauses when the agent stops, and the
-// paused question asks them. Like a pause request, it is written without the
-// run's lock.
-func (s Store) RequestAsk(id string, steps []review.QuestionStep) error {
+// CheckAsk refuses questions that RequestAsk would, and records nothing.
+func (s Store) CheckAsk(id string, steps []review.QuestionStep) error {
 	if len(steps) == 0 || len(steps) > maxAskSteps {
 		return fmt.Errorf("ask one to %d questions; got %d", maxAskSteps, len(steps))
 	}
@@ -735,11 +732,19 @@ func (s Store) RequestAsk(id string, steps []review.QuestionStep) error {
 	if err := review.ValidateQuestionSet(review.QuestionSet{ID: "agent-ask", File: "goal.md", Kind: review.QuestionKindFile, Steps: steps}); err != nil {
 		return err
 	}
-	data, err := json.Marshal(steps)
-	if err != nil {
+	return s.pausable(id)
+}
+
+// RequestAsk records that the agent doing run id's build cannot go on without
+// the reviewer's answer to steps: the run pauses when the agent stops, and the
+// paused question asks them. Like a pause request, it is written without the
+// run's lock.
+func (s Store) RequestAsk(id string, steps []review.QuestionStep) error {
+	if err := s.CheckAsk(id, steps); err != nil {
 		return err
 	}
-	if err := s.pausable(id); err != nil {
+	data, err := json.Marshal(steps)
+	if err != nil {
 		return err
 	}
 	// The questions first: the pause request is what the build reads, and it
