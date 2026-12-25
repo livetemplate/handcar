@@ -418,6 +418,12 @@ When Claude Code waits for you in its chat, for a permission or an answer, the
 page says so at the top: **The agent waits for you. Answer in its chat.** During
 long work, a comment's card shows the agent's newest note.
 
+**Several comments at once.** When your comments do not depend on each other, the agent can
+share them out to subagents that work at the same time. It reads the combined
+result as a whole, and sends back a part that does not fit. Only then does the file change, all
+at once, and the comments turn **done** together. Text you type meanwhile is safe:
+handcar refuses to write over it.
+
 **Where each comment stands.** The Queue dropdown and each card show it:
 
 - **queued**: sent, not yet picked up;

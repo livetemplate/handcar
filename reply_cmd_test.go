@@ -255,13 +255,24 @@ func TestRunReply_AnsweredRejectsQuizQuestion(t *testing.T) {
 // captureStderr runs fn with os.Stderr redirected and returns what it wrote.
 func captureStderr(t *testing.T, fn func()) string {
 	t.Helper()
+	return captureFile(t, &os.Stderr, fn)
+}
+
+// captureStdout is captureStderr for os.Stdout.
+func captureStdout(t *testing.T, fn func()) string {
+	t.Helper()
+	return captureFile(t, &os.Stdout, fn)
+}
+
+func captureFile(t *testing.T, file **os.File, fn func()) string {
+	t.Helper()
 	r, w, err := os.Pipe()
 	if err != nil {
 		t.Fatal(err)
 	}
-	old := os.Stderr
-	os.Stderr = w
-	defer func() { os.Stderr = old }()
+	old := *file
+	*file = w
+	defer func() { *file = old }()
 	fn()
 	w.Close()
 	b, _ := io.ReadAll(r)

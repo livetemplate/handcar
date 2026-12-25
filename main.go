@@ -40,6 +40,7 @@ Subcommands (for the coding agent; each takes --out <STORE>):
   applied    ack that you applied an accepted suggestion's edit to disk (validated against suggestions)
   reverted   ack that you reverted an applied suggestion (restored its original text after a revert request)
   done       mark comments worked on (validated against comments.csv; --file -/--all-open)
+  combine    put the edits of several subagents together, read the result, then write it: combine [--write <id>] <part.json>...
   reply      post a thread reply on a comment or suggestion so the reviewer sees what you did (--body/--file)
   ask        ask the reviewer to choose from options, one recommended, before you build (--file/stdin)
   questions  list the question sets you asked and their answers (--json; --all for unanswered ones)
@@ -267,6 +268,15 @@ func main() {
 	if len(os.Args) > 1 && os.Args[1] == "withdraw" {
 		if err := runWithdraw(os.Args[2:]); err != nil {
 			fmt.Fprintln(os.Stderr, "handcar withdraw:", err)
+			os.Exit(1)
+		}
+		return
+	}
+	// `handcar combine <part.json>...` puts the edits of several subagents
+	// together, for the agent to read as a whole before they are written (#416).
+	if len(os.Args) > 1 && os.Args[1] == "combine" {
+		if err := runCombine(os.Args[2:]); err != nil {
+			fmt.Fprintln(os.Stderr, "handcar combine:", err)
 			os.Exit(1)
 		}
 		return
