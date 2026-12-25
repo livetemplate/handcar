@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -52,9 +53,14 @@ func TestE2E_StructureChanges(t *testing.T) {
 				t.Fatal(err)
 			}
 			waitJSDiag(t, p, "document.querySelector('.since-look span')?.textContent.startsWith('3 lines changed, “Risks” moved, “Costs” removed since')", "the notice", diag)
-			if got, want := evalStr(t, p, "[...document.querySelectorAll('.since-note')].map(n => n.textContent + ' / ' + n.nextElementSibling.textContent.trim()).join()"),
+			if got, want := evalStr(t, p, "[...document.querySelectorAll('.since-note')].map(n => n.dataset.note + ' / ' + n.nextElementSibling.textContent.trim()).join()"),
 				"Moved here, was after “Costs” / Risks"; got != want {
 				t.Errorf("above the headings: %q, want %q%s", got, want, diag())
+			}
+			// The words above a heading are not text of the document: a phrase selected
+			// across them is quoted to the agent.
+			if got := evalStr(t, p, "(() => { const r = document.createRange(); r.selectNodeContents(document.querySelector('.md-view')); return r.toString() })()"); strings.Contains(got, "Moved here") {
+				t.Errorf("a selection holds the note: %q%s", got, diag())
 			}
 			if got, want := evalStr(t, p, "[...document.querySelectorAll('.md-block.md-since > .md-rendered')].map(n => n.textContent.trim()).join()"),
 				"Five tries.,Tests,All of them."; got != want {

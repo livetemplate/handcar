@@ -2,6 +2,7 @@ package review
 
 import (
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 
@@ -31,6 +32,7 @@ const (
 type sinceSections struct {
 	added    []int                // lines that are new or changed
 	removed  int                  // lines that are gone
+	cut      bool                 // some text lost lines and gained none
 	sections map[int]SinceSection // by the heading's line
 	moved    []string             // headings
 	gone     []string
@@ -105,9 +107,35 @@ func compareSections(before, after string) *sinceSections {
 			}
 		}
 	}
+	oldUp, newUp := parents(was), parents(now)
 	for i, s := range was {
 		if to[i] >= 0 {
 			continue
+		}
+		// Under the same heading as before, which may have a new name, the one that
+		// is called the same. The headings above come first in the list.
+		if up := oldUp[i]; up < 0 || to[up] >= 0 {
+			under := -1
+			if up >= 0 {
+				under = to[up]
+			}
+			var olds, news []int
+			for k := range was {
+				if to[k] < 0 && oldUp[k] == up && was[k].Heading == s.Heading {
+					olds = append(olds, k)
+				}
+			}
+			for k := range now {
+				if from[k] < 0 && newUp[k] == under && now[k].Heading == s.Heading {
+					news = append(news, k)
+				}
+			}
+			if len(news) > 0 && len(olds) == len(news) {
+				for k := range olds {
+					to[olds[k]], from[news[k]] = news[k], olds[k]
+				}
+				continue
+			}
 		}
 		free := make([]*SectionRef, 0, len(now))
 		for k, n := range now {
@@ -119,7 +147,6 @@ func compareSections(before, after string) *sinceSections {
 			to[i], from[at[n]] = at[n], i
 		}
 	}
-	oldUp, newUp := parents(was), parents(now)
 
 	out := &sinceSections{sections: map[int]SinceSection{}}
 	// Between the headings: the text before the first one, then each section's own.
@@ -133,17 +160,20 @@ func compareSections(before, after string) *sinceSections {
 		}
 		return start, lines[start:end]
 	}
-	compare := func(oldText, newText []string, start int) bool {
+	// compare notes what changed in one text, and says whether anything did and
+	// whether it only lost lines: then no line of it can be marked.
+	compare := func(oldText, newText []string, start int) (changed, cut bool) {
 		added, removed := changedLines(oldText, newText)
 		for _, n := range added {
 			out.added = append(out.added, start+n)
 		}
 		out.removed += removed
-		return len(added)+removed > 0
+		return len(added)+removed > 0, len(added) == 0 && removed > 0
 	}
 	_, oldIntro := text(oldLines, was, -1)
 	_, newIntro := text(newLines, now, -1)
-	compare(oldIntro, newIntro, 0)
+	_, out.cut = compare(oldIntro, newIntro, 0)
+	notes := make([][]string, len(now))
 	for i, s := range now {
 		start, own := text(newLines, now, i)
 		if from[i] < 0 {
@@ -153,12 +183,16 @@ func compareSections(before, after string) *sinceSections {
 		}
 		o := was[from[i]]
 		_, oldOwn := text(oldLines, was, from[i])
-		if compare(oldOwn, own, start) {
-			c := SinceSection{State: sinceChanged}
-			if o.Heading != s.Heading {
-				c.Note = fmt.Sprintf("Was “%s”", o.Heading)
-			}
-			out.sections[s.from] = c
+		changed, cut := compare(oldOwn, own, start)
+		if o.Heading != s.Heading {
+			notes[i] = append(notes[i], fmt.Sprintf("Was called “%s”", o.Heading))
+		}
+		if cut {
+			out.cut = true
+			notes[i] = append(notes[i], "Lines were removed")
+		}
+		if changed {
+			out.sections[s.from] = SinceSection{State: sinceChanged}
 		}
 	}
 	for i, s := range was {
@@ -172,32 +206,39 @@ func compareSections(before, after string) *sinceSections {
 	}
 
 	move := func(i int, note string) {
-		s := now[i]
-		out.sections[s.from] = SinceSection{State: sinceMoved, Note: note}
-		out.moved = append(out.moved, s.Heading)
+		out.sections[now[i].from] = SinceSection{State: sinceMoved}
+		notes[i] = append([]string{note}, notes[i]...)
+		out.moved = append(out.moved, now[i].Heading)
 	}
-	// Under another heading than before, or in another place under the same one.
+	// What a section was under and what it is under now, past the headings that
+	// are gone or new: to put a heading above some sections moves none of them.
+	past := func(up []int, i int, pair []int) int {
+		for i = up[i]; i >= 0 && pair[i] < 0; i = up[i] {
+		}
+		return i
+	}
 	group := map[int][]int{} // new parent → its sections that were under it before, in order
 	for i := range now {
 		if from[i] < 0 {
 			continue
 		}
-		up := oldUp[from[i]]
+		before, after := past(oldUp, from[i], to), past(newUp, i, from)
 		switch {
-		case up < 0 && newUp[i] < 0, up >= 0 && to[up] == newUp[i]:
-			group[newUp[i]] = append(group[newUp[i]], i)
-		case up >= 0 && to[up] < 0: // the one above it is gone, not this one
-		case up < 0:
-			move(i, "Moved here, was not under another heading")
+		case before < 0 && after < 0, before >= 0 && to[before] == after:
+			group[after] = append(group[after], i)
+		case oldUp[from[i]] >= 0:
+			move(i, fmt.Sprintf("Moved here from “%s”", was[oldUp[from[i]]].Heading))
 		default:
-			move(i, fmt.Sprintf("Moved here from “%s”", was[up].Heading))
+			move(i, fmt.Sprintf("Moved into “%s”", now[after].Heading))
 		}
 	}
-	for up, list := range group {
-		for _, i := range outOfOrder(list, func(i int) int { return from[i] }, func(i int) int { return now[i].To - now[i].from }) {
-			before := -1 // what it came after
+	for _, up := range slices.Sorted(maps.Keys(group)) {
+		moved := outOfOrder(group[up], func(i int) int { return from[i] }, func(i int) int { return now[i].To - now[i].from })
+		for _, i := range moved {
+			// What it came after, past those that moved along with it.
+			before := -1
 			for k := from[i] - 1; k >= 0; k-- {
-				if oldUp[k] == oldUp[from[i]] {
+				if oldUp[k] == oldUp[from[i]] && (to[k] < 0 || !slices.Contains(moved, to[k])) {
 					before = k
 					break
 				}
@@ -210,6 +251,12 @@ func compareSections(before, after string) *sinceSections {
 			default:
 				move(i, "Moved here, was at the start")
 			}
+		}
+	}
+	for i, s := range now {
+		if sec, ok := out.sections[s.from]; ok {
+			sec.Note = strings.Join(notes[i], " · ")
+			out.sections[s.from] = sec
 		}
 	}
 	slices.Sort(out.added)

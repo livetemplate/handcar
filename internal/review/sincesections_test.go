@@ -46,13 +46,29 @@ func TestCompareSections(t *testing.T) {
 		{"two paragraphs of one section change places", strings.Replace(doc, "Intro.", "A.\n\nIntro.", 1), "[L1 changed]; added [3], removed 0, gone []"},
 		{"a new one", join(design, "## Tests\n\nAll of them.\n", costs, risks), "[L13 new]; added [13 15], removed 0, gone []"},
 		{"one removed, with what is under it", join(costs, risks), "[]; added [], removed 4, gone [Design]"},
-		{"a new name", strings.Replace(doc, "## Costs", "## What it costs", 1), "[L13 changed Was “Costs”]; added [13], removed 1, gone []"},
+		{"a new name", strings.Replace(doc, "## Costs", "## What it costs", 1), "[L13 changed Was called “Costs”]; added [13], removed 1, gone []"},
 		{"under another heading", join("## Design\n\nThe queue holds it.\n", costs, risks, "### Retries\n\nThree tries.\n"), "[L17 moved Moved here from “Design”]; added [], removed 0, gone []"},
 		{"only a blank line more", strings.Replace(doc, "\n\n## Costs", "\n\n\n## Costs", 1), "[]; added [], removed 0, gone []"},
 		{"the heading above it is gone", "# Plan\n\nIntro.\n\n### Retries\n\nThree tries.\n\n" + costs + "\n" + risks, "[]; added [], removed 2, gone [Design]"},
 		{"no headings left", "Text.\n", "no sections"},
 	} {
 		if got := sinceSummary(doc, tc.after); got != tc.want {
+			t.Errorf("%s:\n got  %s\n want %s", tc.name, got, tc.want)
+		}
+	}
+	// More than one thing at once, and names that repeat.
+	for _, tc := range []struct{ name, before, after, want string }{
+		{"a new title above equal names", "# Plan\n\n## Queue\n\n### Tests\n\nRun.\n\n## Worker\n\n### Tests\n\nRun.\n", "# Plan v2\n\n## Queue\n\n### Tests\n\nRun.\n\n## Worker\n\n### Tests\n\nRun.\n",
+			"[L1 changed Was called “Plan”]; added [1], removed 1, gone []"},
+		{"a heading put above all", "## A\n\na\n\n## B\n\nb\n", "# Plan\n\nIntro.\n\n## A\n\na\n\n## B\n\nb\n", "[L1 new]; added [1 3], removed 0, gone []"},
+		{"a heading put above two of three", "# P\n\n## A\n\na\n\n## B\n\nb\n\n## C\n\nc\n", "# P\n\n## Part 1\n\n### A\n\na\n\n### B\n\nb\n\n## C\n\nc\n", "[L3 new L5 changed L9 changed]; added [3 5 9], removed 2, gone []"},
+		{"its parent is removed and it goes elsewhere", "## A\n\n### Retries\n\nr\n\n## B\n\nb\n\n## C\n\nc\n", "## B\n\nb\n\n## C\n\nc\n\n### Retries\n\nr\n", "[L9 moved Moved here from “A”]; added [], removed 1, gone [A]"},
+		{"moved with a new name", "## A\n\na\n\n## B\n\nb\n\n## D\n\nd one\n\nd two\n", "## Rollout\n\nd one\n\nd two\n\n## A\n\na\n\n## B\n\nb\n", "[L1 moved Moved here, was after “B” · Was called “D”]; added [1], removed 1, gone []"},
+		{"two move together", "## A\n\na\n\n## B\n\nb\n\n## C\n\nc\n\n## D\n\nd\n\n## E\n\ne\n", "## D\n\nd\n\n## E\n\ne\n\n## A\n\na\n\n## B\n\nb\n\n## C\n\nc\n", "[L1 moved Moved here, was after “C” L5 moved Moved here, was after “C”]; added [], removed 0, gone []"},
+		{"moved, and a paragraph of it is gone", "## A\n\na\n\n## B\n\none\n\ntwo\n\nthree\n\n## C\n\nc\n\n## D\n\nd\n", "## A\n\na\n\n## C\n\nc\n\n## D\n\nd\n\n## B\n\none\n\nthree\n", "[L13 moved Moved here, was after “A” · Lines were removed]; added [], removed 1, gone []"},
+		{"into another one", "## A\n\na\n\n## B\n\nb\n", "## A\n\na\n\n### B\n\nb\n", "[L5 moved Moved into “A”]; added [5], removed 1, gone []"},
+	} {
+		if got := sinceSummary(tc.before, tc.after); got != tc.want {
 			t.Errorf("%s:\n got  %s\n want %s", tc.name, got, tc.want)
 		}
 	}

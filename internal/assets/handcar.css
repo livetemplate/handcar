@@ -3894,6 +3894,9 @@ main.viewer > .quiz { min-height: 100%; display: flex; flex-direction: column; }
 .md-block.md-since:is(.md-added, .md-changed) > .md-rendered {
   box-shadow: inset 3px 0 0 var(--pr-add), inset -3px 0 0 color-mix(in srgb, var(--mark) 70%, transparent);
 }
+/* Its words are not text of the page: a phrase selected across it is quoted to
+   the agent, and must hold only what the document says. */
+.since-note::before { content: attr(data-note); }
 .since-note { display: block; margin: .6rem .45rem 0; font-size: .78rem; color: var(--text-muted); }
 .toc-since {
   flex: none; align-self: center; padding: 0 .4rem; font-size: .7rem; color: var(--text-muted);

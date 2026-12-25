@@ -556,6 +556,9 @@ func (s HandcarState) SinceLookNotice() *SinceLookView {
 	if g := sectionNews(s.SinceLookGone, "removed", "removed"); g != "" {
 		news = append(news, g)
 	}
+	if s.SinceLookCut && len(news) > 0 {
+		news = append(news, "lines were removed")
+	}
 	if len(news) == 0 {
 		if s.SinceLookRemoved == 0 {
 			return nil
