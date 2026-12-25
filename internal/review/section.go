@@ -56,7 +56,7 @@ func sectionsOf(diff *gitdiff.FileDiff) []*SectionRef {
 	}
 	var heads []gitdiff.Heading
 	for _, h := range diff.Headings {
-		if !h.Nested && (len(heads) == 0 || heads[len(heads)-1].Line != h.Line) {
+		if !h.Nested && (len(heads) == 0 || h.Line > heads[len(heads)-1].Line) {
 			heads = append(heads, h)
 		}
 	}
@@ -75,6 +75,7 @@ func sectionsOf(diff *gitdiff.FileDiff) []*SectionRef {
 				break
 			}
 		}
+		s.To = min(max(s.To, h.Line), len(lines))
 		for s.To > h.Line && strings.TrimSpace(lines[s.To-1]) == "" {
 			s.To--
 		}

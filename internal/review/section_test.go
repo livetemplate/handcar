@@ -447,3 +447,28 @@ func TestSection_LeftoverIsNoPhrase(t *testing.T) {
 		t.Errorf("placed again as %+v", st.Comments[0])
 	}
 }
+
+// No document makes the sections run backwards or past the end: an empty
+// heading, say, has no text to give it a line.
+func FuzzSectionsOf(f *testing.F) {
+	for _, s := range []string{"text\n\n# A\n\n#\n", "# A\n#\n##\n", "#\n", "<h1></h1>\n# A\n\n<h2>B</h2>", "- # A\n\n# B", "A\n===\n\nB\n---\n", "---\na: 1\n---\n# A", "# A\r\n\r\n## B\r\n", "# A\n\n[x]: y\n\n#", "> # A\n#"} {
+		f.Add(s)
+	}
+	f.Fuzz(func(t *testing.T, text string) {
+		dir := t.TempDir()
+		if err := os.WriteFile(filepath.Join(dir, "a.md"), []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		diff, err := gitdiff.LoadDiffNoGit(dir, "a.md")
+		if err != nil {
+			t.Skip()
+		}
+		last := 0
+		for _, s := range sectionsOf(diff) {
+			if s.from <= last || s.To < s.from || s.To > len(sideContent(diff, "new")) {
+				t.Errorf("%q: section %q is %d to %d, after %d", text, s.Heading, s.from, s.To, last)
+			}
+			last = s.from
+		}
+	})
+}

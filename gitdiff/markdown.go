@@ -339,6 +339,10 @@ func ExtractHeadings(src []byte) []Heading {
 		if len(id) == 0 {
 			return ast.WalkSkipChildren, nil
 		}
+		if h.Lines().Len() == 0 {
+			// "#" alone: nothing to list, and nothing that says where it is.
+			return ast.WalkSkipChildren, nil
+		}
 		start, _ := segmentSpan(h)
 		out = append(out, Heading{
 			Level: h.Level,
