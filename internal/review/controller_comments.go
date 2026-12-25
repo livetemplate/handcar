@@ -129,7 +129,7 @@ func (c *HandcarController) addCommentBody(state HandcarState, body string) (Han
 	anchor := captureAnchor(state.CurrentDiff, from, to, state.SelectionSide)
 	anchor.Box = state.SelectionArea
 	if state.CommentMode == commentModeSection {
-		anchor.Section = sectionAt(state.CurrentDiff, from, to)
+		anchor.Section = state.SelectionSection
 	}
 
 	// Re-anchor mode: the user picked a NEW location for an outdated
@@ -580,9 +580,9 @@ func (c *HandcarController) EditComment(state HandcarState, ctx *livetemplate.Co
 		state.SelectionEnd = 0
 		state.SelectionSide = ""
 	case cm.IsSection():
-		state.CommentMode, state.SelectionText = commentModeSection, cm.Anchor.Section.Heading
-		state.SelectionAnchor, state.SelectionEnd, state.SelectionSide = cm.FromLine, cm.ToLine, cm.Side
-		state.SelectionArea = Area{}
+		s := *cm.Anchor.Section
+		s.from = cm.FromLine
+		state.pickSection(&s)
 	case cm.IsTextLevel() && cm.Anchor.Snippet != "":
 		state.CommentMode = commentKindText // the phrase stays with the comment
 		state.SelectionText = cm.Anchor.Snippet
@@ -626,6 +626,8 @@ func (c *HandcarController) ReanchorComment(state HandcarState, ctx *livetemplat
 	} else {
 		state.SelectedFile = cm.File
 	}
+	dropPhrase(&state)
+	state.SelectionText = "" // what a file switch left of an old pick
 	// No pre-seeded selection — the whole point is to choose a new spot.
 	state.SelectionAnchor = 0
 	state.SelectionEnd = 0

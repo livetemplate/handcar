@@ -1,9 +1,11 @@
 package review
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/livetemplate/handcar/gitdiff"
@@ -31,9 +33,14 @@ func sectionEdit(t *testing.T, c *HandcarController, st HandcarState, text strin
 	return st
 }
 
+// pickSection taps the button beside the entry with heading id in the list.
 func pickSection(t *testing.T, c *HandcarController, st HandcarState, id string) HandcarState {
 	t.Helper()
-	st, err := c.SelectSection(st, regionCtx("selectSection", map[string]any{"id": id}))
+	i := slices.IndexFunc(st.ContentsList(), func(e ContentsEntry) bool { return e.ID == id })
+	if i < 0 || st.ContentsList()[i].Section == 0 {
+		t.Fatalf("no button for %q in %+v", id, st.ContentsList())
+	}
+	st, err := c.SelectSection(st, regionCtx("selectSection", map[string]any{"section": st.ContentsList()[i].Section}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -83,8 +90,8 @@ func TestSection_CommentReachesTheAgent(t *testing.T) {
 		t.Errorf("after saving: mode %q, text %q", st.CommentMode, st.SelectionText)
 	}
 	cm := st.Comments[0]
-	if cm.LineSpan() != "section L5-L11" || cm.Snippet() != "Design" || st.SectionComments()["design"] != 1 {
-		t.Errorf("the card says %q %q, counts %v", cm.LineSpan(), cm.Snippet(), st.SectionComments())
+	if cm.LineSpan() != "section L5-L11" || cm.Snippet() != "Design" || openOn(st, "Design") != 1 {
+		t.Errorf("the card says %q %q, list %+v", cm.LineSpan(), cm.Snippet(), st.ContentsList())
 	}
 	agent, err := LoadComments(c.CSVPath, false)
 	if err != nil || len(agent) != 1 || agent[0].FromLine != 5 || agent[0].ToLine != 5 {
@@ -102,7 +109,7 @@ func TestSection_CommentReachesTheAgent(t *testing.T) {
 	if st, err = c.SelectBlock(st, regionCtx("selectBlock", map[string]any{"from": 5, "to": 5})); err != nil {
 		t.Fatal(err)
 	}
-	if o := st.SectionOffer(); st.SelectionAnchor != 5 || o == nil || o.ID != "design" || o.Lines != "L5-L11" {
+	if o := st.SectionOffer(); st.SelectionAnchor != 5 || o == nil || o.Line != 5 || o.Lines != "L5-L11" {
 		t.Errorf("a tap on the heading selects %d, offers %+v", st.SelectionAnchor, o)
 	}
 	st = save(t, c, st, "a better word?")
@@ -161,8 +168,13 @@ func TestSection_HeadingRenamedOrGone(t *testing.T) {
 		t.Errorf("after a new name: %q %+v %s", cm.Snippet(), cm.Anchor.Section, cm.AnchorStatus)
 	}
 	st = sectionEdit(t, c, st, "# Plan\n\nIntro.\n\n## Design\n\nText.\n\n### Queue\n\nMore.\n\nWhat can fail\n\nOne.\n\nTwo.\n\nThree.\n")
-	if cm := st.Comments[0]; cm.Anchor.Section == nil || cm.Anchor.Section.To != cm.ToLine || len(st.SectionComments()) != 0 {
-		t.Errorf("after the heading became text: %+v, counts %v", cm.Anchor.Section, st.SectionComments())
+	if cm := st.Comments[0]; !cm.AnchorOutdated() || openOn(st, "Queue")+openOn(st, "Design")+openOn(st, "Plan") != 0 {
+		t.Errorf("after the heading became text: %s %+v", cm.AnchorStatus, cm.Anchor.Section)
+	}
+	// It is back: so is the comment.
+	st = sectionEdit(t, c, st, "# Plan\n\nIntro.\n\n## What can fail\n\nOne.\n\nTwo.\n\nThree.\n")
+	if cm := st.Comments[0]; cm.AnchorOutdated() || cm.FromLine != 5 {
+		t.Errorf("after the heading came back: %s at %d", cm.AnchorStatus, cm.FromLine)
 	}
 }
 
@@ -212,7 +224,226 @@ func TestSection_PickIsForgottenAndDraftKept(t *testing.T) {
 	if len(st.Comments) != 2 || !st.Comments[1].Draft || !st.Comments[1].IsSection() {
 		t.Errorf("the draft is %+v", st.Comments[len(st.Comments)-1])
 	}
-	if _, err := c.SelectSection(st, regionCtx("selectSection", map[string]any{"id": "nope"})); err == nil {
-		t.Error("an unknown heading was taken")
+	if _, err := c.SelectSection(st, regionCtx("selectSection", map[string]any{"section": 3})); err == nil {
+		t.Error("a line that is no heading was taken")
+	}
+}
+
+func openOn(st HandcarState, heading string) int {
+	for _, e := range st.ContentsList() {
+		if e.Text == heading {
+			return e.Open
+		}
+	}
+	return 0
+}
+
+// A comment never goes to another section. When its own is gone it is outdated,
+// and the agent is not handed it.
+func TestSection_NeverOnAnother(t *testing.T) {
+	phases := "# P\n\n## Phase 1\n\nBuild.\n\n### Tests\n\nUnit tests.\n\n## Phase 2\n\nShip.\n\n### Tests\n\nLoad tests.\n"
+	for _, tc := range []struct {
+		name, text string
+		line       int
+		after      string
+		want       int // its heading's line, 0 for outdated
+	}{
+		{"deleted, and the next one takes its line", sectionDoc, 5, "# Plan\n\nIntro.\n\n## Risks\n\nOne.\n\nTwo.\n", 0},
+		{"deleted, and another has its name", phases, 7, "# P\n\n## Phase 1\n\nBuild.\n\n## Phase 2\n\nShip.\n\n### Tests\n\nLoad tests.\n", 0},
+		{"its parent changes places with one that has the same name inside", phases, 7, "# P\n\n## Phase 2\n\nShip.\n\n### Tests\n\nLoad tests.\n\n## Phase 1\n\nBuild.\n\n### Tests\n\nUnit tests.\n", 15},
+		{"its parent gets a new name", phases, 7, "# P\n\n## Phase one\n\nBuild.\n\n### Tests\n\nUnit tests.\n\n## Phase 2\n\nShip.\n\n### Tests\n\nLoad tests.\n", 7},
+		{"only the heading is deleted", sectionDoc, 9, "# Plan\n\nIntro.\n\n## Design\n\nText.\n\nMore.\n\n## Risks\n\nOne.\n\nTwo.\n", 0},
+		{"moved under another parent, with other text", sectionDoc, 9, "# Plan\n\nIntro.\n\n## Design\n\nText.\n\n## Risks\n\nOne.\n\nTwo.\n\n### Queue\n\nOther words.\n", 15},
+		{"a new name and new text, in its place", sectionDoc, 13, "# Plan\n\nIntro.\n\n## Design\n\nText.\n\n### Queue\n\nMore.\n\n## What can fail\n\nAll.\n", 13},
+		{"twins with the same text under one parent", "# P\n\n## Note\n\nx\n\n## Note\n\nx\n", 3, "# P\n\nNew.\n\n## Note\n\nx\n\n## Note\n\nx\n", 0},
+		{"no Markdown headings anymore", sectionDoc, 5, "Only text.\n", 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c, _ := diagramReview(t)
+			st := sectionEdit(t, c, HandcarState{}, tc.text)
+			st, err := c.SelectSection(st, regionCtx("selectSection", map[string]any{"section": tc.line}))
+			if err != nil {
+				t.Fatal(err)
+			}
+			st = save(t, c, st, "remove this")
+			st = sectionEdit(t, c, st, tc.after)
+			cm := st.Comments[0]
+			got := cm.FromLine
+			if cm.AnchorOutdated() {
+				got = 0
+			}
+			if got != tc.want {
+				t.Errorf("the comment is at %d (%s) on %q, want %d", got, cm.AnchorStatus, cm.Snippet(), tc.want)
+			}
+			if agent, err := LoadComments(c.CSVPath, false); err != nil || (len(agent) == 0) != (tc.want == 0) {
+				t.Errorf("the agent is handed %+v (%v)", agent, err)
+			}
+			// Nothing changes when nothing changed.
+			before := st.Comments[0].Anchor.JSON()
+			if st = sectionEdit(t, c, st, tc.after); st.Comments[0].Anchor.JSON() != before || st.Comments[0].FromLine != cm.FromLine {
+				t.Errorf("a second look moved it to %d", st.Comments[0].FromLine)
+			}
+		})
+	}
+}
+
+func TestSection_AfterANewNameItIsStillFound(t *testing.T) {
+	c, st := sectionReview(t)
+	st = save(t, c, pickSection(t, c, st, "design"), "move this")
+	st = sectionEdit(t, c, st, strings.Replace(sectionDoc, "## Design", "## Architecture", 1))
+	st = sectionEdit(t, c, st, strings.Replace(sectionDoc, "## Design", "New.\n\n## Architecture", 1))
+	if cm := st.Comments[0]; cm.FromLine != 7 || cm.Snippet() != "Architecture" || cm.AnchorOutdated() || cm.Anchor.Section.To != 13 {
+		t.Errorf("at %d on %q (%s) %+v", cm.FromLine, cm.Snippet(), cm.AnchorStatus, cm.Anchor.Section)
+	}
+}
+
+// Headings that share a raw HTML block, headings with the same id, and headings
+// in a quote.
+func TestSection_ButtonsOfUnusualHeadings(t *testing.T) {
+	c, _ := diagramReview(t)
+	st := sectionEdit(t, c, HandcarState{}, "<h1>Tool</h1>\n<h3>Fast</h3>\n\nIntro.\n\n## A\n\n<h3>Usage</h3>\n\nof A\n\n> ## Note\n>\n> quoted\n\nmore of A\n\n## B\n\n<h3>Usage</h3>\n\nof B\n")
+	var got []string
+	for _, e := range st.ContentsList() {
+		got = append(got, fmt.Sprintf("%s %d", e.Text, e.Section))
+	}
+	if want := []string{"Tool 1", "Fast 0", "A 6", "Usage 8", "Note 0", "B 18", "Usage 20"}; !slices.Equal(got, want) {
+		t.Fatalf("the list is %v, want %v", got, want)
+	}
+	pick := func(line int) HandcarState {
+		st, err := c.SelectSection(st, regionCtx("selectSection", map[string]any{"section": line}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return st
+	}
+	if got := pick(6).SelectionLabel(); got != "L6-L16" {
+		t.Errorf("A, with a quote that holds a heading, is %s", got)
+	}
+	st = save(t, c, pick(20), "longer")
+	if e := st.ContentsList(); e[3].Open != 0 || e[6].Open != 1 {
+		t.Errorf("the count is on %+v", e)
+	}
+	if o, err := c.SelectBlock(st, regionCtx("selectBlock", map[string]any{"from": 12, "to": 14})); err != nil || o.SectionOffer() != nil {
+		t.Errorf("a quote offers %+v (%v)", o.SectionOffer(), err)
+	}
+}
+
+// The box stays with its section when the file changes under it, and what was
+// typed is not lost when the section is gone.
+func TestSection_OpenBoxFollows(t *testing.T) {
+	c, st := sectionReview(t)
+	st = pickSection(t, c, st, "design")
+	st.DraftBody = "move this"
+	st = sectionEdit(t, c, st, "# Plan\n\nIntro.\n\n## Risks\n\nOne.\n\nTwo.\n\n## Design\n\nText.\n\n### Queue\n\nMore.\n")
+	if st.SelectionLabel() != "L11-L17" || st.SelectionText != "Design" {
+		t.Errorf("the box is for %q %s", st.SelectionText, st.SelectionLabel())
+	}
+	gone := sectionEdit(t, c, st, "# Plan\n\nIntro.\n\n## Risks\n\nOne.\n\nTwo.\n")
+	if gone.CommentMode != commentKindFile || gone.DraftBody != "move this" || gone.SelectionAnchor != 0 {
+		t.Errorf("with its section gone the box is %q with %q", gone.CommentMode, gone.DraftBody)
+	}
+	st = sectionEdit(t, c, st, sectionDoc)
+	if st = save(t, c, st, "move this"); st.Comments[0].Snippet() != "Design" || st.Comments[0].FromLine != 5 {
+		t.Errorf("saved %+v", st.Comments[0])
+	}
+}
+
+func TestSection_WhatWasTypedGoesToTheThread(t *testing.T) {
+	c, st := sectionReview(t)
+	st = save(t, c, pickSection(t, c, st, "design"), "move this")
+	st, err := c.SelectBlock(st, regionCtx("selectBlock", map[string]any{"from": 5, "to": 5}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	st.DraftBody = "typed text"
+	if got := pickSection(t, c, st, "design"); got.ReplyDraft != "typed text" || got.DraftBody != "" {
+		t.Errorf("reply %q, draft %q", got.ReplyDraft, got.DraftBody)
+	}
+	// From an edit the thread opens clean, and the edit is over.
+	st, err = c.EditComment(st, regionCtx("editComment", map[string]any{"id": st.Comments[0].ID}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := pickSection(t, c, st, "design"); got.EditingCommentID != "" || got.ReplyDraft != "" || got.DraftBody != "" {
+		t.Errorf("editing %q, reply %q, draft %q", got.EditingCommentID, got.ReplyDraft, got.DraftBody)
+	}
+}
+
+// In Editing mode: a new name typed in the heading, and Enter before it.
+func TestSection_InTheEditor(t *testing.T) {
+	c, st := sectionReview(t)
+	st = save(t, c, pickSection(t, c, st, "design"), "move this")
+	lines := strings.Split(strings.TrimSuffix(sectionDoc, "\n"), "\n")
+	buffer := func(edit func([]BufferLine) []BufferLine) (pre, post []BufferLine, text string) {
+		for i, l := range lines {
+			pre = append(pre, BufferLine{ID: fmt.Sprint(i), Text: l})
+		}
+		post = edit(slices.Clone(pre))
+		for _, l := range post {
+			text += l.Text + "\n"
+		}
+		return pre, post, text
+	}
+	for _, tc := range []struct {
+		name, heading string
+		line          int
+		edit          func([]BufferLine) []BufferLine
+	}{
+		{"a new name", "What we build", 5, func(b []BufferLine) []BufferLine { b[4].Text = "## What we build"; return b }},
+		{"a line put before it", "Design", 6, func(b []BufferLine) []BufferLine {
+			b[4].Text = "" // the first half of a split line keeps the id
+			return slices.Insert(b, 5, BufferLine{ID: "new", Text: "## Design"})
+		}},
+	} {
+		pre, post, text := buffer(tc.edit)
+		if err := os.WriteFile(filepath.Join(c.RepoPath, "system.md"), []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		diff, err := c.loadDiffFresh("", "system.md")
+		if err != nil {
+			t.Fatal(err)
+		}
+		comments := slices.Clone(st.Comments)
+		recaptureAnchors(comments, retrackComments(comments, "system.md", pre, post), diff)
+		if cm := comments[0]; cm.FromLine != tc.line || cm.Snippet() != tc.heading || cm.AnchorStatus != anchorOK || cm.Anchor.JSON() == "" {
+			t.Errorf("%s: at %d on %q (%s)", tc.name, cm.FromLine, cm.Snippet(), cm.AnchorStatus)
+		}
+	}
+
+	// Its box opens there too.
+	st, err := c.EditComment(st, regionCtx("editComment", map[string]any{"id": st.Comments[0].ID}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	st.Editing = true
+	for i, l := range strings.Split(strings.TrimSuffix(sectionDoc, "\n"), "\n") {
+		st.EditTexts, st.EditIDs = append(st.EditTexts, l), append(st.EditIDs, fmt.Sprint(i))
+	}
+	if !slices.ContainsFunc(st.EditLines(), func(l EditLine) bool { return l.Composer }) {
+		t.Error("no box in Editing mode")
+	}
+}
+
+// A heading picked and left behind is not the phrase of the next comment.
+func TestSection_LeftoverIsNoPhrase(t *testing.T) {
+	c, st := sectionReview(t)
+	st, err := c.SelectBlock(st, regionCtx("selectBlock", map[string]any{"from": 7, "to": 7}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	st = save(t, c, st, "a line")
+	st = pickSection(t, c, st, "design")
+	if st, err = c.selectFile(st, "system.md"); err != nil {
+		t.Fatal(err)
+	}
+	st.Comments[0].AnchorStatus = anchorOutdated
+	if st, err = c.ReanchorComment(st, regionCtx("reanchorComment", map[string]any{"id": st.Comments[0].ID})); err != nil {
+		t.Fatal(err)
+	}
+	if st, err = c.SelectBlock(st, regionCtx("selectBlock", map[string]any{"from": 3, "to": 3})); err != nil {
+		t.Fatal(err)
+	}
+	if st = save(t, c, st, "a line"); st.Comments[0].IsTextLevel() || st.Comments[0].Snippet() != "" {
+		t.Errorf("placed again as %+v", st.Comments[0])
 	}
 }

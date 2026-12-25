@@ -122,9 +122,6 @@ func relocateComments(comments []Comment, file string, diff *gitdiff.FileDiff) b
 		if relocate(diff, &comments[i]) {
 			changed = true
 		}
-		if refreshSection(diff, &comments[i]) {
-			changed = true
-		}
 	}
 	return changed
 }
@@ -235,6 +232,9 @@ func neighborScore(lines []string, start1, step int, want []string) int {
 func relocate(diff *gitdiff.FileDiff, c *Comment) bool {
 	if c.Resolved || c.IsFileLevel() || c.IsAreaLevel() || c.IsRegionLevel() || c.Anchor.Empty() || diff == nil {
 		return false
+	}
+	if c.IsSection() {
+		return relocateSection(diff, c)
 	}
 	lines := sideContent(diff, c.Side)
 	changed := relocateLineRange(lines, &c.FromLine, &c.ToLine, &c.AnchorStatus, c.Anchor)

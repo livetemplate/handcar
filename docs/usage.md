@@ -67,7 +67,8 @@ This works in flowcharts and in sequence, state, class and entity diagrams.
 heading. On a phone the list is in the ⋯ menu, under "Table of contents". The box says
 which lines the section has, and a line beside the text marks them. You can also tap the
 heading itself, and then **Whole section**. The comment stays with its section when your
-agent moves or changes it. A number in the list shows the sections with open comments.
+agent moves or changes it. When the section is gone, the comment is marked **outdated** and
+your agent leaves it alone. A number in the list shows the sections with open comments.
 
 **The file's header holds its view controls.** On a desktop they share one row
 with the file's actions, and the row shows only the controls that work on that kind

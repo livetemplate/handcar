@@ -58,7 +58,7 @@ func (s HandcarState) EditLines() []EditLine {
 	questions := s.editQuestions()
 	// The comment box opens under the last selected line, as in the diff view.
 	composerAt := 0
-	if s.SelectionSide != "old" && (s.CommentMode == "" || s.CommentMode == commentKindText) {
+	if s.SelectionSide != "old" && (s.CommentMode == "" || s.CommentMode == commentKindText || s.CommentMode == commentModeSection) {
 		composerAt = s.SelectionEndMax()
 	}
 	hasCards := func(n int) bool {

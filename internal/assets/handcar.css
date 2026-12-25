@@ -2336,7 +2336,7 @@ html { scroll-padding-top: calc(var(--pr-bar-h) + 0.5rem); }
 /* The section a comment box is for, all of it. */
 .md-block.in-section { box-shadow: -4px 0 0 -1px var(--accent); border-radius: 0; }
 .composer button.section-offer:not(#_) {
-  display: inline-flex; width: auto; min-height: 2rem; margin: 0 0 0 .4rem; padding: .1rem .5rem; font-size: .75rem;
+  display: inline-flex; align-items: center; align-self: flex-start; width: fit-content; min-height: 2rem; margin: 0 0 0 .4rem; padding: .1rem .5rem; font-size: .75rem;
   background: transparent; color: var(--accent); border: 1px solid var(--accent); border-radius: 999px;
 }
 /* Per-level indent kept visually distinct but tighter than before — the

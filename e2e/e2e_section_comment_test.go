@@ -59,8 +59,9 @@ func TestE2E_SectionComment(t *testing.T) {
 			if phone {
 				list = ".toc-modal"
 			}
-			entry := func(id string) string {
-				return "document.querySelector('" + list + " .toc-comment[data-id=\"" + id + "\"]')"
+			// The button beside the entry whose text starts so.
+			entry := func(text string) string {
+				return "[...document.querySelectorAll('" + list + " .toc-row')].find(r => r.innerText.startsWith('" + text + "')).querySelector('.toc-comment')"
 			}
 
 			contents()
@@ -78,7 +79,7 @@ func TestE2E_SectionComment(t *testing.T) {
 				t.Errorf("%s%s", got, diag())
 			}
 			captureShot(t, p.ctx, "section-contents-"+tc.name)
-			click(entry("design"))
+			click(entry("Design"))
 			waitJSDiag(t, p, "document.querySelector('.composer .selection-snippet')?.textContent === 'Design' && document.querySelector('.composer').innerText.includes('L5-L11')", "a box for the section", diag)
 			waitJSDiag(t, p, "document.querySelectorAll('.md-block.in-section').length === 4", "the marked blocks: two headings and two paragraphs", diag)
 			if phone {
@@ -99,7 +100,7 @@ func TestE2E_SectionComment(t *testing.T) {
 			}
 			store("move this to the end")
 			waitJSDiag(t, p, "document.querySelectorAll('.md-block.in-section').length === 0 && document.querySelector('.inline-comment').innerText.includes('section L5-L11')", "the card", diag)
-			waitJSDiag(t, p, entry("design")+".innerText.trim() === '1' && "+entry("risks-that-we-accept-for-the-first-version-of-this")+".innerText.trim() === ''", "the count in the list", diag)
+			waitJSDiag(t, p, entry("Design")+".innerText.trim() === '1' && "+entry("Risks")+".innerText.trim() === ''", "the count in the list", diag)
 
 			// The link beside it only scrolls.
 			contents()
@@ -115,6 +116,9 @@ func TestE2E_SectionComment(t *testing.T) {
 			if err := chromedp.Run(p.ctx, chromedp.SendKeys(".composer textarea", "too short", chromedp.ByQuery)); err != nil {
 				t.Fatal(err)
 			}
+			if n := evalInt(t, p, "document.querySelectorAll('[data-lvt-text-caret]').length"); n != 0 {
+				t.Errorf("the keyboard caret of the code view is on the Preview%s", diag())
+			}
 			captureShot(t, p.ctx, "section-offer-"+tc.name)
 			click("document.querySelector('.composer .section-offer')")
 			waitJSDiag(t, p, "document.querySelector('.composer .selection-snippet')?.textContent.startsWith('Risks that') && !document.querySelector('.composer .section-offer')", "a box for the other section", diag)
@@ -128,7 +132,7 @@ func TestE2E_SectionComment(t *testing.T) {
 
 			// With a comment on it, an entry opens the thread.
 			contents()
-			click(entry("design"))
+			click(entry("Design"))
 			waitJSDiag(t, p, "!!document.querySelector('.reply-composer textarea, .inline-comment textarea') && !document.querySelector('.composer .selection-snippet')", "the thread", diag)
 
 			// The agent moves the section and changes it: the comment goes along.

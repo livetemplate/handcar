@@ -957,24 +957,14 @@
       type="button"
       class="toc-comment"
       lvt-on:click="selectSection"
-      data-id="title"
+      data-section="1"
       aria-label="Comment on the section Title"
       title="Comment on this whole section"
     ><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path
     d="M4 5h16a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H9l-4 4v-4H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1z"
     stroke="currentColor" stroke-width="1.6" fill="none" stroke-linejoin="round"
   /></svg></button></div>
-    <div class="toc-row"><a href="#sub" lvt-spy-link class="toc-link toc-l2">Sub</a><button
-      type="button"
-      class="toc-comment"
-      lvt-on:click="selectSection"
-      data-id="sub"
-      aria-label="Comment on the section Sub"
-      title="Comment on this whole section"
-    ><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path
-    d="M4 5h16a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H9l-4 4v-4H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1z"
-    stroke="currentColor" stroke-width="1.6" fill="none" stroke-linejoin="round"
-  /></svg></button></div>
+    <div class="toc-row"><a href="#sub" lvt-spy-link class="toc-link toc-l2">Sub</a></div>
     
   </nav>
 </aside>
@@ -1023,7 +1013,7 @@
       type="button"
       class="toc-comment"
       lvt-on:click="selectSection"
-      data-id="title"
+      data-section="1"
       aria-label="Comment on the section Title"
       title="Comment on this whole section"
     ><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path
@@ -1036,17 +1026,7 @@
       lvt-on:click="navigateToHeading"
       data-id="sub"
       class="toc-link toc-l2"
-    >Sub</a><button
-      type="button"
-      class="toc-comment"
-      lvt-on:click="selectSection"
-      data-id="sub"
-      aria-label="Comment on the section Sub"
-      title="Comment on this whole section"
-    ><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path
-    d="M4 5h16a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H9l-4 4v-4H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1z"
-    stroke="currentColor" stroke-width="1.6" fill="none" stroke-linejoin="round"
-  /></svg></button></div>
+    >Sub</a></div>
     
   </nav>
 </div>

@@ -64,6 +64,8 @@ type Heading struct {
 	ID    string
 	Text  string
 	Line  int
+	// Nested: it is in a quote or a list, not a heading of the document itself.
+	Nested bool
 }
 
 // mdRenderer renders repo Markdown the way its authors see it on GitHub:
@@ -314,12 +316,13 @@ func ExtractHeadings(src []byte) []Heading {
 		if !entering {
 			return ast.WalkContinue, nil
 		}
+		nested := n.Parent() != nil && n.Parent().Kind() != ast.KindDocument
 		if b, ok := n.(*ast.HTMLBlock); ok {
 			// A page laid out in raw HTML has its headings there; they get the
 			// id the sanitizer gives them (rawhtml.go).
 			start, _ := segmentSpan(b)
 			for _, rh := range htmlHeadings(htmlBlockRaw(b, src)) {
-				out = append(out, Heading{Level: rh.level, ID: rawHeadingID(rh.text), Text: rh.text, Line: lineAt(start)})
+				out = append(out, Heading{Level: rh.level, ID: rawHeadingID(rh.text), Text: rh.text, Line: lineAt(start), Nested: nested})
 			}
 			return ast.WalkSkipChildren, nil
 		}
@@ -342,6 +345,8 @@ func ExtractHeadings(src []byte) []Heading {
 			ID:    string(id),
 			Text:  headingText(h, src),
 			Line:  lineAt(start),
+
+			Nested: nested,
 		})
 		return ast.WalkSkipChildren, nil
 	})

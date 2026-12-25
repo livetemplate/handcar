@@ -130,10 +130,11 @@ func (c *HandcarController) enterFile(state *HandcarState, path string, diff *gi
 	state.SelectionArea = Area{}    // pending image rectangle from the prior file is cancelled
 	state.RegionSelectArmed = false // the region-select overlay is per-preview; disarm on file switch
 	state.FocusedHTMLBlock = ""     // a marker tap belongs to the preview it was on
-	state.CommentMode = ""          // any file-level / area composer from the prior file is cancelled
-	state.URLHashScrollAnchor = ""  // anchor target was for the previous file; let the new file pick its own
-	state.CursorKey = ""            // line cursor was for the previous file's lines
-	state.RevealFile = ""           // a search-jump's full-file reveal was for the previous file
+	dropPhrase(state)
+	state.CommentMode = ""         // any file-level / area composer from the prior file is cancelled
+	state.URLHashScrollAnchor = "" // anchor target was for the previous file; let the new file pick its own
+	state.CursorKey = ""           // line cursor was for the previous file's lines
+	state.RevealFile = ""          // a search-jump's full-file reveal was for the previous file
 	state.FileDrawerOpen = false
 	// Going to a file from a full-page view (Annotations, quiz, Library) means
 	// "leave this overview, look at that file"; otherwise the file would load

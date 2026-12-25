@@ -110,7 +110,18 @@ func recaptureAnchors(comments []Comment, placed []int, diff *gitdiff.FileDiff) 
 		if c.ToLine > len(lines) {
 			continue
 		}
-		snippet, section := c.Anchor.Snippet, c.Anchor.Section
+		if c.IsSection() {
+			// Its heading may have new words, which the line's id carried it to.
+			// Else a line was put before it, and it is found by what it is.
+			if s := sectionAt(diff, c.FromLine, c.FromLine); s != nil {
+				c.placeOnSection(diff, s)
+				c.AnchorStatus = anchorOK
+			} else if relocateSection(diff, c); !c.AnchorOutdated() {
+				c.AnchorStatus = anchorOK
+			}
+			continue
+		}
+		snippet := c.Anchor.Snippet
 		c.Anchor = captureAnchor(diff, c.FromLine, c.ToLine, c.Side)
 		if c.IsTextLevel() && c.FromLine == c.ToLine {
 			r := []rune(lines[c.FromLine-1])
@@ -118,9 +129,8 @@ func recaptureAnchors(comments []Comment, placed []int, diff *gitdiff.FileDiff) 
 				snippet = string(r[c.FromCol:c.ToCol])
 			}
 		}
-		c.Anchor.Snippet, c.Anchor.Section = snippet, section
+		c.Anchor.Snippet = snippet
 		c.AnchorStatus = anchorOK
-		refreshSection(diff, c)
 	}
 }
 

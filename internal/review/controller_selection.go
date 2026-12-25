@@ -75,7 +75,7 @@ func dropPhrase(state *HandcarState) {
 	if state.CommentMode != commentKindText && state.CommentMode != commentModeSection {
 		return
 	}
-	state.CommentMode, state.SelectionText = "", ""
+	state.CommentMode, state.SelectionText, state.SelectionSection = "", "", nil
 	state.SelectionFromCol, state.SelectionToCol = 0, 0
 	state.SelectionAnchor, state.SelectionEnd, state.SelectionSide = 0, 0, ""
 }

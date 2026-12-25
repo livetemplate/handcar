@@ -365,6 +365,7 @@ func (c *HandcarController) relocateSelected(state *HandcarState) {
 	if state.CurrentDiff == nil || state.SelectedFile == "" {
 		return
 	}
+	state.followSection()
 	if relocateComments(state.Comments, state.SelectedFile, state.CurrentDiff) {
 		if err := c.persist(state.Comments); err != nil {
 			slog.Warn("self-heal persist (selected file)", "err", err)

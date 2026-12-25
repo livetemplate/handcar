@@ -101,7 +101,7 @@
   {{- end -}}
   </strong>
   {{- /* a tap on a heading is a comment on the heading; one more makes it the section's */ -}}
-  {{- with $.SectionOffer}} <button type="button" class="section-offer" lvt-on:click="selectSection" data-id="{{.ID}}" title="Comment on everything under this heading">Whole section · {{.Lines}}</button>{{end}}
+  {{- with $.SectionOffer}} <button type="button" class="section-offer" lvt-on:click="selectSection" data-section="{{.Line}}" title="Comment on everything under this heading">Whole section · {{.Lines}}</button>{{end}}
   {{- /* the "extend the selection" hint shows ONLY in the code/line view, not the rendered
          markdown/html block view; both have CommentMode=="" and can have SelectionAnchor==
          SelectionEnd (a single-line block), so gate on the view too */ -}}
