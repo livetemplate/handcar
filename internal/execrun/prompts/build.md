@@ -65,6 +65,8 @@ a file and run:
 
 The file holds one to three questions, each with two to four options:
   {"steps": [{"prompt": "...", "header": "...", "options": [{"label": "...", "detail": "..."}], "recommended": 0}]}
+
+If it prints HELD, nothing is asked yet: fix the wording and run it again.
 Then stop. The run pauses, and the answer comes with your next task.
 
 The reviewer's own instructions in "Read this first" (from a pause or a

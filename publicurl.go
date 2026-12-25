@@ -14,14 +14,14 @@ import (
 // port and the bind port match with one flag. A URL with no port of its own
 // (a proxy on 443) needs --port, since a random port can't be proxied.
 // external refuses the combination: --external serves the live site from a
-// second, random port that a one-port proxy can't reach.
+// second port that a one-port proxy can't reach.
 func resolvePublicURL(raw string, port int, portSet, external bool) (string, int, error) {
 	raw = strings.TrimSpace(raw)
 	if raw == "" {
 		return "", port, nil
 	}
 	if external {
-		return "", 0, fmt.Errorf("--public-url doesn't work with --external: the live site is served from a second, random port that a one-port proxy can't reach")
+		return "", 0, fmt.Errorf("--public-url doesn't work with --external: the live site is served from a second port that a one-port proxy can't reach")
 	}
 	u, err := url.Parse(raw)
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {

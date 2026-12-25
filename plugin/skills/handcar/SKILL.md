@@ -565,12 +565,20 @@ Each snapshot's `write_with` names the skills for each: `write_with.reply`,
 `write_with.suggestion`, `write_with.quiz` and `write_with.explain` (absent until a
 skill exists). Load those skills before you write one. A question you ask with
 `handcar ask` uses `write_with.question`. A `handcar exec` run names the skills
-for its goal, plan and pull request text in each task. `reply`, `suggest`, `quiz`
-and `explain` then check what you sent against the
-reviewer's checks and print any findings and judge questions to stderr. They never
-fail on a finding, so read them and apply them next time. A reply can't be revised
-once posted, so check it first: `handcar reply --check` takes the same arguments
-and posts nothing.
+for its goal, plan and pull request text in each task.
+
+**handcar checks your wording before the reviewer sees it.** Before you send any of
+these, read the text once and ask:
+
+- Does each sentence say who or what acts?
+- Is there praise, padding, or a list of three that is there for its rhythm?
+- Can "this", "it" or a whole sentence be read in two ways?
+
+When `reply`, `suggest`, `ask`, `quiz`, `explain` or `withdraw` finds weak wording
+itself, it prints `HELD` and what it found, posts nothing and exits 1. Fix what is
+unclear, keep what is right, and run the command again. The second try is always
+posted. A text with no finding goes up at the first try.
+`handcar reply --check` checks a reply and posts nothing.
 
 The id is validated against `comments.csv` and suggestions (an unknown id fails
 non-zero, like `done`). Keep it to a sentence or two.

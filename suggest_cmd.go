@@ -74,6 +74,9 @@ func runSuggest(args []string) error {
 	if err := checkFor(sugs, filepath.Join(dir, "comments.csv")); err != nil {
 		return err
 	}
+	if err := holdWording(os.Stderr, dir, library.SuggestionText, suggestionKeys(sugs), suggestionPieces(sugs)); err != nil {
+		return err
+	}
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return fmt.Errorf("mkdir %s: %w", dir, err)
 	}
@@ -93,7 +96,6 @@ func runSuggest(args []string) error {
 		}
 	}
 	fmt.Printf("submitted %d suggestion(s)\n", len(sugs))
-	checkAgentText(os.Stderr, library.SuggestionText, suggestionPieces(sugs))
 	return nil
 }
 
