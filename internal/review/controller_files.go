@@ -66,6 +66,39 @@ func (c *HandcarController) SelectFile(state HandcarState, ctx *livetemplate.Con
 	if path == "" {
 		return state, fmt.Errorf("selectFile: missing path")
 	}
+	return c.selectFile(state, path)
+}
+
+// ToggleAdded opens a file the agent added to the review, and leads back to the
+// file the reviewer came from when it is the one on screen.
+func (c *HandcarController) ToggleAdded(state HandcarState, ctx *livetemplate.Context) (HandcarState, error) {
+	path := ctx.GetString("path")
+	if !hasAdded(state.Added, path) {
+		return state, fmt.Errorf("toggleAdded: %q was not added to this review", path)
+	}
+	if !state.addedOpen(path) {
+		if !hasAdded(state.Added, state.SelectedFile) {
+			state.AddedFrom = state.SelectedFile
+		}
+		return c.selectFile(state, path)
+	}
+	back := state.AddedFrom
+	if !fileInList(state.Files, back) {
+		back = ""
+		for _, f := range state.scopedFiles() {
+			if !hasAdded(state.Added, f.Path) {
+				back = f.Path
+				break
+			}
+		}
+	}
+	if back == "" {
+		return state, nil // nothing else is in the review
+	}
+	return c.selectFile(state, back)
+}
+
+func (c *HandcarController) selectFile(state HandcarState, path string) (HandcarState, error) {
 	// Keep any unsaved composer text as a draft before leaving this file (#105) —
 	// navigating away isn't clicking Save, so the note shouldn't be lost.
 	state = c.materializeDraft(state)

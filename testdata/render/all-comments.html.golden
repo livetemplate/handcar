@@ -150,6 +150,8 @@
   /></svg><span class="tb-word">Search</span></button>
   </form>
   
+  
+  <div class="added-slot" data-key="added"></div>
   <div class="title">
     <span class="title-main"></span>
   </div>

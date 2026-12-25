@@ -71,9 +71,35 @@
   <button
     type="submit"
     name="toggleLiveView"
-    class="live-toggle {{if .LiveShowing}}contrast{{else}}outline contrast{{end}}"
+    class="surface-toggle live-toggle {{if .LiveShowing}}contrast{{else}}outline contrast{{end}}"
     aria-pressed="{{if .LiveShowing}}true{{else}}false{{end}}"
     title="{{if .LiveShowing}}Back to the files{{else}}Show the live site{{end}}{{with index $.KeyHint "toggleLiveView"}} ({{.}}){{end}}"
   >Live</button>
 </form>
 {{- end}}
+
+{{/* The files the agent added to the review (added.go), beside Live: one is a
+     button with the agent's title, pressed while its file is on screen, and a
+     second tap leads back. Several are a menu. */}}
+{{define "addedToggle"}}{{with .AddedPages}}{{if eq (len .) 1}}{{range .}}<form method="POST">
+  <input type="hidden" name="path" value="{{.File}}">
+  <button
+    type="submit"
+    name="toggleAdded"
+    class="surface-toggle added-toggle {{if .Open}}contrast{{else}}outline contrast{{end}}"
+    aria-pressed="{{if .Open}}true{{else}}false{{end}}"
+    title="{{if .Open}}Back to the review{{else}}Open {{.Title}} ({{.File}}){{end}}"
+  >{{.Title}}</button>
+</form>{{end}}{{else}}<div
+  class="tb-dropdown tb-menu added-menu"
+  lvt-el:toggleClass:on:click="open"
+  lvt-el:removeClass:on:click-away="open"
+>
+  <button type="button" class="tb-menu-trigger surface-toggle added-toggle outline contrast" aria-haspopup="menu" title="More files in this review">{{len .}} more<span class="tb-caret">{{template "iconChevronDown"}}</span></button>
+  <div class="tb-dropdown-panel" role="menu" aria-label="More files in this review">{{range .}}
+    <form method="POST" data-key="{{.File}}">
+      <input type="hidden" name="path" value="{{.File}}">
+      <button type="submit" name="toggleAdded" class="menu-item{{if .Open}} is-on{{end}}" role="menuitemcheckbox" aria-checked="{{if .Open}}true{{else}}false{{end}}" title="{{.File}}"><span class="menu-label">{{.Title}}</span></button>
+    </form>{{end}}
+  </div>
+</div>{{end}}{{end}}{{end}}

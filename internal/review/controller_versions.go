@@ -131,6 +131,7 @@ func (c *HandcarController) versionScope() []FileRef {
 	} else {
 		files, _ = gitdiff.ListFiles(c.RepoPath, c.Base)
 	}
+	files = c.withAdded(files, LoadAdded(c.CSVPath))
 	refs := make([]FileRef, 0, len(files))
 	for _, f := range files {
 		if f.Path == "" || f.Status == "" || names.IsStoreDir(strings.SplitN(f.Path, "/", 2)[0]) {

@@ -50,7 +50,7 @@
            and a switch hidden there would strand the reviewer with no way to reach the
            work sitting on the other files. The filter is view-only — the agent is always
            handed every actionable item in the review. */}}
-      {{if not .SingleFile}}
+      {{if or (not .SingleFile) .Added}}
       <form method="POST" class="queue-scope-form">
         <button type="submit" name="toggleQueueScope" class="queue-scope-btn" role="menuitemcheckbox" aria-checked="{{if .QueueGlobal}}true{{else}}false{{end}}" title="Show this file's work, or the whole review's">
           <span class="queue-scope-opt{{if not .QueueGlobal}} is-on{{end}}">This file</span><span class="queue-scope-opt{{if .QueueGlobal}} is-on{{end}}">All files</span>

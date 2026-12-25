@@ -781,6 +781,35 @@ undo what the old one built and build the new one. Re-asking an open set's id re
 after `done`, ask with a new id. A set the reviewer never answered by the end of the
 review: build nothing for it, and tell the user in chat what is still waiting on them.
 
+## Add a diagram or another file (`handcar add`)
+
+A reviewer of a design document reads about a system without seeing it. While the
+review is open, show them the system: write a file with a diagram and add it. A
+button opens it, and their comments on it reach you in the same queue.
+
+```bash
+handcar add --out "<STORE>" --title "System today" docs/system.md
+```
+
+**When.** The document describes a system, and you can read the real code,
+configuration or infrastructure files behind it. Add also what you made or changed
+for the document in the same folder: a configuration, a script, an example.
+
+**What to write.** A short Markdown file beside the document:
+
+1. One mermaid diagram of the system **as it is now**, from the files you read. Do not
+   draw it from the document.
+2. Under it, one line for each part: the file it comes from.
+3. Each place where the document and the system differ.
+
+- Add one file, not several. Add none when it shows only what the document says.
+- The file must be in `REPO` or below it. Tell the user in chat that you wrote it, so
+  they can keep or delete it.
+- The title is the button: two or three words that say what they will see.
+- When a comment changes the design, change the document. Change the diagram only when
+  the system changed or the diagram is wrong.
+- Approving the document does not approve an added file.
+
 ## Walkthroughs (`handcar explain`, #115)
 
 The reviewer can ask you to **walk them through the whole change** ("Explain this

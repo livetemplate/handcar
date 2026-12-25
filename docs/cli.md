@@ -291,6 +291,7 @@ handcar import    [--out <dir>] [--file <payload.json>]
 handcar reply     [--out <dir>] [--answered] [--check] (--body "…" | --file <f>|-) <id>
 handcar applied   [--out <dir>] [--file <f>|-] <suggestion-id>...
 handcar reverted  [--out <dir>] [--file <f>|-] <suggestion-id>...
+handcar add       [--out <dir>] --title "…" <file>
 handcar combine   [--out <dir>] [--in <dir>] [--write <id>] <part.json>...
 handcar items     [--out <dir>] [--json] [--all]
 handcar withdraw  [--out <dir>] --reason "…" <id>...   |   --undo <id>...
@@ -380,6 +381,18 @@ handcar check     [--json] <file>...
   (delivered as `verdict=revert`). Nets the suggestion back out of "applied", so
   the reviewer's card returns to undecided. Validated against suggestions.
   Idempotent. Appends to `.handcar/reverted.jsonl`.
+- **`handcar add`** — add a file to the review that is open, such as a diagram of the
+  system beside its design document.
+
+  ```
+  handcar add --out <STORE> --title "System today" docs/system.md
+  ```
+
+  A button with the title appears on the toolbar, on a phone too. It opens the file, and a second tap
+  leads back. Two or more files share one button with a menu. Comments on an added file reach the agent
+  in the same queue. The file must be in the folder of the review (the `REPO` line) or below it. The
+  same file again changes the title. To take the button away, delete the file. Approving a document does
+  not approve the files added to it. Appends to `.handcar/added.jsonl`.
 - **`handcar combine`** — put the edits of several subagents together. Each file is one
   part: the comments it answers, and its edits as `original` and `proposed` lines.
 

@@ -65,10 +65,9 @@ func runImport(args []string) error {
 	if running {
 		root = rec.Repo
 	}
-	scope := review.SessionScope(csvPath)
 	vs := make([]any, len(recs))
 	for i := range recs {
-		if err := recs[i].Normalize(root, scope); err != nil {
+		if err := recs[i].Normalize(root, review.ImportScope(csvPath, recs[i].File)); err != nil {
 			return fmt.Errorf("comment %d (%s): %w", i+1, recs[i].RemoteID, err)
 		}
 		vs[i] = recs[i]

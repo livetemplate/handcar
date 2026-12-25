@@ -32,6 +32,9 @@
     >{{template "iconSearch"}}<span class="tb-word">Search</span></button>
   </form>
   {{end}}{{if .LiveAvailable}}{{template "liveToggle" $}}{{end}}
+  {{/* The files the agent added. The slot is always there, like the next
+       step's, so a file that arrives shifts none of the bar's children. */}}
+  <div class="added-slot" data-key="added">{{template "addedToggle" $}}</div>
   <div class="title">
     <span class="title-main">
       {{- if .ShowAllComments}}{{/* No title in all-comments mode — the "Show all comments (N) ☑" checkbox in the toolbar already conveys the view. */}}
