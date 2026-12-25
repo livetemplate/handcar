@@ -226,6 +226,8 @@ func addLineComment(t *testing.T, p *runningPrereview, oldNum, newNum int, body 
 		chromedp.SendKeys(`.composer textarea`, body, chromedp.ByQuery),
 		chromedp.Click(`button[name='addComment']`, chromedp.ByQuery),
 		chromedp.WaitVisible(`.inline-comment`, chromedp.ByQuery),
+		// This comment's card, not an earlier one's: only then is it saved.
+		chromedp.Poll(fmt.Sprintf(`[...document.querySelectorAll('.inline-comment')].some(c => c.textContent.includes(%q))`, body), nil, chromedp.WithPollingTimeout(10*time.Second)),
 	); err != nil {
 		t.Fatalf("add comment %q: %v\nstderr: %s", body, err, p.stderr.String())
 	}
