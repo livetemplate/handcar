@@ -294,7 +294,6 @@ func (c *HandcarController) DrainImports() (int, error) {
 		}
 	}
 	files := map[string]*quoteIndex{}
-	scope := SessionScope(c.CSVPath)
 	var add []Comment
 	var replies, recs []any
 	resolve := map[string]bool{}
@@ -307,7 +306,7 @@ func (c *HandcarController) DrainImports() (int, error) {
 			if r.Resolved { // resolved on the remote copy before it ever came in
 				continue
 			}
-			cm, ok := c.importNew(r, scope, files)
+			cm, ok := c.importNew(r, files)
 			if !ok {
 				continue
 			}
@@ -360,8 +359,8 @@ func (c *HandcarController) DrainImports() (int, error) {
 // importNew is remote comment r as a new comment, anchored on its quote in the
 // file's text (files caches each file's index for the drain); false when the
 // record names a file the review doesn't cover.
-func (c *HandcarController) importNew(r RemoteComment, scope string, files map[string]*quoteIndex) (Comment, bool) {
-	if err := r.Normalize(c.RepoPath, scope); err != nil { // the inbox is a file anyone can write
+func (c *HandcarController) importNew(r RemoteComment, files map[string]*quoteIndex) (Comment, bool) {
+	if err := r.Normalize(c.RepoPath, ImportScope(c.CSVPath, r.File)); err != nil { // the inbox is a file anyone can write
 		slog.Warn("import: skipped a remote comment", "remote_id", r.RemoteID, "err", err)
 		return Comment{}, false
 	}

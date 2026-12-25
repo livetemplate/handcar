@@ -85,6 +85,10 @@ func openCheckStrip() chromedp.Action {
 		if err := chromedp.WaitVisible(`.ck-strip-sum`, chromedp.ByQuery).Do(ctx); err != nil {
 			return err
 		}
+		// A tap before the page is live is lost (pageLive).
+		if err := chromedp.Poll(pageLive, nil, chromedp.WithPollingTimeout(30*time.Second)).Do(ctx); err != nil {
+			return err
+		}
 		if err := chromedp.Evaluate(`(() => { const b = document.querySelector('.ck-strip-sum[aria-expanded="false"]'); if (b) b.click() })()`, nil).Do(ctx); err != nil {
 			return err
 		}

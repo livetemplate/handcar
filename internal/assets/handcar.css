@@ -4510,7 +4510,23 @@ input.check-path { margin: 0; width: 100%; padding: 0.15rem 0.4rem; height: auto
 .layout.live-showing .live-wrap { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
 .layout.live-showing .live-wrap .ext-stage { flex: 1 1 auto; height: auto; min-height: 20rem; }
 .theme-root:has(.layout.live-showing) .app-footer { display: none; }
-header.bar .live-toggle { margin: 0; }
+header.bar .surface-toggle { margin: 0; }
+/* The files the agent added, beside Live. A phone's bar is narrow, so there the
+   title is cut (the button's own title has it whole), and Annotate goes while it
+   has nothing to act on (TestE2E_AddFile). */
+.added-slot { display: contents; }
+header.bar .added-slot form { margin: 0; min-width: 0; }
+header.bar .added-toggle { width: auto; max-width: 14rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+header.bar .added-menu .added-toggle { display: inline-flex; align-items: center; gap: .25rem; }
+@media (max-width: 899px) {
+  /* The form gives way when the bar is full, and the button in it follows. */
+  header.bar .added-slot form { flex: 0 1 auto; max-width: 7rem; }
+  header.bar .added-toggle { max-width: 100%; }
+  /* The live site's bar has no room left: there the ⋯ menu has these files. */
+  header.bar:has(.live-toggle) .added-slot { display: none; }
+  header.bar:has(.added-toggle) .tb-file-annotate:has(button:disabled) { display: none; }
+  header.bar .added-menu .tb-dropdown-panel { left: 0; right: auto; }
+}
 /* A phone hides the toolbar's buttons (the ⋯ menu has them) but keeps
    Annotate on the live site, which has no other place, and Annotations as an
    icon with the review's open count: the open-items bar counts one file, so
@@ -4798,7 +4814,7 @@ header.bar .next-step-go:not(#_):is(:hover, :focus-visible):not([disabled]) { ba
 @media (max-width: 899px) {
   header.bar .next-step-label { display: none; }
   header.bar:has(:is(.next-step-go, .next-step-quiz)) { flex-wrap: nowrap; gap: .2rem; }
-  header.bar:has(.live-toggle):has(.next-step-go) .library-form { display: none; }
+  header.bar:has(.surface-toggle):has(.next-step-go) .library-form { display: none; }
 }
 .more-menu .menu-next { display: flex; flex-wrap: wrap; align-items: center; gap: .15rem .4rem; }
 .more-menu .menu-next svg { flex: none; }
@@ -4926,7 +4942,7 @@ header.bar .tb-menu-trigger.is-on { color: var(--accent); border-color: var(--ac
   header.bar form:has(> .search-btn) > .search-btn { width: 100%; justify-content: flex-start; }
   header.bar .title { display: flex; flex: 1 1 0; min-width: 0; }
   /* Live is written before the title slot; it shows after it, with the rest. */
-  header.bar form:has(> .live-toggle), header.bar .toolbar-inline, header.bar .toolbar-inline ~ * { order: 1; }
+  header.bar form:has(> .surface-toggle), header.bar .added-menu, header.bar .toolbar-inline, header.bar .toolbar-inline ~ * { order: 1; }
   /* A field, not a button: the page's own surface, lighter than the buttons. */
   header.bar form:has(> .search-btn) > .search-btn:not(.tb-dropdown-panel *):not(:hover):not(:focus-visible) { background: var(--surface); }
   header.bar .search-btn .tb-word { color: var(--pico-muted-color); font-weight: 400; }
@@ -4944,8 +4960,8 @@ header.bar .tb-menu-trigger.is-on { color: var(--accent); border-color: var(--ac
   header.bar .toolbar-inline, header.bar .library-form, header.bar .tb-action { margin-left: calc(var(--ctl-out) - var(--ctl-in)); }
   /* No divider at the start of the right side, unless Live sits before it. */
   header.bar .toolbar-inline > .tb-group:first-child:not(:empty) { margin-left: 0; }
-  header.bar:not(:has(.live-toggle)) .toolbar-inline { margin-left: 0; }
-  header.bar:not(:has(.live-toggle)) .toolbar-inline > .tb-group:first-child { padding-left: 0; border-left: 0; }
+  header.bar:not(:has(.surface-toggle)) .toolbar-inline { margin-left: 0; }
+  header.bar:not(:has(.surface-toggle)) .toolbar-inline > .tb-group:first-child { padding-left: 0; border-left: 0; }
   header.bar .library-form { display: inline-flex; }
   header.bar .library-form + .tb-dropdown, header.bar .library-form + .tb-action { margin-left: 0; padding-left: 0; border-left: 0; }
 
@@ -4973,11 +4989,11 @@ header.bar .tb-menu-trigger.is-on { color: var(--accent); border-color: var(--ac
   header.bar .queue-trigger .queue-icon { display: inline-flex; }
 }
 @media (min-width: 900px) and (max-width: 1459px) {
-  header.bar:has(.live-toggle) .tb-prefs .tb-word { display: none; }
+  header.bar:has(.surface-toggle) .tb-prefs .tb-word { display: none; }
 }
 @media (min-width: 900px) and (max-width: 1239px) {
-  header.bar:has(.live-toggle) :is(.tb-word, .tb-label, .annotate-word) { display: none; }
-  header.bar:has(.live-toggle) .queue-trigger .queue-icon { display: inline-flex; }
+  header.bar:has(.surface-toggle) :is(.tb-word, .tb-label, .annotate-word) { display: none; }
+  header.bar:has(.surface-toggle) .queue-trigger .queue-icon { display: inline-flex; }
 }
 /* Labels: the file header, by its own width (the side columns change it). Its
    actions drop their words together; the view controls keep theirs. The width

@@ -97,7 +97,7 @@ func (c *HandcarController) emitSnapshot() {
 	// This state is built here, NOT via Mount, so the review scope has to be carried
 	// over explicitly (#171) — without it the agent's snapshot would still stream the
 	// previous file's work even though the UI no longer shows it.
-	st := &HandcarState{Base: c.Base, SingleFile: c.SingleFile}
+	st := &HandcarState{Base: c.Base, SingleFile: c.SingleFile, Added: LoadAdded(c.CSVPath)}
 	st.Comments = c.loadCommentsFromDisk()
 	loaded := slices.Clone(st.Comments) // what persistAnchors compares against
 	if emitSnapshotHook != nil {

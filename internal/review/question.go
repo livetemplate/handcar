@@ -480,7 +480,7 @@ func LoadQuestions(csvPath string, all bool) ([]StreamQuestion, error) {
 	}
 	// Suggestions and quizzes too: a set in their threads is replaced the same
 	// way (questionReplaced needs to find its thread).
-	st := HandcarState{SingleFile: SessionScope(csvPath), Comments: CommentsFromRows(rows), ThreadEntries: loadThreads(csvPath),
+	st := HandcarState{SingleFile: SessionScope(csvPath), Added: LoadAdded(csvPath), Comments: CommentsFromRows(rows), ThreadEntries: loadThreads(csvPath),
 		Suggestions: LoadSuggestions(csvPath), Quizzes: LoadQuizzes(csvPath)}
 	loadQuestionState(csvPath, &st)
 	threads := st.Threads()

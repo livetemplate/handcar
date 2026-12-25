@@ -41,6 +41,15 @@
     </button>
   </form>
   {{end}}
+  {{/* The files the agent added, when Live takes their place on the bar. */}}
+  {{- if .LiveAvailable}}{{range .AddedPages}}
+  <form method="POST" data-key="added-{{.File}}">
+    <input type="hidden" name="path" value="{{.File}}">
+    <button type="submit" name="toggleAdded" class="menu-item{{if .Open}} is-on{{end}}" role="menuitemcheckbox" aria-checked="{{if .Open}}true{{else}}false{{end}}">
+      <span class="menu-icon">{{template "iconFile"}}</span>
+      <span class="menu-label">{{.Title}}</span>
+    </button>
+  </form>{{end}}{{end}}
   {{/* Color scheme + mode — mirror the desktop toolbar palette + sun/moon.
        Scheme cycles Solarized → Gruvbox → Catppuccin; mode cycles
        System → Light → Dark; meta shows what the next tap switches to.

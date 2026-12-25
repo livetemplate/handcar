@@ -51,7 +51,7 @@ var guestActions = strings.Fields(`
 	SetCommentFilter SetFileFilter SetFileViewMode SetHTMLView SetLearnFilter SetLibraryTab
 	SetMarkdownView SetProxyURL SetSearchQuery SetURLHash SetUnderstandTab ShowHiddenFindings
 	ShowHiddenSuggestions ShowMoreShortcutChips ShowQuestion SiteRunOffered StartWalkthrough
-	StepFinding ToggleAgentPause ToggleAnnKind ToggleAnnotations ToggleAnswers ToggleAutoAdvance
+	StepFinding ToggleAdded ToggleAgentPause ToggleAnnKind ToggleAnnotations ToggleAnswers ToggleAutoAdvance
 	ToggleBoxes ToggleCheckStrip ToggleCommentList ToggleDigest ToggleDrawerOrder ToggleFileScope
 	ToggleFileView ToggleFiles ToggleFocusMode ToggleFoldMechanical ToggleHideWhitespace
 	ToggleIgnoreVerdict ToggleKeyboardHelp ToggleLiveView ToggleMoreMenu TogglePassingGroups

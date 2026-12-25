@@ -158,6 +158,8 @@
   /></svg><span class="tb-word">Search</span></button>
   </form>
   
+  
+  <div class="added-slot" data-key="added"></div>
   <div class="title">
     <span class="title-main"><span class="title-file">app.go</span></span>
   </div>
@@ -495,6 +497,7 @@
       <span class="menu-label">Next file</span>
     </button>
   </form>
+  
   
   
   <form method="POST">

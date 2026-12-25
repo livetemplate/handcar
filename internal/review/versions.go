@@ -234,6 +234,31 @@ func (s *VersionStore) MatchesLatest(refs []FileRef) bool {
 	return true
 }
 
+// OnlyLeft reports whether refs hold what the newest version recorded, but for
+// files that are not in refs anymore and that left accepts.
+func (s *VersionStore) OnlyLeft(refs []FileRef, left func(path string) bool) bool {
+	s.mu.Lock()
+	n, last, err := s.tailLocked()
+	s.mu.Unlock()
+	if err != nil || n == 0 {
+		return false
+	}
+	prev := shasOf(last)
+	for _, ref := range refs {
+		_, sha, err := readContent(ref.AbsPath)
+		if want, ok := prev[ref.Path]; err != nil || !ok || sha != want {
+			return false
+		}
+		delete(prev, ref.Path)
+	}
+	for path := range prev {
+		if !left(path) {
+			return false
+		}
+	}
+	return true
+}
+
 // shasOf maps each path in a checkpoint to its blob sha.
 func shasOf(cp Checkpoint) map[string]string {
 	prev := map[string]string{}

@@ -26,6 +26,7 @@ type FileEntry struct {
 	Added        int    // lines added vs base; -1 means "binary / unknown"
 	Deleted      int    // lines deleted vs base; -1 means "binary / unknown"
 	CommentCount int    // populated by the controller, not by gitdiff
+	Extra        bool   // the agent added it to the review and it is no part of the change; set by the controller
 }
 
 // ListFiles enumerates every file currently in the working tree

@@ -69,6 +69,13 @@ type HandcarState struct {
 	// review's all-comments view is SUPPOSED to span every file. See inScope.
 	SingleFile string `json:"single_file"`
 
+	// Added is the files the agent added to this review (added.go), AddedSeen the
+	// record's fingerprint when this tab loaded them, and AddedFrom the file the
+	// reviewer left for one, where its button leads back to.
+	Added     []AddedFile `json:"added"`
+	AddedSeen string      `json:"added_seen"`
+	AddedFrom string      `json:"added_from"`
+
 	// Checks (checks M1): the displayed file's checker results, attached by
 	// applyChecks whenever the live view's diff changes (showDiff) — never on the
 	// shared cached FileDiff. ReviewChecks is every changed file's results for the
@@ -899,13 +906,14 @@ type HandcarState struct {
 // The .handcar/ store lives in RepoPath — which, for a single-file review, is the
 // file's PARENT DIRECTORY (resolveTarget) — so the store is SHARED with every other
 // file ever reviewed from that directory. SingleFile is the session's true scope:
-// when set, only that file's annotations belong to this review. A directory / git
+// when set, only that file's annotations, and those of the files the agent added
+// (added.go), belong to this review. A directory / git
 // review narrows nothing — every file in the store is in scope.
 //
 // Gate on SingleFile, never SelectedFile: SelectedFile is a cursor that moves as the
 // reviewer clicks, and a directory review's all-comments view must span every file.
 func (s HandcarState) inScope(file string) bool {
-	return s.SingleFile == "" || file == s.SingleFile
+	return s.SingleFile == "" || file == s.SingleFile || hasAdded(s.Added, file)
 }
 
 // scopedComments is the SINGLE source every FILE-AGNOSTIC surface iterates — the

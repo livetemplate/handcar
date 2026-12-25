@@ -591,6 +591,11 @@ func renderFixtures() []renderFixture {
 	}
 	combined := combine(html)
 	combined.RegionSelectArmed = true
+	// One file the agent added, on screen; and two, as a menu.
+	addedOne := goBase()
+	addedOne.Added = []review.AddedFile{{File: addedOne.SelectedFile, Title: "System today"}}
+	addedTwo := goBase()
+	addedTwo.Added = []review.AddedFile{{File: "docs/system.md", Title: "System today"}, {File: addedTwo.SelectedFile, Title: "Costs"}}
 	// ...and the live site showing: the page address in the title, the stage
 	// with its pin, and no file-only controls.
 	combinedLive := combine(goBase())
@@ -1020,6 +1025,8 @@ func renderFixtures() []renderFixture {
 		{"external-acted", extActed},
 		{"combined", combined},
 		{"combined-live", combinedLive},
+		{"added-one", addedOne},
+		{"added-two", addedTwo},
 		{"skill-notice", skillNotice},
 		{"skill-notice-external", skillNoticeExt},
 		{"version-view", version},

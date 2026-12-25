@@ -54,7 +54,8 @@ func signalFingerprint(statusFP string, c *HandcarController) string {
 		statusFingerprint(QuestionsPath(c.CSVPath)) + "|" +
 		statusFingerprint(ExplainPath(c.CSVPath)) + "|" +
 		statusFingerprint(JudgmentsPath(c.CSVPath)) + "|" +
-		statusFingerprint(WithdrawnPath(c.CSVPath))
+		statusFingerprint(WithdrawnPath(c.CSVPath)) + "|" +
+		statusFingerprint(AddedPath(c.CSVPath))
 }
 
 // agentFileSeen is the fingerprint an agent item file is reloaded on: its own
@@ -157,15 +158,21 @@ func (c *HandcarController) reviewedFingerprints() (string, map[string]string) {
 }
 
 func fingerprintScope(scope []FileRef) (string, map[string]string) {
-	var b strings.Builder
 	perFile := map[string]string{}
 	for _, f := range scope {
-		fp := statusFingerprint(f.AbsPath)
-		perFile[f.AbsPath] = fp
-		b.WriteString(fp)
+		perFile[f.AbsPath] = statusFingerprint(f.AbsPath)
+	}
+	return joinScope(scope, perFile), perFile
+}
+
+// joinScope is the scope's combined key, from the key of each file in it.
+func joinScope(scope []FileRef, perFile map[string]string) string {
+	var b strings.Builder
+	for _, f := range scope {
+		b.WriteString(perFile[f.AbsPath])
 		b.WriteByte('|')
 	}
-	return b.String(), perFile
+	return b.String()
 }
 
 // The watcher lists the review's scope at most this often, and at least this
@@ -263,6 +270,10 @@ func (c *HandcarController) OnConnect(state HandcarState, ctx *livetemplate.Cont
 	// does, or the tab shows neither until it is reloaded.
 	c.applyLive(&state, ctx)
 	c.askSiteRun(&state)
+	if statusFingerprint(AddedPath(c.CSVPath)) != state.AddedSeen {
+		c.applyAdded(&state)
+		c.groundUnderstand(&state)
+	}
 	return state, nil
 }
 
@@ -284,6 +295,11 @@ func (c *HandcarController) LLMStatusChanged(state HandcarState, ctx *livetempla
 		prevQuestionIDs[set.ID] = true
 	}
 	c.applyLLMStatus(&state)
+	// The agent added a file: its button and its row appear.
+	if statusFingerprint(AddedPath(c.CSVPath)) != state.AddedSeen {
+		c.applyAdded(&state)
+		c.groundUnderstand(&state) // an item sent before may cite it
+	}
 	// The watcher also fires this on a processed.jsonl change (the agent marked a
 	// comment "worked on"), so refresh the per-comment badges here too — a cheap
 	// by-ID flag flip on the existing comments (no reload/re-anchor).
@@ -453,6 +469,7 @@ func (c *HandcarController) WatchLLMStatus(stop <-chan struct{}, poll time.Durat
 	var copyDone *string
 	lastStatusFP := statusFingerprint(c.statusPath())
 	lastImports := statusFingerprint(ImportsPath(c.CSVPath)) // drained at launch
+	lastAdded := statusFingerprint(AddedPath(c.CSVPath))
 	wasIdle := false
 	for {
 		select {
@@ -464,6 +481,12 @@ func (c *HandcarController) WatchLLMStatus(stop <-chan struct{}, poll time.Durat
 			statusFP := statusFingerprint(c.statusPath())
 			fp := signalFingerprint(statusFP, c)
 			signalChanged := fp != last
+			if added := statusFingerprint(AddedPath(c.CSVPath)); added != lastAdded {
+				lastAdded = added
+				refs := scan.scope(now, true, c.versionScope)
+				lastPerFile = c.takeAdded(refs, lastPerFile)
+				lastReviewed = joinScope(refs, lastPerFile)
+			}
 			reviewed, perFile := fingerprintScope(scan.scope(now, signalChanged, c.versionScope))
 			reviewedChanged := reviewed != lastReviewed
 			if reviewedChanged && !scan.fresh(now) {

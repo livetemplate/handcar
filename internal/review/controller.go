@@ -599,6 +599,9 @@ func (c *HandcarController) Mount(state HandcarState, ctx *livetemplate.Context)
 	// agent snapshot show the previous file's work. Every file-agnostic surface reads
 	// it through HandcarState.inScope. "" in a directory / git review (no narrowing).
 	state.SingleFile = c.SingleFile
+	if !c.ExternalMode {
+		state.Added = c.addedOnDisk() // widens the scope; their files are listed below
+	}
 
 	// The live surface's identity is mirror-only: the controller is the source
 	// of truth on every connect, so a persisted copy from another launch (a
@@ -658,7 +661,7 @@ func (c *HandcarController) Mount(state HandcarState, ctx *livetemplate.Context)
 		return state, fmt.Errorf("list files: %w", err)
 	}
 	state.Files = files
-	state.Files = annotateCommentCounts(state.Files, state.Comments)
+	c.applyAdded(&state)
 	state.CSVPath = c.CSVPath
 	state.Version = c.Version
 
@@ -973,9 +976,8 @@ func LoadComments(csvPath string, all bool) ([]StreamComment, error) {
 		return nil, err
 	}
 	comments := CommentsFromRows(rows)
-	if scope := SessionScope(csvPath); scope != "" {
-		comments = slices.DeleteFunc(comments, func(cm Comment) bool { return cm.File != scope })
-	}
+	inScope := inSessionScope(csvPath)
+	comments = slices.DeleteFunc(comments, func(cm Comment) bool { return !inScope(cm.File) })
 	applyProcessedMarks(comments, csvPath) // #203: the CLI read path must see done, too
 	if !all {
 		// Same actionable set the snapshot ships, incl. the #149 unread overlay, so
@@ -1024,9 +1026,8 @@ func LoadOpenComments(csvPath string) (OpenSet, error) {
 		return OpenSet{}, err
 	}
 	comments := CommentsFromRows(rows)
-	if scope := SessionScope(csvPath); scope != "" {
-		comments = slices.DeleteFunc(comments, func(cm Comment) bool { return cm.File != scope })
-	}
+	inScope := inSessionScope(csvPath)
+	comments = slices.DeleteFunc(comments, func(cm Comment) bool { return !inScope(cm.File) })
 	applyProcessedMarks(comments, csvPath)
 	threads := groupThreads(loadThreads(csvPath))
 	var set OpenSet

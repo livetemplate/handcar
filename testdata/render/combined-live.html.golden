@@ -165,11 +165,13 @@
   <button
     type="submit"
     name="toggleLiveView"
-    class="live-toggle contrast"
+    class="surface-toggle live-toggle contrast"
     aria-pressed="true"
     title="Back to the files (l)"
   >Live</button>
 </form>
+  
+  <div class="added-slot" data-key="added"></div>
   <div class="title">
     <span class="title-main"></span>
   </div>
@@ -467,6 +469,7 @@
   fill="none"
 /></svg><strong class="menu-next-label">Approve</strong></div>
   <div class="menu-info">2 files · 2 changed · 0/2 viewed · 1 comment</div>
+  
   
   
   
