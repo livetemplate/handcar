@@ -133,6 +133,10 @@ func run(repo, base, host string, explicitHost, explicitBase bool, port int, pub
 			return err
 		}
 	}
+	var documentChecks *review.DocumentChecks
+	if gated {
+		documentChecks = review.NewDocumentChecks(gate.results(openProblems))
+	}
 
 	startedAt := time.Now()
 	csvPath, csvWriter, err := openStore(store)
@@ -223,30 +227,30 @@ func run(repo, base, host string, explicitHost, explicitBase bool, port int, pub
 		fmt.Fprintln(os.Stderr, "handcar:", err)
 	}
 	controller := &review.HandcarController{
-		ProxyBaseURL: proxyBaseURL,
-		TargetURL:    externalURL,
-		RepoPath:     absRepo,
-		Base:         base,
-		NoGit:        tgt.NoGit,
-		SingleFile:   tgt.SingleFile,
-		CSVPath:      csvPath,
-		CopyOf:       copyOf,
-		UIPrefsPath:  uiPrefsPath(),
-		PromptsDir:   userPromptsDir(),
-		QuizzesDir:   userQuizzesDir(),
-		ExplainDir:   userExplainDir(),
-		ShortcutsDir: userShortcutsDir(),
-		ChecksDir:    userChecksDir(),
-		LibraryDir:   library.Dir(),
-		AgentHome:    agentHome(),
-		Version:      version,
-		CSVWriter:    csvWriter,
-		AgentMode:    agentMode,
-		SkillSyncs:   skillSyncs,
-		OpenProblems: review.NewOpenProblems(openProblems, gate.stillOpen(openProblems)),
-		Emitter:      emitter,
-		ShutdownReq:  shutdownReq,
-		ShareWith:    token.guests.share,
+		ProxyBaseURL:   proxyBaseURL,
+		TargetURL:      externalURL,
+		RepoPath:       absRepo,
+		Base:           base,
+		NoGit:          tgt.NoGit,
+		SingleFile:     tgt.SingleFile,
+		CSVPath:        csvPath,
+		CopyOf:         copyOf,
+		UIPrefsPath:    uiPrefsPath(),
+		PromptsDir:     userPromptsDir(),
+		QuizzesDir:     userQuizzesDir(),
+		ExplainDir:     userExplainDir(),
+		ShortcutsDir:   userShortcutsDir(),
+		ChecksDir:      userChecksDir(),
+		LibraryDir:     library.Dir(),
+		AgentHome:      agentHome(),
+		Version:        version,
+		CSVWriter:      csvWriter,
+		AgentMode:      agentMode,
+		SkillSyncs:     skillSyncs,
+		DocumentChecks: documentChecks,
+		Emitter:        emitter,
+		ShutdownReq:    shutdownReq,
+		ShareWith:      token.guests.share,
 	}
 
 	// Artifact version store (#90): the safety net that makes the agent's
@@ -422,7 +426,7 @@ func run(repo, base, host string, explicitHost, explicitBase bool, port int, pub
 			if !ok {
 				return
 			}
-			controller.ShowOpenProblems(open, gate.stillOpen(open))
+			controller.ShowDocumentChecks(gate.results(open))
 			if err := gate.shown(open); err != nil {
 				slog.Warn("what the document's checks found was not kept", "err", err)
 			}

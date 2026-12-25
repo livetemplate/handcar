@@ -96,7 +96,7 @@ new text. This takes about a minute. Look in the log:
 - `READY`: it is open. Share the link.
 - `HELD`: it is not open, and the command ended. Fix what the lines below it say,
   then run the same command again. If they ask you to start a reader, do that first.
-- After three tries it opens with the open problems at the top of the page.
+- After three tries it opens, and the open problems are failed checks on the page.
 
 Write the document in plain English from the start: `handcar learn rules`
 prints the rules as they are for this reviewer.

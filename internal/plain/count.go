@@ -3,6 +3,7 @@ package plain
 import (
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/livetemplate/handcar/internal/checks"
@@ -90,13 +91,40 @@ func Count(kind, name, text string, only map[int]bool, changed map[string]string
 			}
 			continue
 		}
-		for _, f := range checks.RunInline(wordRule(r.Check), doc).Findings {
-			if only == nil || touches(only, f) {
-				out = append(out, fmt.Sprintf("%s:%d: %s (%s)", name, f.Line, f.Message, r.ID))
-			}
+		for _, f := range run(r, doc, only).Findings {
+			out = append(out, fmt.Sprintf("%s:%d: %s (%s)", name, f.Line, f.Message, r.ID))
 		}
 	}
 	return out
+}
+
+// Results is what Count finds in a document, as check results for the review
+// page: one per word list, also when it found nothing.
+func Results(lines []string, only map[int]bool, changed map[string]string) []checks.Result {
+	doc := checks.NewDoc("text.md", lines)
+	var out []checks.Result
+	for _, r := range rulesFor(Document, changed) {
+		if r.Check != "" {
+			out = append(out, run(r, doc, only))
+		}
+	}
+	return out
+}
+
+// GuideCategory groups the guide's checks on the Checks page.
+const GuideCategory = "Writing guide"
+
+// run is one word list's result on the lines in only (nil: on all).
+func run(r Rule, doc *checks.Doc, only map[int]bool) checks.Result {
+	res := checks.RunInline(wordRule(r.Check), doc)
+	res.ID, res.Category = r.ID, GuideCategory
+	if only != nil {
+		res.Findings = slices.DeleteFunc(res.Findings, func(f checks.Finding) bool { return !touches(only, f) })
+	}
+	if len(res.Findings) == 0 && res.Status == checks.StatusFail {
+		res.Status = checks.StatusPass
+	}
+	return res
 }
 
 func touches(lines map[int]bool, f checks.Finding) bool {

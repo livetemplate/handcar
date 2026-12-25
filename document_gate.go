@@ -206,46 +206,85 @@ func (g documentGate) shown(open []string) error {
 	return g.save(documentState{Shown: g.Text, Open: open})
 }
 
-// stillOpen returns a function that says which of open, found in g.Text, stand
-// in a later text of the document. handcar counts what it can count again. A
-// reader's problem quotes the text it is about, and is gone once a line it
-// quotes changes: the reviewer then reads another text than the reader did.
-func (g documentGate) stillOpen(open []string) func(text string) []string {
-	return func(text string) []string {
-		counted := map[string][]string{} // what is found now, by countedKey
-		if text != g.Text {
-			for _, f := range g.counted(text, newLines(text, g.Old)) {
-				counted[countedKey(f)] = append(counted[countedKey(f)], f)
-			}
-		}
-		var still []string
+// results returns what the Checks of the review page say about the document, as
+// its text is when they ask. handcar counts again each time. A reader's problem
+// in open quotes the text it is about, and is gone once a line it quotes
+// changes: the reviewer then reads another text than the reader did. What the
+// reviewer's own checks found is left out, because the page runs them itself.
+func (g documentGate) results(open []string) func(lines []string) []checks.Result {
+	return func(lines []string) []checks.Result {
+		text := strings.Join(lines, "\n")
+		changed := library.ChangedRules(library.LoadLearnings(library.Dir()), g.Kind)
+		out := plain.Results(lines, newLines(text, g.Old), changed)
+		reader := checks.Result{ID: "new-reader", Name: "New reader", Type: "reader", Level: checks.LevelWarning, Source: checks.SourceGuide,
+			Category: plain.GuideCategory, Description: "An agent that has not seen the work looks for what could make you agree to the wrong thing."}
+		at := map[checks.Finding]bool{} // two problems at one place would count as one
 		for _, p := range open {
-			switch {
-			case text == g.Text || strings.HasPrefix(p, noReader):
-				still = append(still, p)
-			case strings.HasPrefix(p, fromReader):
-				if quotesStand(p, g.Text, text) {
-					still = append(still, p)
+			if why, ok := strings.CutPrefix(p, noReader); ok {
+				reader.Status, reader.Err = checks.StatusError, noReader+why
+			}
+			if said, ok := strings.CutPrefix(p, fromReader); ok && quotesStand(p, g.Text, text) {
+				f := quotedPlace(said, lines)
+				for at[f] && f.ToCol > f.FromCol+1 {
+					f.ToCol--
 				}
-			default:
-				if now := counted[countedKey(p)]; len(now) > 0 {
-					still, counted[countedKey(p)] = append(still, now[0]), now[1:] // with its line as it is now
-				}
+				at[f] = true
+				f.Message, f.Severity = said, checks.LevelWarning
+				reader.Findings, reader.Status = append(reader.Findings, f), checks.StatusFail
 			}
 		}
-		return still
+		if reader.Status != "" {
+			out = append(out, reader)
+		}
+		return out
 	}
 }
 
-// countedKey is a counted finding without its numbers: its line moves, and a
-// sentence that is still too long can have another length.
-func countedKey(finding string) string {
-	return strings.Map(func(r rune) rune {
-		if unicode.IsDigit(r) {
-			return -1
+// quotedPlace is where the first quote of problem that is in lines stands. It
+// compares words, so a quote can run over a line break and leave out the marks
+// of Markdown. A problem with no such quote is about the whole text: it gets the
+// first line that has words.
+func quotedPlace(problem string, lines []string) checks.Finding {
+	type word struct {
+		text           string
+		line, from, to int
+	}
+	var words []word
+	for i, l := range lines {
+		rs, from := []rune(l), -1
+		for c := 0; c <= len(rs); c++ {
+			switch in := c < len(rs) && (unicode.IsLetter(rs[c]) || unicode.IsDigit(rs[c])); {
+			case in && from < 0:
+				from = c
+			case !in && from >= 0:
+				words = append(words, word{strings.ToLower(string(rs[from:c])), i + 1, from, c})
+				from = -1
+			}
 		}
-		return r
-	}, finding)
+	}
+	for _, m := range quotedRE.FindAllStringSubmatch(problem, -1) {
+		for _, part := range quoteCuts.Split(m[1]+m[2], -1) {
+			want := strings.Fields(justWords(part))
+			if len(want) == 0 {
+				continue
+			}
+			for i := 0; i+len(want) <= len(words); i++ {
+				n := 0
+				for n < len(want) && words[i+n].text == want[n] {
+					n++
+				}
+				if n == len(want) {
+					first, last := words[i], words[i+n-1]
+					return checks.Finding{Line: first.line, FromCol: first.from, EndLine: last.line, ToCol: last.to}
+				}
+			}
+		}
+	}
+	if len(words) == 0 {
+		return checks.Finding{Line: 1, EndLine: 1}
+	}
+	first := words[0].line
+	return checks.Finding{Line: first, EndLine: first, ToCol: len([]rune(lines[first-1]))}
 }
 
 var (

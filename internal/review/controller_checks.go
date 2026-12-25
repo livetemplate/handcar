@@ -396,7 +396,7 @@ func (c *HandcarController) applyChecks(state *HandcarState) {
 	}
 	cs := c.checkSetup(state.TrustedVale)
 	rules, judges := cs.rulesFor(d.Path)
-	if len(rules) == 0 && len(judges) == 0 && cs.mode == valeOff {
+	if len(rules) == 0 && len(judges) == 0 && cs.mode == valeOff && !c.checksDocument(d.Path) {
 		return
 	}
 	if len(judges) > 0 {
@@ -420,6 +420,9 @@ func (c *HandcarController) applyChecks(state *HandcarState) {
 		r.mu.Unlock()
 	}
 	res, _ := c.results(cs, d.Path, key, rules, func() []string { return lines })
+	if c.checksDocument(d.Path) {
+		res = append(res, c.DocumentChecks.of(key, lines)...)
+	}
 	dismissed := c.dismissals()
 	res = withoutDismissed(res, d.Path, func() []string { return lines }, dismissed)
 	if len(judges) > 0 {

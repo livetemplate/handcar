@@ -148,6 +148,8 @@ func (r CheckRow) SourceLabel() string {
 		return "yours"
 	case checks.SourceLearned:
 		return "learned"
+	case checks.SourceGuide:
+		return "writing guide"
 	case checks.SourceVale, checks.SourceRepo:
 		return "this repo"
 	}

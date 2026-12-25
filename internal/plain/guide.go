@@ -152,5 +152,5 @@ func wordRule(id string) *checks.Rule {
 	if err != nil {
 		return nil
 	}
-	return checks.ParseRule(id, checks.SourceBuiltin, "", data)
+	return checks.ParseRule(id, checks.SourceGuide, "", data)
 }
