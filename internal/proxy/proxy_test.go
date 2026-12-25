@@ -247,3 +247,80 @@ func TestExternalProxyHostAgreesWithOrigin(t *testing.T) {
 type roundTrip func(*http.Request) (*http.Response, error)
 
 func (f roundTrip) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+// A site can send headers early (103) before its answer. The rule about who may
+// frame the page must be on the answer, also when none follows.
+func TestExternalProxyFramersAfterEarlyHints(t *testing.T) {
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Link", "</app.css>; rel=preload; as=style")
+		w.WriteHeader(http.StatusEarlyHints)
+		if r.URL.Path == "/dies" {
+			panic(http.ErrAbortHandler)
+		}
+		w.Header().Set("Content-Type", "text/html")
+		_, _ = io.WriteString(w, "<body>hi</body>")
+	}))
+	defer upstream.Close()
+	target, _ := url.Parse(upstream.URL)
+	front := httptest.NewServer(NewExternalProxy(target, reviewPage))
+	defer front.Close()
+	for path, status := range map[string]int{"/": http.StatusOK, "/dies": http.StatusBadGateway} {
+		res, err := http.Get(front.URL + path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		res.Body.Close()
+		if res.StatusCode != status {
+			t.Errorf("%s: status %d, want %d", path, res.StatusCode, status)
+		}
+		if got := strings.Join(res.Header.Values("Content-Security-Policy"), " | "); got != "frame-ancestors 'self' http://127.0.0.1:4800" {
+			t.Errorf("%s: Content-Security-Policy = %q, want the framers", path, got)
+		}
+	}
+}
+
+// The headers of a 304 replace those the browser stored with the page. A site
+// that leaves its policy out of a 304 must not lose the page's sandbox by it.
+func TestExternalProxyRevalidationKeepsSandbox(t *testing.T) {
+	const framersPolicy = "frame-ancestors 'self' http://127.0.0.1:4800"
+	var policyOn304 string
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("ETag", `"v1"`)
+		if r.Header.Get("If-None-Match") != "" || r.Header.Get("If-Modified-Since") != "" {
+			if policyOn304 != "" {
+				w.Header().Set("Content-Security-Policy", policyOn304)
+			}
+			w.WriteHeader(http.StatusNotModified)
+			return
+		}
+		w.Header().Set("Content-Type", "text/html")
+		w.Header().Set("Content-Security-Policy", "sandbox allow-scripts")
+		_, _ = io.WriteString(w, "<body>hi</body>")
+	}))
+	defer upstream.Close()
+	target, _ := url.Parse(upstream.URL)
+	p := NewExternalProxy(target, reviewPage)
+	for _, tc := range []struct {
+		name, accept, policyOn304 string
+		status                    int
+		want                      string
+	}{
+		{"opening the page asks for all of it", "text/html", "", http.StatusOK, framersPolicy + " | sandbox allow-scripts"},
+		{"a script's request leaves the stored policy alone", "*/*", "", http.StatusNotModified, ""},
+		{"a policy on the 304 counts", "*/*", "sandbox", http.StatusNotModified, framersPolicy + " | sandbox"},
+	} {
+		policyOn304 = tc.policyOn304
+		req := httptest.NewRequest(http.MethodGet, "/", nil)
+		req.Header.Set("Accept", tc.accept)
+		req.Header.Set("If-None-Match", `"v1"`)
+		req.Header.Set("If-Modified-Since", "Fri, 25 Dec 2026 00:00:00 GMT")
+		rec := httptest.NewRecorder()
+		p.ServeHTTP(rec, req)
+		if rec.Code != tc.status {
+			t.Errorf("%s: status %d, want %d", tc.name, rec.Code, tc.status)
+		}
+		if got := strings.Join(rec.Result().Header.Values("Content-Security-Policy"), " | "); got != tc.want {
+			t.Errorf("%s: Content-Security-Policy = %q, want %q", tc.name, got, tc.want)
+		}
+	}
+}
