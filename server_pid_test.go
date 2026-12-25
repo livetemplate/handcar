@@ -256,7 +256,12 @@ func TestStopServer_KillsAfterGrace(t *testing.T) {
 // --replace waits for it, signals nothing, and takes the lock.
 func TestClaimServerLock_ReplaceWaitsForAnExitingServer(t *testing.T) {
 	dir := t.TempDir()
-	child := startChild(t, exec.Command("sleep", "1"))
+	child := exec.Command("sleep", "1")
+	if err := child.Start(); err != nil {
+		t.Fatal(err)
+	}
+	exited := make(chan error, 1)
+	go func() { exited <- child.Wait() }()                   // reaped, or processAlive still sees it
 	seedRecord(t, dir, serverRecord{PID: child.Process.Pid}) // no address: cannot be confirmed
 	release, err := claimServerLock(dir, true)
 	if err != nil {
@@ -266,7 +271,7 @@ func TestClaimServerLock_ReplaceWaitsForAnExitingServer(t *testing.T) {
 	if pid, _ := readServerPID(pidFile(dir)); pid != os.Getpid() {
 		t.Fatalf("server.pid = %d, want ours", pid)
 	}
-	if child.ProcessState == nil || !child.ProcessState.Exited() || child.ProcessState.ExitCode() != 0 {
-		t.Errorf("the server was not let finish by itself: %v", child.ProcessState)
+	if err := <-exited; err != nil {
+		t.Errorf("the server was not let finish by itself: %v", err)
 	}
 }
