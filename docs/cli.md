@@ -668,20 +668,20 @@ Your part of a plan comes first and holds everything you decide. The heading
 `## For the agent` starts the second part: steps, files and tests. handcar does
 not check that part.
 
-After three failed tries you see the text anyway, with what is still open at the
-top. On a document's page this is one line, such as "4 open problems in this
-document". Tap it to read them. A problem goes from the list when the agent
-fixes it: handcar counts again, and a reader's problem goes when a line it
-quotes changes. The close button hides the box for this review.
+After three failed tries you see the text anyway. A goal or a plan has what is
+still open at the top. A document has it among its [checks](usage.md#checks):
+"Short sentences", "Plain words" and "New reader". You can queue, ignore or turn
+off these as you can any other check. A problem goes when the agent fixes it:
+handcar counts again, and a reader's problem goes when a line it quotes changes.
 
 **The reader.** handcar starts it with Claude Code, on the account Claude Code is
 signed in with. It gets the text and no tools. If that does not work for a goal, a
 plan or a `--draft` document, your agent starts a reader of its own. If no reader
-can run, the page says so. For any other document, handcar tries again at the next
-launch.
+can run, the page says so: for a document, the "New reader" check shows an
+error. For any other document, handcar tries again at the next launch.
 
 **Documents.** `handcar --agent <file>` opens one Markdown or text file at once.
-What handcar counts is on the page from the start, and what the reader finds comes
+What handcar counts is in the checks from the start, and what the reader finds comes
 about a minute later. Only new text is checked, not what git has or what you
 already saw.
 

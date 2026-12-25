@@ -3253,20 +3253,6 @@ html { scroll-padding-top: calc(var(--pr-bar-h) + 0.5rem); }
 }
 .waits-notice strong { color: var(--text-strong); }
 .waits-notice small { color: var(--text-muted); }
-/* What is still open in a document: one line until it is tapped. An open list
-   scrolls in itself, so it never takes the screen from the document. */
-.open-problems {
-  display: flex; align-items: flex-start; gap: 0.5rem; flex: none;
-  padding: 0.2rem 0.4rem 0.2rem 0.7rem;
-  background: color-mix(in srgb, var(--accent) 8%, var(--surface));
-  border-bottom: 1px solid var(--border-strong); border-left: 3px solid var(--accent);
-  font-size: 0.85rem; color: var(--pico-color);
-}
-.open-problems details { flex: 1; min-width: 0; margin: 0; }
-.open-problems summary { margin: 0; padding: 0.45rem 0; line-height: 1.3; font-weight: 600; color: var(--text-strong); }
-.open-problems ul { margin: 0 0 0.4rem; padding-left: 1.1rem; max-height: 40vh; overflow-y: auto; }
-.open-problems li { margin: 0 0 0.3rem; list-style: disc; overflow-wrap: anywhere; }
-.open-problems form { margin: 0.15rem 0 0; }
 /* The agent's notes on a comment it works on. */
 .progress-note {
   margin: 0.4rem 0 0.1rem; padding: 0.4rem 0.6rem;

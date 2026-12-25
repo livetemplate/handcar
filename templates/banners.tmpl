@@ -183,31 +183,6 @@
 {{end}}
 {{- end -}}
 
-{{define "openProblems" -}}
-{{- /* A document shown with open problems: the agent's tries are used, no
-     reader could read it, or it existed already and is checked while open. One closed line, because the
-     list can fill a phone. A problem goes when the text it is about changes,
-     and Dismiss closes the box for this review. lvt-ignore-attrs keeps an open
-     list open across live updates. */ -}}
-{{- if .OpenProblems}}
-<div class="open-problems" role="status">
-  <details lvt-ignore-attrs>
-    <summary>{{len .OpenProblems}} open problem{{if ne (len .OpenProblems) 1}}s{{end}} in this document</summary>
-    <ul>
-      {{- range .OpenProblems}}
-      <li>{{.}}</li>
-      {{- end}}
-    </ul>
-  </details>
-  {{- if not .Guest}}
-  <form method="POST" class="toast-dismiss-form">
-    <button type="submit" name="dismissOpenProblems" class="toast-dismiss" aria-label="Dismiss">{{template "iconClose14"}}</button>
-  </form>
-  {{- end}}
-</div>
-{{- end}}
-{{- end -}}
-
 {{define "skillNotice" -}}
 {{- /* #208: what this launch's skill sync did to each installed agent
      integration. In flow above the layout, so it can never cover the sticky

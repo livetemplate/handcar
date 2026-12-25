@@ -696,7 +696,7 @@
 {{template "moreMenu" $}}
 
 
-<div class="banner-slot" data-key="banners">{{template "statusBanners" $}}{{template "waitsNotice" $}}{{template "openProblems" $}}{{template "skillNotice" $}}</div>
+<div class="banner-slot" data-key="banners">{{template "statusBanners" $}}{{template "waitsNotice" $}}{{template "skillNotice" $}}</div>
 
 
 <div class="drawer-backdrop{{if .FileDrawerOpen}} open{{end}}" data-key="drawer-backdrop" lvt-on:click="closeFiles" aria-label="Close file list"></div>
@@ -1464,19 +1464,6 @@
     <form method="POST"{{if .RunStep}} lvt-form:no-intercept{{end}}><input type="hidden" name="anyway" value="1"><button type="submit" name="approveAndEnd" class="contrast">{{.ApproveLabel}} anyway</button></form>
   </footer>
 </article></dialog>{{end}}
-=== openProblems ===
-{{if .OpenProblems}}
-<div class="open-problems" role="status">
-  <details lvt-ignore-attrs>
-    <summary>{{len .OpenProblems}} open problem{{if ne (len .OpenProblems) 1}}s{{end}} in this document</summary>
-    <ul>{{range .OpenProblems}}
-      <li>{{.}}</li>{{end}}
-    </ul>
-  </details>{{if not .Guest}}
-  <form method="POST" class="toast-dismiss-form">
-    <button type="submit" name="dismissOpenProblems" class="toast-dismiss" aria-label="Dismiss">{{template "iconClose14"}}</button>
-  </form>{{end}}
-</div>{{end}}
 === pastEndAnnotations ===
 {{if or (gt $.PastEndCount 0) $.PastEndHidden}}
 <section class="past-eof{{if index $.RowToggled "eof"}} row-toggled{{end}}" data-key="past-eof" aria-label="Annotations past the end of the file">
