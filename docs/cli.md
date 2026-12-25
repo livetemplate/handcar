@@ -291,6 +291,7 @@ handcar import    [--out <dir>] [--file <payload.json>]
 handcar reply     [--out <dir>] [--answered] [--check] (--body "…" | --file <f>|-) <id>
 handcar applied   [--out <dir>] [--file <f>|-] <suggestion-id>...
 handcar reverted  [--out <dir>] [--file <f>|-] <suggestion-id>...
+handcar combine   [--out <dir>] [--in <dir>] [--write <id>] <part.json>...
 handcar items     [--out <dir>] [--json] [--all]
 handcar withdraw  [--out <dir>] --reason "…" <id>...   |   --undo <id>...
 handcar check     [--json] <file>...
@@ -379,6 +380,20 @@ handcar check     [--json] <file>...
   (delivered as `verdict=revert`). Nets the suggestion back out of "applied", so
   the reviewer's card returns to undecided. Validated against suggestions.
   Idempotent. Appends to `.handcar/reverted.jsonl`.
+- **`handcar combine`** — put the edits of several subagents together. Each file is one
+  part: the comments it answers, and its edits as `original` and `proposed` lines.
+
+  ```
+  handcar combine --out <STORE> intro.json limits.json
+  handcar combine --out <STORE> --write 5d41402abc4b intro.json limits.json
+  ```
+
+  The first call changes no reviewed file. It names each part to send back, because two
+  parts change one line or the text has changed, and exits `1`. When all parts fit, it puts the combined
+  files in `.handcar/combined/` for the agent to read, and prints an id. The second call writes the files and
+  marks the comments done. It writes nothing when an edit, a comment or a file changed after the first
+  call. So text you typed meanwhile is safe, and a new reply is not missed. `--in` names the folder the files are
+  under when the review shows a copy of them.
 - **`handcar items`** — list what you have out on the review: suggestions,
   quizzes and their questions (`<quiz>:<question>`), the question sets you asked,
   and the newest walkthrough and its steps (`<walkthrough>:<step>`). Each has a

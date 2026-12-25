@@ -316,13 +316,74 @@ then look across it for:
    reviewer to check, so your reply is the only record of what you did.
 5. **Say the order** in one status line naming files only:
    `handcar status --out "<STORE>" working "api.go, then README.md"`.
-6. **Execute it**, marking each id as you go (see *Mark each comment* below).
+6. **Execute it**, marking each id as you go (see *Mark each comment* below). When parts of
+   the work do not depend on each other, *Share the work out to subagents*.
 
 Each comment is an *input* to that plan, not a standalone instruction. Use
 `from_line`/`to_line`/`side` to locate each anchor; the *intent* comes from the `body`
 read in the context of the full set. Comment kinds (`line`/`text`/`file`/`area`/
 `region`), resolved handling, and re-anchoring are detailed in
 [reference.md → Comment data](./reference.md#comment-data).
+
+### Share the work out to subagents
+
+One slow comment holds up all the others when you work alone. When your client can
+start subagents, share a batch out like this. You stay the one who splits the work and
+checks the result.
+
+**When.** The batch has two or more groups of comments that do not depend on each
+other, and the work takes more than a few quick edits. Work alone when the groups all
+depend on one decision, or when a change needs a build or a test between its edits.
+
+1. **Settle what is shared.** Do steps 1 and 2 of the plan above yourself. Then decide
+   what several parts depend on: a name, a number, the order of the sections. Write
+   it down, since each subagent needs it.
+2. **Split.** Put comments that touch the same lines, or the same subject, in one part. Two
+   parts never change the same line. Take a comment about the whole file yourself: hand in its edits
+   as one more part. If it rewrites most of the file, work alone.
+3. **Hand out.** Start one subagent for each part, at most four at once, all in the same
+   turn. Give each one:
+   - its comments in full, with their ids, threads and `earlier` entries;
+   - what you settled in step 1, and what the other parts change;
+   - the names of the skills in `write_with`, and *Findings the reviewer queued* when one of
+     its comments has `"check"` set;
+   - your STORE, with this order: send a note (*Notes during long work*) at the start, and one at least
+     every 45 seconds. The reviewer then sees the progress, and the editor stays closed;
+   - this rule: read the whole file, edit no reviewed file, and write the edits to the part file you
+     name. That file is in a new temporary folder, outside the reviewed files.
+4. **Check that they fit.** Run `combine` with all the part files:
+
+   ```bash
+   handcar combine --out "<STORE>" intro.json limits.json
+   ```
+
+   `SEND BACK` lines name each part that clashes with another, or whose text has changed.
+   Otherwise you get the combined files and a `CHECK` id. **Read each combined file from
+   start to end.** Look for:
+   - names, numbers and decisions that no longer agree;
+   - text that is said twice;
+   - a reference to something that is gone;
+   - a fact that is neither in the document nor in a comment;
+   - a comment that its part does not answer.
+5. **Send back what does not fit** to the subagent that wrote it, and say what is wrong. Then run
+   `combine` again. A part goes back at most twice. After that, finish it yourself, or ask the
+   reviewer with options when the choice is theirs.
+6. **Write.** Run the same command with `--write <id>`. It writes the files and marks the
+   comments done. It refuses when a part, a file or a comment changed after your check, for example
+   because the reviewer typed in the file or replied. Then read the comments again with
+   `handcar comments`, and check again. After the write, `reply` on each comment yourself.
+
+A part file holds the comments it answers and its edits. Each edit has the fields of
+`handcar suggest`: `original` is the exact text of whole lines, and `proposed` takes its place.
+
+```json
+{"part":"limits","comments":["01K…"],
+ "edits":[{"file":"docs/x.md","from_line":12,"original":"The limit is 5.","proposed":"The limit is 10 files."}]}
+```
+
+The reviewer sees no change in the file until step 6, only the notes.
+
+If your client has no subagents, work through the parts yourself, one after the other.
 
 ### Findings the reviewer queued (`"check"`)
 
@@ -440,7 +501,8 @@ Separately from the whole-batch `handcar status` echo above, tell handcar which
 **specific** comments you handled, so the UI badges each **done** — this is how the
 reviewer sees you acted on their notes (an unmarked comment looks ignored). **After
 every edit that addresses a comment, immediately mark that comment's id — before
-moving on.** Don't defer it, and don't skip it.
+moving on.** Don't defer it, and don't skip it. (Edits you write with `handcar combine --write`
+are marked by that command.)
 
 ```bash
 # mark specific ids (validated against comments.csv — an unknown id fails non-zero):

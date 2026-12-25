@@ -8,11 +8,14 @@ List the comments that need you:
 Handle them as the handcar skill says. Read them all first. For each one,
 make the change it asks for in {{.Where}}.{{with .Copy}}
 The review shows a read-only copy in {{.}}. A comment's path, such as
-client/x.go, names the file under {{$.Where}}, never the copy.{{end}}
+client/x.go, names the file under {{$.Where}}, never the copy. If you share
+the work out to subagents, add --in "{{$.Where}}" to each `{{$.Cmd}} combine`.{{end}}
 Then mark it and say what you changed:
 
   {{.Cmd}} done --out "{{.Store}}" <comment-id>
   {{.Cmd}} reply --out "{{.Store}}" <comment-id> --body "<what changed>"
+
+Skip `done` for a comment that `{{.Cmd}} combine --write` already marked.
 
 When a comment needs an answer and no change, run:
   {{.Cmd}} reply --out "{{.Store}}" --answered <comment-id> --body "<the answer>"
