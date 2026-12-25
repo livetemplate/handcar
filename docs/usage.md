@@ -160,6 +160,11 @@ changed, and a bar marks them in the diff. You can comment on them as usual.
 **Show the full diff** compares what you last saw with the file now, removed lines
 included, and **Dismiss** clears the notice.
 
+In a rendered Markdown document the bar stands beside each paragraph that changed. A
+section that moved says where it was, above its heading, and a renamed one gives its old
+name. In the "On this page" list each heading reads *new*, *moved* or *changed*. So you
+can see at once that a "move this" was done, and what else changed.
+
 **Cut the noise.** **Whitespace** on the file's header shows a line that changed
 only in whitespace, such as a re-indent, as unchanged. A block of code that
 moved, within a file or to another, is labelled "Moved from …" and "Moved to …" at

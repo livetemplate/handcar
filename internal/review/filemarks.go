@@ -132,6 +132,7 @@ func (c *HandcarController) recordLook(state *HandcarState) {
 // and how many lines were removed. Once per show, never per render.
 func (c *HandcarController) applySinceLook(state *HandcarState) {
 	state.SinceLookAdded, state.SinceLookRemoved = nil, 0
+	state.SinceLookSections, state.SinceLookMoved, state.SinceLookGone = nil, nil, nil
 	base, held := state.SinceLook[state.SelectedFile]
 	if !held || c.Versions == nil {
 		return
@@ -147,6 +148,13 @@ func (c *HandcarController) applySinceLook(state *HandcarState) {
 	cur, err := os.ReadFile(full)
 	if err != nil {
 		return
+	}
+	if gitdiff.IsMarkdownPath(state.SelectedFile) {
+		if s := compareSections(string(old), string(cur)); s != nil {
+			state.SinceLookAdded, state.SinceLookRemoved = s.added, s.removed
+			state.SinceLookSections, state.SinceLookMoved, state.SinceLookGone = s.sections, s.moved, s.gone
+			return
+		}
 	}
 	for _, l := range gitdiff.DiffContentsNoHighlight(state.SelectedFile, old, cur).Lines {
 		switch l.Kind {

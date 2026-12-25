@@ -25,7 +25,7 @@
     </form>
   </div>
   <nav class="toc-modal-list">
-    {{range .}}<div class="toc-row"><a
+    {{range .}}<div class="toc-row" data-key="toc-phone-{{.Key}}"><a
       href="#{{.ID}}"
       lvt-spy-link
       lvt-on:click="navigateToHeading"
@@ -57,7 +57,7 @@
     <strong>On this page</strong>
   </div>
   <nav class="toc-list">
-    {{range .}}<div class="toc-row"><a href="#{{.ID}}" lvt-spy-link class="toc-link toc-l{{.Level}}">{{.Text}}</a>{{template "tocComment" .}}</div>
+    {{range .}}<div class="toc-row" data-key="toc-{{.Key}}"><a href="#{{.ID}}" lvt-spy-link class="toc-link toc-l{{.Level}}">{{.Text}}</a>{{template "tocComment" .}}</div>
     {{end}}
   </nav>
 </aside>
@@ -67,7 +67,7 @@
 {{/* tocComment — beside an entry of the contents list: comment on that whole
      section, or open its comment. `.` is a ContentsEntry; one that has no section
      of its own (a heading in a quote) has no button. */}}
-{{define "tocComment"}}{{if .Section}}<button
+{{define "tocComment"}}{{with .Since}}<small class="toc-since is-{{.}}" title="{{if eq . "moved"}}It moved{{else if eq . "new"}}It is new{{else}}Its text changed{{end}} since you last looked">{{.}}</small>{{end}}{{if .Section}}<button
       type="button"
       class="toc-comment{{if .Open}} has-open{{end}}"
       lvt-on:click="selectSection"

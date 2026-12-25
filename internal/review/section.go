@@ -354,9 +354,15 @@ func (s HandcarState) SectionOffer() *SectionOffer {
 // ContentsEntry is one heading in the contents list.
 type ContentsEntry struct {
 	ID, Text string
-	Level    int
-	Section  int // its line when a comment can be on its section, else 0
-	Open     int // open comments on the section
+	// Key is its place in the list, so that a row changes its text and never moves:
+	// livetemplate (#622) keeps the old order of a list that is reordered and gains
+	// or loses a row in one update.
+	Key     int
+	Level   int
+	Section int // its line when a comment can be on its section, else 0
+	Open    int // open comments on the section
+	// Since is what happened to it since the last look: new, moved, changed or "".
+	Since string
 }
 
 // ContentsList is RenderedHeadings with what each entry's comment button needs.
@@ -376,11 +382,14 @@ func (s HandcarState) ContentsList() []ContentsEntry {
 		}
 	}
 	out := make([]ContentsEntry, 0, len(heads))
-	for _, h := range heads {
-		e := ContentsEntry{ID: h.ID, Text: h.Text, Level: h.Level}
+	for i, h := range heads {
+		e := ContentsEntry{ID: h.ID, Key: i + 1, Text: h.Text, Level: h.Level}
 		if !h.Nested && free[h.Line] {
 			free[h.Line] = false
 			e.Section, e.Open = h.Line, open[h.Line]
+			if s.SinceLookNotice() != nil {
+				e.Since = s.SinceLookSections[h.Line].State
+			}
 		}
 		out = append(out, e)
 	}
