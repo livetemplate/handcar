@@ -206,3 +206,115 @@ func TestAdded_JoinKeepsAPendingEdit(t *testing.T) {
 		t.Errorf("events %+v, want one that names doc.md", evs)
 	}
 }
+
+// A second file has a first version too when the one before it was deleted,
+// which is how its button goes away.
+func TestAdded_FirstVersionAfterADeletedOne(t *testing.T) {
+	h := newSettleHarness(t, burstSettle)
+	add := func(name string) {
+		writeStatus(t, filepath.Join(h.c.RepoPath, name), "first "+name)
+		appendLine(t, AddedPath(h.c.CSVPath), AddedFile{File: name, Title: name})
+		h.waitFor("the first version of "+name, 2*time.Second, func() bool { _, ok := h.vs.LatestSHAs()[name]; return ok })
+	}
+	add("old.md")
+	if err := os.Remove(filepath.Join(h.c.RepoPath, "old.md")); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(2 * burstSettle)
+	add("new.md")
+}
+
+// addIgnored adds a file that git ignores to a review of a repo.
+func addIgnored(t *testing.T) (*HandcarController, HandcarState) {
+	t.Helper()
+	c, st := explainFixture(t)
+	writeAt(t, c.RepoPath, ".gitignore", "scratch/\n.handcar/\n")
+	writeAt(t, c.RepoPath, "scratch/system.md", "# System\n")
+	writeAt(t, c.RepoPath, ".handcar/"+AddedFileName, `{"file":"scratch/system.md","title":"System"}`+"\n")
+	st, err := c.Mount(st, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !fileInList(st.Files, "scratch/system.md") {
+		t.Fatalf("the added file is not listed: %+v", st.Files)
+	}
+	return c, st
+}
+
+// An approval names what is in the change. A run looks each approved file up in
+// git, and one that git ignores is never there: every approval would fail.
+func TestAdded_IgnoredFileIsNotApproved(t *testing.T) {
+	c, st := addIgnored(t)
+	got := c.approvedFiles(st)
+	if _, ok := got["scratch/system.md"]; ok || got["a.go"] == "" {
+		t.Errorf("approved %v, want the change without the added file", got)
+	}
+}
+
+// The same holds for a file that stands only in the copy a review shows. One
+// that is in the real folder is part of the change.
+func TestAdded_FileOnlyInTheCopyIsNotApproved(t *testing.T) {
+	c, st := explainFixture(t)
+	c.CopyOf = t.TempDir()
+	writeAt(t, c.CopyOf, "b.go", "x\n")
+	writeAt(t, c.RepoPath, "system.md", "# System\n")
+	for _, f := range []string{"system.md", "b.go"} {
+		appendLine(t, AddedPath(c.CSVPath), AddedFile{File: f, Title: f})
+	}
+	st, err := c.Mount(st, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := c.approvedFiles(st)
+	if _, ok := got["system.md"]; ok || got["b.go"] == "" {
+		t.Errorf("approved %v, want b.go and not system.md", got)
+	}
+}
+
+func TestAdded_StaysWhenTheBaseChanges(t *testing.T) {
+	c, st := addIgnored(t)
+	st, err := c.ToggleAdded(st, regionCtx("toggleAdded", map[string]any{"path": "scratch/system.md"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st, err = c.SetBase(st, regionCtx("setBase", map[string]any{"ref": "main"})); err != nil {
+		t.Fatal(err)
+	}
+	if st.SelectedFile != "scratch/system.md" || !fileInList(st.Files, "scratch/system.md") {
+		t.Errorf("after a new base: %q is open, files %+v", st.SelectedFile, st.Files)
+	}
+}
+
+// A walkthrough can cite an added file, also when it came first; and the file
+// changes nothing about the walkthrough: it is not stale, and it left nothing out.
+func TestAdded_Walkthrough(t *testing.T) {
+	c := addedReview(t)
+	if err := os.Remove(AddedPath(c.CSVPath)); err != nil {
+		t.Fatal(err)
+	}
+	line := func(file string) Anchor {
+		return Anchor{File: file, Kind: AnchorKindLine, Side: "new", FromLine: 1, ToLine: 1}
+	}
+	appendLine(t, ExplainPath(c.CSVPath), Explanation{ID: "ex", Steps: []Step{{ID: "a", Title: "A", Anchors: []Anchor{line("a.md")}}, {ID: "b", Title: "B", Anchors: []Anchor{line("b.md")}}}})
+	st, err := c.Mount(HandcarState{}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cited := func() bool { return !st.Explanations[0].Steps[1].Anchors[0].Ungrounded() }
+	if cited() {
+		t.Fatal("b.md is cited before it is in the review")
+	}
+	appendLine(t, AddedPath(c.CSVPath), AddedFile{File: "b.md", Title: "System"})
+	if st, err = c.LLMStatusChanged(st, nil); err != nil {
+		t.Fatal(err)
+	}
+	if !cited() {
+		t.Error("the open page still says that b.md is not in the review")
+	}
+	if st, err = c.Mount(HandcarState{}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if ex := st.Explanations[0]; ex.Stale || len(ex.Steps) != 2 || !cited() {
+		t.Errorf("after an add: stale %v, steps %+v; want it as it was", ex.Stale, ex.Steps)
+	}
+}

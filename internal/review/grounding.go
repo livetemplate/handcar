@@ -26,11 +26,12 @@ type changedIndexCache struct {
 }
 
 // changedFiles is the review's changed files: what the index covers. It is the
-// data, not the drawer, so the "show all files" toggle doesn't change it.
+// data, not the drawer, so the "show all files" toggle doesn't change it. A file
+// the agent only added is no change: a walkthrough can cite it, and need not.
 func (s HandcarState) changedFiles() []gitdiff.FileEntry {
 	var out []gitdiff.FileEntry
 	for _, f := range s.Files {
-		if f.Status != "" && s.inScope(f.Path) {
+		if f.Status != "" && !f.Extra && s.inScope(f.Path) {
 			out = append(out, f)
 		}
 	}

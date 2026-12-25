@@ -272,6 +272,7 @@ func (c *HandcarController) OnConnect(state HandcarState, ctx *livetemplate.Cont
 	c.askSiteRun(&state)
 	if statusFingerprint(AddedPath(c.CSVPath)) != state.AddedSeen {
 		c.applyAdded(&state)
+		c.groundUnderstand(&state)
 	}
 	return state, nil
 }
@@ -297,6 +298,7 @@ func (c *HandcarController) LLMStatusChanged(state HandcarState, ctx *livetempla
 	// The agent added a file: its button and its row appear.
 	if statusFingerprint(AddedPath(c.CSVPath)) != state.AddedSeen {
 		c.applyAdded(&state)
+		c.groundUnderstand(&state) // an item sent before may cite it
 	}
 	// The watcher also fires this on a processed.jsonl change (the agent marked a
 	// comment "worked on"), so refresh the per-comment badges here too — a cheap

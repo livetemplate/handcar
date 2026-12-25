@@ -2,6 +2,7 @@ package review
 
 import (
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -79,12 +80,25 @@ func (c *HandcarController) addedOnDisk() []AddedFile {
 }
 
 // withAdded appends the added files that a listing of the review does not hold:
-// every one in a one-file review, and in a repo the ones git ignores.
+// every one in a one-file review, and in a repo the ones git ignores. They are
+// marked Extra. So is one that stands only in the copy a review shows (CopyOf):
+// it is in no repo.
 func (c *HandcarController) withAdded(files []gitdiff.FileEntry, added []AddedFile) []gitdiff.FileEntry {
+	files = slices.Clone(files)
 	for _, a := range added {
-		if !fileInList(files, a.File) {
+		i := slices.IndexFunc(files, func(f gitdiff.FileEntry) bool { return f.Path == a.File })
+		if i < 0 {
 			more, _ := gitdiff.ListFilesNoGit(c.RepoPath, a.File)
-			files = append(files, more...)
+			for _, f := range more {
+				f.Extra = true
+				files = append(files, f)
+			}
+			continue
+		}
+		if c.CopyOf != "" {
+			if _, err := os.Stat(filepath.Join(c.CopyOf, filepath.FromSlash(a.File))); errors.Is(err, os.ErrNotExist) {
+				files[i].Extra = true
+			}
 		}
 	}
 	return files
@@ -118,7 +132,8 @@ func (c *HandcarController) takeAdded(scope []FileRef, perFile map[string]string
 	if len(joined) == 0 {
 		return perFile
 	}
-	if c.Versions != nil && c.Versions.MatchesLatest(before) {
+	// An added file that was deleted, to take its button away, is no edit to wait for.
+	if c.Versions != nil && c.Versions.OnlyLeft(before, func(path string) bool { return hasAdded(added, path) }) {
 		c.checkpointVersions(VersionTriggerBaseline, "", false)
 	}
 	out := make(map[string]string, len(perFile)+len(joined))

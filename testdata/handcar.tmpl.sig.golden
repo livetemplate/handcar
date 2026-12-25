@@ -1359,6 +1359,14 @@
     </button>
   </form>
   {{end}}
+  {{if .LiveAvailable}}{{range .AddedPages}}
+  <form method="POST" data-key="added-{{.File}}">
+    <input type="hidden" name="path" value="{{.File}}">
+    <button type="submit" name="toggleAdded" class="menu-item{{if .Open}} is-on{{end}}" role="menuitemcheckbox" aria-checked="{{if .Open}}true{{else}}false{{end}}">
+      <span class="menu-icon">{{template "iconFile"}}</span>
+      <span class="menu-label">{{.Title}}</span>
+    </button>
+  </form>{{end}}{{end}}
   
   <form method="POST">
     <button type="submit" name="cycleScheme" class="menu-item" role="menuitem">

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -75,12 +76,16 @@ func TestE2E_AddFile(t *testing.T) {
 	}
 	fits := func(what string) {
 		t.Helper()
-		for _, w := range []int64{390, 900, 1000, 1100, 1240, 1440, 1920} {
+		for _, w := range []int64{360, 390, 900, 1000, 1100, 1240, 1440, 1920} {
 			var problems []string
 			if err := chromedp.Run(p.ctx, chromedp.EmulateViewport(w, 844), chromedp.Sleep(150*time.Millisecond),
 				chromedp.Evaluate(fmt.Sprintf("%s(%t)", layoutProblemsJS, w >= 900), &problems)); err != nil {
 				t.Fatalf("%s at %dpx: %v%s", what, w, err, diag())
 			}
+			if w < 390 { // the narrowest phone cuts the title, and nothing else
+				problems = slices.DeleteFunc(problems, func(s string) bool { return strings.HasPrefix(s, "toggleAdded: its content is cut off") })
+			}
+			problems = append(problems, barOverlaps(t, p)...)
 			if len(problems) > 0 {
 				t.Errorf("%s at %dpx:\n  %s", what, w, strings.Join(problems, "\n  "))
 			}
@@ -143,4 +148,59 @@ func TestE2E_AddFile(t *testing.T) {
 	if rows := p.readCSV(); len(rows) != 3 {
 		t.Errorf("want 2 comments after a relaunch, got %v%s", rows, diag())
 	}
+}
+
+// barOverlaps names the toolbar's controls that leave the screen or lie on the
+// one before them.
+func barOverlaps(t *testing.T, p *runningPrereview) []string {
+	t.Helper()
+	var out []string
+	if err := chromedp.Run(p.ctx, chromedp.Evaluate(`(() => {
+		const seen = [...document.querySelectorAll('header.bar :is(button, a.tb-btn)')]
+			.filter(b => !b.closest('.tb-dropdown-panel') && b.offsetWidth > 0)
+			.map(b => ({ name: b.name || b.className, r: b.getBoundingClientRect() })).sort((a, b) => a.r.left - b.r.left);
+		return seen.flatMap((c, i) => [
+			...(c.r.left < 0 || c.r.right > innerWidth + 0.5 ? [c.name + ' leaves the screen: ' + c.r.left + '-' + c.r.right] : []),
+			...(i > 0 && c.r.left < seen[i - 1].r.right - 0.5 && Math.abs(c.r.top - seen[i - 1].r.top) < 10 ? [c.name + ' lies on ' + seen[i - 1].name] : []),
+		]);
+	})()`, &out)); err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
+// With a live site in the review too, a phone's bar has no room for the added
+// files: the ⋯ menu has them there. A desktop shows both.
+func TestE2E_AddFileBesideLive(t *testing.T) {
+	repo := setupFixtureRepo(t)
+	if err := os.WriteFile(filepath.Join(repo, "system.md"), []byte("# System\n\nOne box.\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	app := newLiveApp(t)
+	p := bootChromeCombined(t, repo, app.srv.URL, 390, 844, "--agent", "--next", "Start building")
+	diag := captureDiag(t, p)
+	pickSurface(t, p, true, diag)
+	mustCLI(t, p, "add", "--out", p.store, "--title", "System today", filepath.Join(repo, "system.md"))
+	waitJSDiag(t, p, "!!document.querySelector('.added-toggle')", "the added file", diag)
+	for _, w := range []int64{390, 412, 900, 1100, 1240, 1460, 1920} {
+		if err := chromedp.Run(p.ctx, chromedp.EmulateViewport(w, 844), chromedp.Sleep(150*time.Millisecond)); err != nil {
+			t.Fatal(err)
+		}
+		if got := barOverlaps(t, p); len(got) > 0 {
+			t.Errorf("at %dpx:\n  %s", w, strings.Join(got, "\n  "))
+		}
+		if shown := evalInt(t, p, "document.querySelector('.added-toggle').offsetWidth > 0 ? 1 : 0") == 1; shown != (w >= 900) {
+			t.Errorf("at %dpx the button shows = %v%s", w, shown, diag())
+		}
+	}
+	if err := chromedp.Run(p.ctx, chromedp.EmulateViewport(390, 844), chromedp.Evaluate("document.querySelector('button[name=toggleMoreMenu]').click()", nil)); err != nil {
+		t.Fatal(err)
+	}
+	item := "document.querySelector('.more-menu button[name=toggleAdded]')"
+	waitJSDiag(t, p, item+"?.innerText.trim() === 'System today'", "the file in the menu", diag)
+	captureShot(t, p.ctx, "add-file-live-menu")
+	if err := chromedp.Run(p.ctx, chromedp.Evaluate(item+".click()", nil)); err != nil {
+		t.Fatal(err)
+	}
+	waitJSDiag(t, p, "document.querySelector('.md-view')?.innerText.includes('One box') && !document.querySelector('.more-menu button[name=toggleAdded]')?.offsetHeight", "the file, with the menu closed", diag)
 }

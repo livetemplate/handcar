@@ -203,7 +203,8 @@ file and jumps to the line, revealing it even if it's inside a folded region.
 Your agent can add a file to the review you have open, for example a diagram of the
 system that a design document describes. A button with its title, such as **System
 today**, appears on the toolbar. Tap it to open the file, and tap it again to go back.
-Two or more files share one button with a menu.
+Two or more files share one button with a menu. On a phone, when the review also has a
+live site, you find them in the ⋯ menu.
 
 Your comments on an added file go to your agent in the same queue. When you approve the
 document, you do not approve the added files. In a shared review the other person can

@@ -168,7 +168,9 @@ func (c *HandcarController) approvedFiles(state HandcarState) map[string]string 
 		paths = []string{state.SingleFile}
 	} else {
 		for _, f := range scopeFiles(state.Files, false) {
-			paths = append(paths, f.Path)
+			if !f.Extra { // the agent added it: it is not in the change
+				paths = append(paths, f.Path)
+			}
 		}
 	}
 	if len(paths) > MaxApprovedFiles {

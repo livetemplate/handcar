@@ -34,7 +34,8 @@ func (c *HandcarController) SetBase(state HandcarState, ctx *livetemplate.Contex
 	if err != nil {
 		return state, fmt.Errorf("list files for base %q: %w", ref, err)
 	}
-	state.Files = annotateCommentCounts(files, state.Comments)
+	state.Files = files
+	c.applyAdded(&state)
 
 	// If the previously selected file isn't in the new diff range, reset
 	// so we don't render a stale viewer. Drawer reopens so the user can
@@ -76,6 +77,7 @@ func (c *HandcarController) ToggleAdded(state HandcarState, ctx *livetemplate.Co
 	if !hasAdded(state.Added, path) {
 		return state, fmt.Errorf("toggleAdded: %q was not added to this review", path)
 	}
+	state.MoreMenuOpen = false
 	if !state.addedOpen(path) {
 		if !hasAdded(state.Added, state.SelectedFile) {
 			state.AddedFrom = state.SelectedFile

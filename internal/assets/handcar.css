@@ -4519,7 +4519,11 @@ header.bar .added-slot form { margin: 0; min-width: 0; }
 header.bar .added-toggle { width: auto; max-width: 14rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 header.bar .added-menu .added-toggle { display: inline-flex; align-items: center; gap: .25rem; }
 @media (max-width: 899px) {
-  header.bar .added-toggle { max-width: 7rem; }
+  /* The form gives way when the bar is full, and the button in it follows. */
+  header.bar .added-slot form { flex: 0 1 auto; max-width: 7rem; }
+  header.bar .added-toggle { max-width: 100%; }
+  /* The live site's bar has no room left: there the ⋯ menu has these files. */
+  header.bar:has(.live-toggle) .added-slot { display: none; }
   header.bar:has(.added-toggle) .tb-file-annotate:has(button:disabled) { display: none; }
   header.bar .added-menu .tb-dropdown-panel { left: 0; right: auto; }
 }

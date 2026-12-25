@@ -389,7 +389,8 @@ handcar check     [--json] <file>...
   ```
 
   A button with the title appears on the toolbar, on a phone too. It opens the file, and a second tap
-  leads back. Two or more files share one button with a menu. Comments on an added file reach the agent
+  leads back. Two or more files share one button with a menu. On a phone, in a review that also has a
+  live site, the ⋯ menu lists them instead. Comments on an added file reach the agent
   in the same queue. The file must be in the folder of the review (the `REPO` line) or below it. The
   same file again changes the title. To take the button away, delete the file. Approving a document does
   not approve the files added to it. Appends to `.handcar/added.jsonl`.
