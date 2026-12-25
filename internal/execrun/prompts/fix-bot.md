@@ -13,6 +13,8 @@ designs, or a change to a CI or hook file. Then note the choice in
 question to a file and run:
   {{.Cmd}} exec ask {{.Run}} --file <questions.json>
 
+If it prints HELD, nothing is asked yet: fix the wording and run it again.
+
 The file holds one to three questions. Each has two or three options:
 
   {"steps": [{"prompt": "...", "header": "...", "options": [{"label": "...", "detail": "..."}]}]}

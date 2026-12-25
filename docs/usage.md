@@ -418,6 +418,12 @@ When Claude Code waits for you in its chat, for a permission or an answer, the
 page says so at the top: **The agent waits for you. Answer in its chat.** During
 long work, a comment's card shows the agent's newest note.
 
+**Several comments at once.** When your comments do not depend on each other, the agent can
+share them out to subagents that work at the same time. It reads the combined
+result as a whole, and sends back a part that does not fit. Only then does the file change, all
+at once, and the comments turn **done** together. Text you type meanwhile is safe:
+handcar refuses to write over it.
+
 **Where each comment stands.** The Queue dropdown and each card show it:
 
 - **queued**: sent, not yet picked up;
@@ -859,11 +865,14 @@ shows them:
   suggestion or quiz question gets its own skill from the first one. The skills are
   `learned-agent-replies`, `learned-suggestions` and `learned-quiz-questions`, each
   extending `learned-writing`, so they never apply to your docs. Each snapshot tells
-  your agent which skills to load before writing each kind. `handcar reply`,
-  `suggest` and `quiz` check what the agent sent and show it any findings, after
-  posting. The built-in checks (filler words, sentence length, weasel words) don't
-  run on this text, because they're tuned for documents, and a suggestion's proposed
-  text is checked as part of its file.
+  your agent which skills to load before writing each kind.
+- **handcar checks the agent's text before you see it.** It runs your own checks, and
+  looks for stock phrases, passive sentences that hide who acts, and a bare "this is".
+  When it finds one, the agent has to look at the wording once and send the text again.
+  The second try is always posted. A question the agent asks in its own chat, which
+  handcar copies to the page, is not checked. The built-in checks (filler words, sentence length,
+  weasel words) don't run on this text, because they're tuned for documents. A
+  suggestion's proposed text is checked as part of its file.
 - The tab's **Tell agents to use these skills** switch removes the block and the hook
   (and puts them back), and its pills say where each went. Both also go away when you
   have no learned skills left.
@@ -917,6 +926,7 @@ store, so reviews of two files in one directory run independently.
 |---|---|---|
 | `--base <ref>` | `HEAD` | Git ref to diff against (`HEAD~1`, `main`, a tag, a SHA). Git mode only. |
 | `--port <n>` | `0` | TCP port; `0` = a random free port. |
+| `--proxy-port <n>` | `0` | TCP port of the live site's proxy; `0` = a random free port. Fix it to keep what the site stores in the browser over a relaunch. |
 | `--host <ip>` | `127.0.0.1` | Bind address. On a remote box, binds the VPN address your SSH session came in on, so a phone can reach it. Never a LAN or a public address unless you pass one. Avoid `0.0.0.0`. |
 | `--out <dir>` | the review path | Directory to create the store under (its `.handcar/`). Required with `--external` and no path. The resolved store is printed as the `STORE` line. |
 | `--agent` | off | Run under an agent: stream the review queue as JSON events and show the **Queue** (Pause/Resume) + **End session** UI instead of **Quit**. (`--skill`/`--stream` are deprecated aliases.) |

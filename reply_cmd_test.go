@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"io"
 	"os"
 	"path/filepath"
@@ -255,13 +256,24 @@ func TestRunReply_AnsweredRejectsQuizQuestion(t *testing.T) {
 // captureStderr runs fn with os.Stderr redirected and returns what it wrote.
 func captureStderr(t *testing.T, fn func()) string {
 	t.Helper()
+	return captureFile(t, &os.Stderr, fn)
+}
+
+// captureStdout is captureStderr for os.Stdout.
+func captureStdout(t *testing.T, fn func()) string {
+	t.Helper()
+	return captureFile(t, &os.Stdout, fn)
+}
+
+func captureFile(t *testing.T, file **os.File, fn func()) string {
+	t.Helper()
 	r, w, err := os.Pipe()
 	if err != nil {
 		t.Fatal(err)
 	}
-	old := os.Stderr
-	os.Stderr = w
-	defer func() { os.Stderr = old }()
+	old := *file
+	*file = w
+	defer func() { *file = old }()
 	fn()
 	w.Close()
 	b, _ := io.ReadAll(r)
@@ -269,7 +281,7 @@ func captureStderr(t *testing.T, fn func()) string {
 }
 
 // TestRunReply_Check: --check prints what the checks find in the reply and posts
-// nothing; a posted reply is checked too, and its findings never fail it. A check
+// nothing; a reply with a finding is held once. A check
 // turned off on the Checks page stays off for replies.
 func TestRunReply_Check(t *testing.T) {
 	dir := t.TempDir()
@@ -296,8 +308,12 @@ func TestRunReply_Check(t *testing.T) {
 		t.Fatalf("--check posted %d replies", n)
 	}
 	got = captureStderr(t, func() { err = runReply([]string{"--out", dir, "--body", "Renamed it, basically.", "c1"}) })
-	if err != nil || !strings.Contains(got, "(No basically)") || len(agentReplies(t, dir)) != 1 {
-		t.Fatalf("posted reply: %v, stderr %q", err, got)
+	if !errors.Is(err, errWording) || !strings.Contains(got, "(No basically)") || len(agentReplies(t, dir)) != 0 {
+		t.Fatalf("a reply with a finding: %v, stderr %q", err, got)
+	}
+	captureStderr(t, func() { err = runReply([]string{"--out", dir, "--body", "Renamed it, basically.", "c1"}) })
+	if err != nil || len(agentReplies(t, dir)) != 1 {
+		t.Fatalf("the second try: %v", err)
 	}
 	if err := os.WriteFile(prefs, []byte(`{"disabled_checks":["learned-l1"]}`), 0o644); err != nil {
 		t.Fatal(err)

@@ -32,6 +32,10 @@ type Rule struct {
 	// Check is the count or word list behind the rule (a file in rules/, or
 	// "word-limit"), "" when only a reader can tell.
 	Check string
+	// Page is a word list (a file in rules/) that runs only on the short texts an
+	// agent posts on the page (Wording), "" for none. In a document it would find
+	// too much.
+	Page string
 	// Covers are handcar's built-in checks on the same habit: they go off with
 	// the rule, so a review page does not flag what the reviewer asked for.
 	Covers []string
@@ -66,14 +70,15 @@ var Rules = []Rule{
 
 	{ID: "short-sentences", Check: "short-sentences", Covers: []string{"sentence-length"}, Text: fmt.Sprintf("Write one fact or one instruction per sentence. Aim for at most %d words in a sentence, and never go over %d.", aimSentence, MaxSentence)},
 	{ID: "short-paragraphs", Text: "Keep a paragraph to one subject and at most six sentences."},
-	{ID: "active", Text: "Say who or what acts: \"the client keeps the lock\", not \"the lock is kept\"."},
+	{ID: "active", Page: "active", Text: "Say who or what acts: \"the client keeps the lock\", not \"the lock is kept\"."},
+	{ID: "clear-this", Page: "clear-this", Text: "Name the thing when \"this\", \"that\" or \"it\" could stand for two things."},
 	{ID: "simple-tenses", Text: "Use the simple present, past and future."},
 	{ID: "firm-verbs", Text: "Use \"can\", \"will\" and \"must\". Do not use \"should\", \"would\", \"may\", \"might\" or \"could\"."},
 	{ID: "condition-first", Text: "Put the condition before the command: \"If the build fails, read the log.\""},
 	{ID: "one-word", Text: "Use one word for one thing, through the whole text. Do not change the word to vary the style."},
 	{ID: "explain-terms", Text: "Use words that a person outside this work knows. Say what any other term means the first time you use it, in under ten words."},
 	{ID: "no-noun-chains", Text: "Put at most three nouns in a row. Break a longer chain with \"of\", \"for\" or \"in\"."},
-	{ID: "plain-words", Check: "plain-words", Covers: []string{"filler-intensifiers", "weasel-words"}, Text: "State the fact, not how important it is. Leave out stock phrases and praise words, such as \"robust\", \"seamless\", \"leverage\" and \"in order to\"."},
+	{ID: "plain-words", Check: "plain-words", Page: "plain-words", Covers: []string{"filler-intensifiers", "weasel-words"}, Text: "State the fact, not how important it is. Leave out stock phrases and praise words, such as \"robust\", \"seamless\", \"leverage\" and \"in order to\"."},
 	{ID: "two-sentences", Text: "Write two sentences, or name the relation (because, but, for example). Do not join them with a semicolon or a dash."},
 	{ID: "quiet-format", Text: "Do not use bold for emphasis. Use a list for three or more parallel items or for steps in order."},
 }

@@ -93,11 +93,40 @@ off, and `--external <url>` overrides it. handcar never infers commands from a
 Makefile or `package.json`.
 
 To keep the app's own root-relative URLs (`/api/…`, its framework client, its
-websockets) working with **zero rewriting**, external mode boots **two servers**.
+websockets) working with **no URL rewriting**, external mode boots **two servers**.
 One is the normal handcar UI, the other a reverse proxy on its own port: a
 separate origin the UI iframes. Both bind the same `--host`, so both are reachable over
 the private network on a remote box. Stdout gains an extra `PROXY <url>` line (the proxy origin) after
 the `ALT` lines and before `REPO`/`STORE`; `READY` is still the UI url.
+
+#### Keep the proxy's port
+
+A site often accepts form posts and WebSockets from its own pages only. That works
+in a review with nothing to set up. A request from the framed page reaches the site
+with the site's own address as its `Origin`: the one you passed to `--external`. A
+request from any other page keeps its `Origin`, so the site can still refuse it. A
+site with a list of accepted origins needs that address on it. A redirect to that
+address stays in the review.
+
+An app that builds links from the `Origin` gets that address too, which another
+device may not reach. handcar drops the site's content policy so that it can show
+the page, but keeps a `sandbox` rule in it. handcar cannot annotate a page that is
+sandboxed.
+
+The browser itself sees the proxy's address, and its port is new at each launch.
+What the page keeps in the browser's storage is lost with the old port. Give the
+proxy a fixed port to keep it:
+
+```bash
+handcar --external http://localhost:5173 --proxy-port 4801 --out ./review
+```
+
+`--proxy-port` sets the proxy's port, and `--port` sets the review page's. They must
+differ. When the port is taken, handcar stops and says so. `--replace` frees the old
+review's port first, so the same command works again. It stops the old review even
+when another program turns out to hold the port.
+
+#### Files and the live site together
 
 Pass a path as well and one session reviews both: the path as usual, and the live
 site behind the header's **Live** toggle (or <kbd>l</kbd>). The two
@@ -200,6 +229,7 @@ Full event-schema and comment-field docs: [skill/reference.md](../skill/referenc
 |---|---|---|
 | `--base <ref>` | `HEAD` | Git ref to diff against: `HEAD~1`, `main`, `origin/master`, a tag, a SHA — any rev-spec. **Git mode only** (ignored for a non-git dir / single file). |
 | `--port <n>` | `0` | TCP port; `0` = OS-assigned random free port. |
+| `--proxy-port <n>` | `0` | TCP port of the live site's proxy; `0` = random free port. A port that is taken stops the launch. See [Keep the proxy's port](#keep-the-proxys-port). |
 | `--name <text>` | the session's title | A short name for the review, first on the toolbar on a desktop and at the start of the tab's title, so several open reviews are told apart. Without it, a review launched from Claude Code uses that session's title (its `/rename` name, else Claude's own), and any other review uses the folder's or file's name. |
 | `--host <ip>` | `127.0.0.1` | Bind address — see [Binding](#binding--remote-access). |
 | `--public-url <url>` | — | The URL a browser outside this machine uses, such as a sandbox proxy's `https://vm.exe.xyz:4799`. Printed as `READY` and allowed as a WebSocket origin; the bind port defaults to the URL's port. Doesn't change the bind address, and can't be combined with `--external`. See [Behind a proxy or in a sandbox](#behind-a-proxy-or-in-a-sandbox). |
@@ -261,6 +291,7 @@ handcar import    [--out <dir>] [--file <payload.json>]
 handcar reply     [--out <dir>] [--answered] [--check] (--body "…" | --file <f>|-) <id>
 handcar applied   [--out <dir>] [--file <f>|-] <suggestion-id>...
 handcar reverted  [--out <dir>] [--file <f>|-] <suggestion-id>...
+handcar combine   [--out <dir>] [--in <dir>] [--write <id>] <part.json>...
 handcar items     [--out <dir>] [--json] [--all]
 handcar withdraw  [--out <dir>] --reason "…" <id>...   |   --undo <id>...
 handcar check     [--json] <file>...
@@ -325,12 +356,21 @@ handcar check     [--json] <file>...
   edit (appends to `.handcar/answered.jsonl`), so it reads "answered" rather than
   "done". `--check` checks the reply and posts nothing. See
   [Threads](../skill/reference.md#threads).
-- **`reply`, `suggest`, `quiz` and `explain` check what they post** against your
-  checks and learned checks, then print any findings and the questions of judges
-  scoped to that text to stderr. They exit 0 whatever they find. The text is checked
-  as `reply.md`, `suggestion.md` (a suggestion's note), `quiz.md` or `explain.md`, so
-  a check's `files:` can pick one. A suggestion's proposed text is checked under its own file's path. The
-  built-in checks run only on that proposed text.
+- **handcar checks the agent's wording before it is posted.** This covers `reply`,
+  `suggest`, `ask`, `quiz`, `explain`, `withdraw` and `exec ask`. Your checks and
+  learned checks run, and three word lists: stock phrases, passive verbs that hide who
+  acts, and a sentence that starts with a bare "this" or "that".
+  - With a finding, the first try posts nothing. It prints `HELD`, what was found and
+    three questions about the wording to stderr, and exits 1. The second try is posted
+    whatever it says. `agent-wording.json` in the store remembers what was held.
+  - With no finding, the text is posted at the first try.
+  - The text is checked as `reply.md` (also a withdrawal's reason), `suggestion.md` (a
+    suggestion's note), `question.md`, `quiz.md` or `explain.md`, so a check's
+    `files:` can pick one. A suggestion's proposed text is checked under its own file's
+    path, with the built-in checks too. Wording that the replaced text already had is
+    not a finding.
+  - A learning that changes the rule `active`, `clear-this` or `plain-words` turns that
+    word list off.
 - **`handcar applied`** — ack that you **applied** an accepted suggestion's edit
   to the file, so the UI flips the card from "accepted" to "applied" and drops it
   from the snapshot. Ids come from a snapshot's `suggestions[]` (`verdict=accept`);
@@ -340,6 +380,20 @@ handcar check     [--json] <file>...
   (delivered as `verdict=revert`). Nets the suggestion back out of "applied", so
   the reviewer's card returns to undecided. Validated against suggestions.
   Idempotent. Appends to `.handcar/reverted.jsonl`.
+- **`handcar combine`** — put the edits of several subagents together. Each file is one
+  part: the comments it answers, and its edits as `original` and `proposed` lines.
+
+  ```
+  handcar combine --out <STORE> intro.json limits.json
+  handcar combine --out <STORE> --write 5d41402abc4b intro.json limits.json
+  ```
+
+  The first call changes no reviewed file. It names each part to send back, because two
+  parts change one line or the text has changed, and exits `1`. When all parts fit, it puts the combined
+  files in `.handcar/combined/` for the agent to read, and prints an id. The second call writes the files and
+  marks the comments done. It writes nothing when an edit, a comment or a file changed after the first
+  call. So text you typed meanwhile is safe, and a new reply is not missed. `--in` names the folder the files are
+  under when the review shows a copy of them.
 - **`handcar items`** — list what you have out on the review: suggestions,
   quizzes and their questions (`<quiz>:<question>`), the question sets you asked,
   and the newest walkthrough and its steps (`<walkthrough>:<step>`). Each has a
@@ -1483,7 +1537,7 @@ Per sandbox:
 | GitHub Codespaces | `handcar --agent --port 4799 --public-url https://$CODESPACE_NAME-4799.$GITHUB_CODESPACES_PORT_FORWARDING_DOMAIN` | Forwarded ports are private to you by default. |
 
 `--external` can't run behind a one-port proxy: it serves the live site from a
-second, random port. handcar refuses `--external` with `--public-url`.
+second port. handcar refuses `--external` with `--public-url`.
 
 ## Environment
 
@@ -1597,6 +1651,7 @@ Alongside `comments.csv`, `.handcar/` holds a set of sidecar files. Those the
 | `llm-status.json` | **agent** (`handcar status`) | the agent's live working/done status (reset each launch) |
 | `progress.jsonl` | **agent** (`handcar status --for`) | notes on the comments the agent works on (reset each launch) |
 | `waiting/` | **agent** (Claude Code's hooks) | one file while the agent waits in its chat: a time and a process number, never what it asked (reset each launch) |
+| `agent-wording.json` | **agent** | the texts that handcar held once for their wording, until they are posted |
 | `agent-cursor.json` | **agent** (`handcar watch`, `comments --json`) | who is reading the queue: a watch heartbeat or a one-shot read, plus the last `seq` delivered — drives the Queue's agent line (reset each launch) |
 | `viewed.json` | server | the files marked viewed and what each held then (durable) |
 | `last-look.json` | server | what each file showed the last time it was on screen, for "changed since your last look" (durable) |

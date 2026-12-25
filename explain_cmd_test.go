@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -108,8 +109,8 @@ func TestRunExplain_RejectsNamingTheStep(t *testing.T) {
 	}
 }
 
-// The walkthrough's words get the agent-text checks as explain.md; findings print
-// but never fail the command.
+// The walkthrough's words get the agent-text checks as explain.md; a finding
+// holds the first try, and the second is written.
 func TestRunExplain_Check(t *testing.T) {
 	lib := t.TempDir()
 	t.Setenv("HANDCAR_LIBRARY_DIR", lib)
@@ -127,10 +128,13 @@ func TestRunExplain_Check(t *testing.T) {
 	got := captureStderr(t, func() {
 		err = runExplainWith(t, out, strings.Replace(explainPayload, "Why it retries.", "It basically retries.", 1))
 	})
-	if err != nil || !strings.Contains(got, "step s1:2:4: warning: Cut 'basically'. (No basically)") {
-		t.Fatalf("err %v, stderr %q", err, got)
+	if !errors.Is(err, errWording) || !strings.Contains(got, "step s1:2:4: warning: Cut 'basically'. (No basically)") || len(explainLines(t, out)) != 0 {
+		t.Fatalf("first try: err %v, stderr %q", err, got)
 	}
-	if len(explainLines(t, out)) != 1 {
-		t.Error("a finding must not stop the explanation being written")
+	captureStderr(t, func() {
+		err = runExplainWith(t, out, strings.Replace(explainPayload, "Why it retries.", "It basically retries.", 1))
+	})
+	if err != nil || len(explainLines(t, out)) != 1 {
+		t.Fatalf("second try: err %v", err)
 	}
 }

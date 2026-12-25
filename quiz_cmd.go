@@ -81,6 +81,10 @@ func runQuiz(args []string) error {
 	if err != nil {
 		return err
 	}
+	// A review has one quiz at a time, and its id can be new at each try.
+	if err := holdWording(os.Stderr, dir, library.QuizText, []string{"quiz"}, quizPieces(quizzes)); err != nil {
+		return err
+	}
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return fmt.Errorf("mkdir %s: %w", dir, err)
 	}
@@ -100,7 +104,6 @@ func runQuiz(args []string) error {
 		questions += len(quizzes[i].Questions)
 	}
 	fmt.Printf("submitted %d quiz(zes), %d question(s)\n", len(quizzes), questions)
-	checkAgentText(os.Stderr, library.QuizText, quizPieces(quizzes))
 	return nil
 }
 

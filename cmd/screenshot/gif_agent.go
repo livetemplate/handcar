@@ -254,10 +254,10 @@ func gifLearning(allocCtx context.Context, url, repo, bin, outDir string) {
 const explainDemo = `{"id":"walk1","summary":"Charge now retries the gateway, and the guide states a charge limit.",
 "concerns":[{"id":"retry","title":"Retry the gateway"},{"id":"docs","title":"Document the limit"}],
 "steps":[
- {"title":"Charge retries the gateway","concern":"retry","body":"Submit runs up to maxRetries times and returns on the first success. Check: every error is retried, card declines included.","anchors":[{"file":"payment.go","from_line":13,"to_line":17}],
-  "risks":[{"kind":"error-handling","note":"a card decline is retried like a timeout"}],
+ {"title":"Charge retries the gateway","concern":"retry","body":"Submit runs up to maxRetries times and returns on the first success. Check: it retries every error, card declines included.","anchors":[{"file":"payment.go","from_line":13,"to_line":17}],
+  "risks":[{"kind":"error-handling","note":"Charge retries a card decline like a timeout"}],
   "impact":[{"file":"payment.go","from_line":22,"to_line":23,"contains":"gateway.Reverse","note":"Refund still calls the gateway once"}]},
- {"title":"One error for every failure","concern":"retry","body":"After the last attempt Charge returns a generic error, so the gateway's own error is lost.","anchors":[{"file":"payment.go","from_line":18,"to_line":18}]},
+ {"title":"One error for every failure","concern":"retry","body":"After the last attempt Charge returns a generic error, which hides the gateway's own error.","anchors":[{"file":"payment.go","from_line":18,"to_line":18}]},
  {"title":"The guide states the limit","concern":"docs","body":"A new Limits section: 100,000 cents per order. Nothing in the code enforces it yet.","anchors":[{"file":"guide.md","from_line":18,"to_line":20}]}],
 "diagrams":[{"title":"How Charge retries","mermaid":"graph LR\n  Charge --> Submit{gateway.Submit}\n  Submit -->|ok| Done[return nil]\n  Submit -->|error| More{attempts left?}\n  More -->|yes| Submit\n  More -->|no| Fail[charge failed]","anchors":[{"file":"payment.go","from_line":13,"to_line":18}]}]}`
 

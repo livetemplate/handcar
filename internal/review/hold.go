@@ -333,6 +333,11 @@ func (c *HandcarController) noteTouched(file string, pre, post []BufferLine, now
 			at[l.ID] = now
 		}
 	}
+	// The look that beginEdit set, or that an earlier edit left pending, can have
+	// run before this edit was on disk: it saw none of it.
+	if t.quiet == nil {
+		t.quiet = time.AfterFunc(ReviewerEditQuiet, c.reviewerPaused)
+	}
 }
 
 // untoldLine stands in the told copy of a file for a line that changed and has

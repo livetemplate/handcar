@@ -1,0 +1,9 @@
+# A passive verb. wording.go drops the ones that name who acts ("by") and the
+# ones that only say how something is.
+extends: existence
+name: Active
+message: "'%s' hides who acts. Say who or what does it."
+level: warning
+ignorecase: true
+tokens:
+  - '(?:is|are|was|were|be|been|being|gets?|got) (?:(?:now|not|also|still|then|never|always|only|already|no longer|[a-z]+ly) ){0,2}(?:[a-z]+ed|built|kept|made|sent|held|lost|found|given|taken|written|shown|chosen|broken|hidden|put|cut|read|run|told|brought|caught|driven|drawn|thrown|split)(?: by)?'

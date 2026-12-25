@@ -14,6 +14,7 @@ import (
 	"os/signal"
 	"path"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -219,6 +220,8 @@ func run(repo, base, host string, explicitHost, explicitBase bool, port int, pub
 			return err
 		}
 		proxy.set(srv)
+	} else if err := proxyPortFree(bindHost); err != nil {
+		return err // a live site can still join, and must find its port then
 	}
 
 	// A bad timing in .handcar.yml must not stop a review: say so and go on
@@ -338,7 +341,7 @@ func run(repo, base, host string, explicitHost, explicitBase bool, port int, pub
 	}
 	token.guests.serves(srv, actual.Port)
 
-	url := fmt.Sprintf("http://%s:%d", bindHost, actual.Port)
+	url := "http://" + net.JoinHostPort(bindHost, strconv.Itoa(actual.Port))
 	// READY is the canonical, machine-parsed line: the skill and the e2e
 	// harness read the first `READY ` line and nothing else. It now
 	// already points at a reachable address — loopback locally, the
@@ -704,7 +707,7 @@ func runExternal(externalURL, outDir, host string, explicitHost bool, port int, 
 	uiSrv := &http.Server{Handler: guardedHandler(token, mux, nil), ReadHeaderTimeout: 10 * time.Second}
 	token.guests.serves(uiSrv, uiPort)
 
-	uiURL := fmt.Sprintf("http://%s:%d", bindHost, uiPort)
+	uiURL := "http://" + net.JoinHostPort(bindHost, strconv.Itoa(uiPort))
 	links := runningRecord{PID: os.Getpid(), Store: store, Target: externalURL, Ready: token.url(uiURL), StartedAt: time.Now().UTC(), Session: review.AgentSession()}
 	for _, alt := range netaddr.AltURLs(bindHost, privIP, privName, uiPort) {
 		links.Alt = append(links.Alt, token.url(alt))
@@ -743,18 +746,19 @@ func parseExternalURL(externalURL string) (*url.URL, error) {
 }
 
 // startProxy serves the reverse proxy for an --external target and returns it
-// with its base URL. The proxy gets its OWN origin (a random port on the same
-// bind host) so the framed app's root-relative URLs resolve against the proxy
-// root. It is bound before the UI renders, which iframes it.
+// with its base URL. The proxy gets its OWN origin (its own port on the same
+// bind host, random without --proxy-port) so the framed app's root-relative
+// URLs resolve against the proxy root. It is bound before the UI renders, which
+// iframes it.
 func startProxy(target *url.URL, bindHost string, token launchToken) (*http.Server, string, error) {
-	proxyLn, err := net.Listen("tcp", net.JoinHostPort(bindHost, "0"))
+	proxyLn, err := listenProxy(bindHost)
 	if err != nil {
-		return nil, "", fmt.Errorf("listen proxy: %w", err)
+		return nil, "", err
 	}
-	proxyBaseURL := fmt.Sprintf("http://%s:%d/", bindHost, proxyLn.Addr().(*net.TCPAddr).Port)
+	proxyBaseURL := "http://" + net.JoinHostPort(bindHost, strconv.Itoa(proxyLn.Addr().(*net.TCPAddr).Port)) + "/"
 	// The proxy forwards the browser's cookies and auth headers to the target,
 	// so it takes the same token: the UI page's cookie covers this port too.
-	proxySrv := &http.Server{Handler: token.guard(proxy.NewExternalProxy(target)), ReadHeaderTimeout: 10 * time.Second}
+	proxySrv := &http.Server{Handler: token.guard(proxy.NewExternalProxy(target, token.guests.framers)), ReadHeaderTimeout: 10 * time.Second}
 	token.guests.addSite(proxySrv, proxyLn.Addr().(*net.TCPAddr).Port)
 	go func() {
 		if err := proxySrv.Serve(proxyLn); err != nil && !errors.Is(err, http.ErrServerClosed) {
@@ -762,6 +766,45 @@ func startProxy(target *url.URL, bindHost string, token launchToken) (*http.Serv
 		}
 	}()
 	return proxySrv, proxyBaseURL, nil
+}
+
+// listenProxy opens the proxy's port. It never falls back from a port the user
+// chose: what the site stores in the browser belongs to that port.
+func listenProxy(bindHost string) (net.Listener, error) {
+	ln, err := net.Listen("tcp", net.JoinHostPort(bindHost, strconv.Itoa(proxyPort)))
+	switch {
+	case err != nil && proxyPort != 0:
+		return nil, fmt.Errorf("--proxy-port %d can't be used on %s: %w; stop what uses it, or pass another port", proxyPort, bindHost, err)
+	case err != nil:
+		return nil, fmt.Errorf("listen proxy: %w", err)
+	}
+	return ln, nil
+}
+
+// proxyPortFree reports a --proxy-port that is taken, before the live site is
+// up and startProxy needs it.
+func proxyPortFree(bindHost string) error {
+	if proxyPort == 0 {
+		return nil
+	}
+	ln, err := listenProxy(bindHost)
+	if err != nil {
+		return err
+	}
+	return ln.Close()
+}
+
+// checkProxyPortFlag refuses a --proxy-port that can never work.
+func checkProxyPortFlag(proxyPort, port int, noExternal bool) error {
+	switch {
+	case proxyPort < 0 || proxyPort > 65535:
+		return fmt.Errorf("--proxy-port %d: want a port from 1 to 65535, or 0 for a random free one", proxyPort)
+	case proxyPort != 0 && proxyPort == port:
+		return fmt.Errorf("--proxy-port is %d, the port of the review page: the live site needs a port of its own", port)
+	case proxyPort != 0 && noExternal:
+		return errors.New("--proxy-port is for the live site, and --no-external leaves it out: pass one of them")
+	}
+	return nil
 }
 
 func serveBytes(contentType string, body []byte) http.HandlerFunc {

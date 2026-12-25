@@ -69,11 +69,23 @@ func runWithdraw(args []string) error {
 	}
 
 	current := review.LoadWithdrawals(csvPath)
+	withdrawn := func(i int) bool { w, ok := current[ids[i]]; return ok && w.Fingerprint == targets[i].Fingerprint }
+	var keys []string // what the reason will be shown on
+	for i, id := range ids {
+		if !withdrawn(i) {
+			keys = append(keys, "withdraw "+id)
+		}
+	}
+	if len(keys) > 0 {
+		if err := holdWording(os.Stderr, dir, library.ReplyText, keys, replyPieces(*reason)); err != nil {
+			return err
+		}
+	}
 	at := time.Now().UTC().Format(time.RFC3339Nano)
 	var lines, replies []any
 	for i, id := range ids {
 		t := targets[i]
-		if w, ok := current[id]; ok && w.Fingerprint == t.Fingerprint {
+		if withdrawn(i) {
 			fmt.Printf("%s (%s) is already withdrawn\n", id, t.Kind)
 			continue
 		}
@@ -91,13 +103,7 @@ func runWithdraw(args []string) error {
 	if err := review.AppendJSONL(review.WithdrawnPath(csvPath), lines...); err != nil {
 		return err
 	}
-	if err := review.AppendJSONL(filepath.Join(dir, review.AgentRepliesFileName), replies...); err != nil {
-		return err
-	}
-	if len(lines) > 0 {
-		checkAgentText(os.Stderr, library.ReplyText, replyPieces(*reason))
-	}
-	return nil
+	return review.AppendJSONL(filepath.Join(dir, review.AgentRepliesFileName), replies...)
 }
 
 // undoWithdraw brings back each id, which must be withdrawn now.

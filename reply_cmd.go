@@ -46,8 +46,9 @@ func runReply(args []string) error {
 				"  validated against comments.csv and suggestions — list ids with\n"+
 				"  `handcar comments --json`.\n\n"+
 				"  --answered settles a comment with no edit (instead of `handcar done`).\n"+
-				"  --check prints what the reviewer's checks find in the reply and posts nothing.\n"+
-				"  A posted reply is checked too; findings go to stderr and never fail it.\n")
+				"  --check prints what the checks find in the reply and posts nothing.\n"+
+				"  Without it, a reply with a finding is held once (exit 1): fix the wording\n"+
+				"  and run the command again. The second try is always posted.\n")
 	}
 	if err := parseInterspersed(fs, args); err != nil {
 		return err
@@ -92,6 +93,10 @@ func runReply(args []string) error {
 		return nil
 	}
 
+	if err := holdWording(os.Stderr, dir, library.ReplyText, []string{id}, replyPieces(text)); err != nil {
+		return err
+	}
+
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return fmt.Errorf("mkdir %s: %w", dir, err)
 	}
@@ -121,7 +126,6 @@ func runReply(args []string) error {
 		msg += " and marked it answered (no change)"
 	}
 	fmt.Println(msg)
-	checkAgentText(os.Stderr, library.ReplyText, replyPieces(text))
 	return nil
 }
 
