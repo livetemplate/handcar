@@ -390,44 +390,45 @@ func TestWriter_BulkChangeIsUnknown(t *testing.T) {
 		}
 	})
 	t.Run("four files", func(t *testing.T) {
-		h := newSettleHarness(t, time.Hour, "a.md", "b.md", "c.md")
+		oneWrite(t, []string{"a.md", "b.md", "c.md"}, 1, "doc.md", "a.md", "b.md", "c.md")
+	})
+}
+
+// oneWrite writes the files names after the watcher has ticked ticks times, and
+// fails if that starts the reviewer's hold. The watcher can look between two of
+// the files: it then sees two small saves, which are a reviewer's. Writing right
+// after a tick makes that rare, but a slow machine still does it, so only a hold
+// in every try is a failure.
+func oneWrite(t *testing.T, extra []string, ticks int, names ...string) {
+	t.Helper()
+	const tries = 5
+	for range tries {
+		h := newSettleHarness(t, time.Hour, extra...)
 		h.watching()
-		// One write, as the watcher sees it: a tick between two of the files would
-		// show it as two small saves, which is a reviewer's edit. Writing straight
-		// after a tick leaves a whole poll interval for the four.
-		tick := h.c.presence.Load()
-		h.waitFor("the watcher's next tick", 10*time.Second, func() bool { return h.c.presence.Load() != tick })
-		for _, name := range []string{"doc.md", "a.md", "b.md", "c.md"} {
+		for range ticks {
+			tick := h.c.presence.Load()
+			h.waitFor("the watcher's next tick", 10*time.Second, func() bool { return h.c.presence.Load() != tick })
+		}
+		for _, name := range names {
 			if err := os.WriteFile(filepath.Join(h.c.RepoPath, name), []byte("changed by a checkout\n"), 0o644); err != nil {
 				t.Fatal(err)
 			}
 		}
-		h.waitFor("the edit to count as another writer's", listedWithin, h.c.editsSettling.Load)
-		if h.c.reviewerHasTurn() {
-			t.Fatal("a write to four files started a hold")
+		h.waitFor("the watcher to see the write", listedWithin, func() bool { return h.c.editsSettling.Load() || h.c.reviewerHasTurn() })
+		if !h.c.reviewerHasTurn() {
+			return
 		}
-	})
+		h.c.endHold()
+	}
+	t.Fatalf("one write to %v started a hold in each of %d tries", names, tries)
 }
 
 // A write that changes a reviewed file and adds one is judged whole, though the
 // watcher lists the folder only now and then: one small change to the reviewed
 // file alone would be the reviewer's edit.
 func TestWriter_ChangeWithNewFileIsUnknown(t *testing.T) {
-	h := newSettleHarness(t, time.Hour, "a.md")
-	h.watching()
-	// Idle long enough for the watcher to stop listing on every tick.
-	for range 4 {
-		tick := h.c.presence.Load()
-		h.waitFor("the watcher's next tick", 10*time.Second, func() bool { return h.c.presence.Load() != tick })
-	}
-	h.edit("one changed line\n")
-	if err := os.WriteFile(filepath.Join(h.c.RepoPath, "new.md"), []byte("added by the same write\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	h.waitFor("the edit to count as another writer's", listedWithin, h.c.editsSettling.Load)
-	if h.c.reviewerHasTurn() {
-		t.Fatal("a write that also added a file started a hold")
-	}
+	// Four ticks: idle long enough for the watcher to stop listing on each one.
+	oneWrite(t, []string{"a.md"}, 4, "doc.md", "new.md")
 }
 
 func TestFileEditorURL_Line(t *testing.T) {
@@ -632,6 +633,29 @@ func TestStream_ReviewerEditRanges(t *testing.T) {
 	evs := h.reviewerEdits()
 	if last := evs[len(evs)-1]; len(evs) != 4 || !last.HoldEnded || len(last.Ranges) != 0 || !reflect.DeepEqual(last.Files, []string{"doc.md"}) {
 		t.Fatalf("the event at the end of the hold: %+v (of %d), want doc.md, hold_ended and no ranges", last, len(evs))
+	}
+}
+
+// The look at a pause can run while an edit is still on its way to the disk. The
+// agent is told of that edit all the same.
+func TestStream_ReviewerEditSlowWrite(t *testing.T) {
+	h, state := pauseHarness(t, 20*time.Millisecond)
+	if !h.c.beginEdit("doc.md", h.doc) {
+		t.Fatal("the reviewer does not have the turn")
+	}
+	h.waitFor("the look to run before the write", 3*time.Second, func() bool {
+		h.c.turns.mu.Lock()
+		defer h.c.turns.mu.Unlock()
+		return h.c.turns.quiet == nil
+	})
+	pre, post, _, err := h.c.applyEdit(h.doc, []EditOp{{Seq: 3, Set: state.EditIDs[1], Text: "typed late"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.c.noteTouched("doc.md", pre, post, time.Now())
+	h.waitFor("the pause event of the slow write", 3*time.Second, func() bool { return len(h.reviewerEdits()) == 2 })
+	if ev := h.reviewerEdits()[1]; !reflect.DeepEqual(ev.Ranges, map[string][][2]int{"doc.md": {{2, 2}}}) {
+		t.Fatalf("the slow write: ranges %v, want line 2", ev.Ranges)
 	}
 }
 
