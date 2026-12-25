@@ -2562,6 +2562,17 @@ html { scroll-padding-top: calc(var(--pr-bar-h) + 0.5rem); }
 .md-mermaid { margin: 0.4em 0; text-align: center; overflow-x: auto; }
 .md-mermaid > pre.mermaid { display: none; }
 .md-mermaid svg { max-width: 100%; height: auto; }
+/* A diagram's parts take a tap each (handlers/src/diagram.ts). A finger needs
+   cursor: pointer too: iOS sends no click from other SVG elements. The colors
+   sit on the shapes, because a filter or an outline would blur the text. */
+[lvt-x\:diagram] .dg-part, [lvt-x\:diagram] .dg-hit { cursor: pointer; }
+.dg-hit { stroke: transparent; stroke-width: 18px; fill: none; pointer-events: none; }
+[lvt-x\:diagram] .dg-hit { pointer-events: stroke; }
+[lvt-x\:diagram] g.dg-part:is(:hover, .dg-commented, .dg-picked) :is(rect, polygon, circle, ellipse, path, line):not(.label *, .dg-hit) { stroke: var(--accent) !important; }
+[lvt-x\:diagram] g.dg-part:is(.dg-commented, .dg-picked) :is(rect, polygon, circle, ellipse, path, line):not(.label *, .dg-hit) { stroke-width: 3px !important; }
+[lvt-x\:diagram] :is(path, line).dg-part:is(.dg-commented, .dg-picked),
+[lvt-x\:diagram] :is(path, line).dg-part:has(+ .dg-hit:hover) { stroke: var(--accent) !important; stroke-width: 3px !important; }
+[lvt-x\:diagram] .dg-picked { stroke-dasharray: 6 3; }
 .md-mermaid-failed { text-align: left; }
 .md-mermaid-failed > pre.mermaid { display: block; background: var(--pico-card-sectioning-background-color); padding: 0.5rem 0.6rem; border-radius: 6px; overflow-x: auto; font-size: 0.85em; }
 .md-mermaid-error { display: flex; align-items: center; gap: 0.4em; margin-bottom: 0.4em; padding: 0.3rem 0.5rem; border-radius: 6px; font-size: 0.85em; color: #9a6700; background: #fff8c5; border: 1px solid #d4a72c66; }

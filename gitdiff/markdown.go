@@ -46,6 +46,11 @@ type MarkdownBlock struct {
 	EndLine   int
 }
 
+// IsDiagram reports whether the block is a mermaid diagram and nothing else.
+func (b MarkdownBlock) IsDiagram() bool {
+	return strings.HasPrefix(string(b.HTML), mermaidOpen)
+}
+
 // Heading captures one rendered Markdown heading for the TOC sidebar.
 // Level is 1–6 (matches the source HN); ID is the slugified anchor
 // goldmark's WithAutoHeadingID emits (stable across renders, collisions

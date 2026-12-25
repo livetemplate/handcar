@@ -133,6 +133,7 @@
       {{- if eq $.CommentMode "region"}}What's wrong with this region?
       {{- else if eq $.CommentMode "file"}}What's wrong with this file?
       {{- else if eq $.CommentMode "area"}}What's wrong with this region?
+      {{- else if $.DiagramPicked}}What's wrong with this part?
       {{- else if eq $.CommentMode "text"}}What's wrong with this text?
       {{- else}}What's wrong with these lines?{{end}}"
       required

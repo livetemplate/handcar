@@ -137,6 +137,7 @@ func openThreadOnLine(state HandcarState, line int, side string) (HandcarState, 
 //
 // No side gate: the rendered views have no diff sides (every block is "new").
 func openThreadOnBlock(state HandcarState, from, to int) (HandcarState, bool) {
+	diagram := state.inDiagram(from, to)
 	for _, cm := range state.FileComments() {
 		if cm.ToLine < from || cm.ToLine > to {
 			continue
@@ -144,18 +145,26 @@ func openThreadOnBlock(state HandcarState, from, to int) (HandcarState, bool) {
 		if cm.Resolved || cm.AnchorOutdated() {
 			continue
 		}
+		if diagram && cm.IsTextLevel() {
+			continue // on one part, which has its own tap; this one is for the whole
+		}
 		// Un-collapse the block (#174's badge) so the thread is actually on screen.
 		delete(state.ToggledRows, markdownBlockKey(from, to))
-		state.ReplyingID = cm.ID
-		state.ReplyDraft = ""
-		// Clear the selection, or the NEW-comment composer renders inside the block on top
-		// of the thread the reviewer just asked to see.
-		state.SelectionAnchor = 0
-		state.SelectionEnd = 0
-		state.SelectionSide = ""
+		openThread(&state, cm.ID)
 		return state, true
 	}
 	return state, false
+}
+
+// openThread opens the reply box of comment id.
+func openThread(state *HandcarState, id string) {
+	state.ReplyingID = id
+	state.ReplyDraft = ""
+	// Clear the selection, or the NEW-comment composer renders inside the block on top
+	// of the thread the reviewer just asked to see.
+	state.SelectionAnchor = 0
+	state.SelectionEnd = 0
+	state.SelectionSide = ""
 }
 
 // SelectBlock selects a whole source block in one shot: a rendered-
@@ -235,7 +244,6 @@ func (c *HandcarController) SelectText(state HandcarState, ctx *livetemplate.Con
 	if fromLine <= 0 || toLine < fromLine {
 		return state, fmt.Errorf("selectText: invalid line range from=%d to=%d", fromLine, toLine)
 	}
-	state.ShowMoreShortcuts = false // a new or changed box starts with four chips (#275)
 	side := ctx.GetString("side")
 	if side != "old" {
 		side = "new"
@@ -244,11 +252,18 @@ func (c *HandcarController) SelectText(state HandcarState, ctx *livetemplate.Con
 	if text == "" {
 		return state, fmt.Errorf("selectText: empty selection")
 	}
-	state.SelectionAnchor = fromLine
-	state.SelectionEnd = toLine
+	startTextComment(&state, fromLine, toLine, side, ctx.GetInt("fromCol"), ctx.GetInt("toCol"), text)
+	return state, nil
+}
+
+// startTextComment opens the comment box for a phrase.
+func startTextComment(state *HandcarState, from, to int, side string, fromCol, toCol int, text string) {
+	state.ShowMoreShortcuts = false // a new or changed box starts with four chips (#275)
+	state.SelectionAnchor = from
+	state.SelectionEnd = to
 	state.SelectionSide = side
-	state.SelectionFromCol = ctx.GetInt("fromCol")
-	state.SelectionToCol = ctx.GetInt("toCol")
+	state.SelectionFromCol = fromCol
+	state.SelectionToCol = toCol
 	state.SelectionText = text
 	state.CommentMode = commentKindText
 	// A fresh selection replaces any prior edit/re-anchor/reply intent. Reply matters since
@@ -259,7 +274,6 @@ func (c *HandcarController) SelectText(state HandcarState, ctx *livetemplate.Con
 	state.ReanchorCommentID = ""
 	state.ReplyingID = ""
 	state.ReplyDraft = ""
-	return state, nil
 }
 
 // selectInEditor is SelectText for the edit view. The editor sends its pending
