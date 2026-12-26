@@ -120,6 +120,35 @@ check, turn off **Your outline** in Checks. To stop it for one section, empty it
 Your outline stays with the review. It is not part of the library, and a person with a share
 link can read the Outline but not edit it.
 
+**See what a document claims, and what backs it.** Press **Claims** in the file's header. On
+a phone it is in the ⋯ menu. Then press **List the claims**. A new reader, which is an agent
+that has not seen the work, lists the numbers and the facts that the document rests on. This
+takes about a minute.
+
+Each row has the words of the claim, the source that the text names, what the number is
+compared with, and the date of its data. The rows with a problem come first:
+
+| Mark | What it means |
+|---|---|
+| *disagrees* | Another place in the document says something else. The row shows both places. |
+| *no source* | Nothing in the text says where the claim comes from. |
+| *no comparison* | The number alone does not tell you whether it is good or bad. |
+
+- **Show in the document** opens the Preview at the claim. **Comment** puts your comment on
+  its words.
+- **Queue** sends the problem to your agent. **Ignore** hides it until its sentence changes.
+  A problem also fails the check **Claims** under **Checks**.
+- After each batch of your agent's edits that changes the text, the reader makes the list
+  again. **Stop** ends that and keeps the list. When the text is newer than the list, the
+  view says so.
+
+handcar finds the numbers itself, and the reader must go through all of them. The reader can
+still miss a problem, so a list with none does not mean that the document is right. The reader
+does not open a source and does not look anything up.
+
+The reader uses your Claude Code account. Without Claude Code nothing runs by itself, and
+each press asks your agent to start a reader.
+
 **The file's header holds its view controls.** On a desktop they share one row
 with the file's actions, and the row shows only the controls that work on that kind
 of file:
@@ -127,7 +156,7 @@ of file:
 | File | Controls |
 |---|---|
 | Code and other text | **Diff**, **Whitespace** |
-| Markdown | **Preview \| Outline \| Raw**, **Diff**, **Whitespace** |
+| Markdown | **Preview \| Outline \| Claims \| Raw**, **Diff**, **Whitespace** |
 | HTML | **Preview \| Raw**, **Diff**, **Whitespace**, **Annotate**, **Boxes** |
 | Image | **Annotate** |
 

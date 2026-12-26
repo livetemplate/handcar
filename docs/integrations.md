@@ -150,11 +150,13 @@ reviewer answers with a tap. The answers come back in a snapshot's `questions[]`
 build what they picked, then `reply` and `done` the set's id. The payload is in
 [skill/reference.md](../skill/reference.md#agent-subcommands).
 
-Three more subcommands answer the reviewer's other requests. `handcar explain`
+Four more subcommands answer the reviewer's other requests. `handcar explain`
 posts a walkthrough of the change when a comment has `request` `explain`.
 `handcar outline` says what each section of a document says when it has `request`
-`outline`, and sends the answer of a new reader when it has `outline-check`. `handcar import` brings in comments left on a remote copy of a reviewed file,
-such as a pull request. Both are described in [cli.md](cli.md#subcommands).
+`outline`, and sends the answer of a new reader when it has `outline-check`.
+`handcar claims` sends the answer of a new reader when a comment has `request` `claims`.
+`handcar import` brings in comments left on a remote copy of a reviewed file,
+such as a pull request. They are described in [cli.md](cli.md#subcommands).
 
 ## Why most agents poll instead
 

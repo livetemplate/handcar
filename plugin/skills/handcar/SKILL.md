@@ -876,6 +876,21 @@ agent that has not seen the work, with the question file that the body names and
 else. Save its answer word for word, and send it with the command in the body. Never answer
 yourself: you know what the text was meant to say. Then `done` the request.
 
+## The claims of a document (`handcar claims`, #431)
+
+In the Claims view the reviewer sees the numbers and facts that a document rests on, as a new
+reader found them. One with a problem can come back as a comment with `"check":"claims"`:
+
+- **no source**: name where it comes from, if you know it. If you do not, reword the claim or
+  cut it, and say so in your reply. Never make up a source.
+- **no comparison**: add what the number is compared with, from data that you have.
+- **disagrees**: find out which place is right, and correct the other. If you cannot tell, ask
+  the reviewer with `handcar ask`.
+
+**`"request":"claims"`** comes when handcar can start no reader itself. Do the same as for
+`outline-check`: start a new agent with the question file that the body names and nothing
+else, and send its answer word for word with the command in the body.
+
 ## Walkthroughs (`handcar explain`, #115)
 
 The reviewer can ask you to **walk them through the whole change** ("Explain this
