@@ -2287,9 +2287,9 @@ html { scroll-padding-top: calc(var(--pr-bar-h) + 0.5rem); }
   background: var(--pico-background-color);
   transform: translateX(100%); transition: transform 0.15s ease;
   display: flex; flex-direction: column; gap: 0.25rem;
-  overflow-y: auto;
+  overflow-y: auto; pointer-events: none; /* a tap while it slides away is for the page */
 }
-.toc-modal.is-open { transform: translateX(0); }
+.toc-modal.is-open { transform: translateX(0); pointer-events: auto; }
 .toc-backdrop {
   position: fixed; inset: 0; z-index: 55;
   background: rgba(0, 0, 0, 0.35);
