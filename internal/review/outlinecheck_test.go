@@ -637,6 +637,95 @@ func TestOutlineCheck_Findings(t *testing.T) {
 	})
 }
 
+// What stays of the lines when the reviewer changes their mind.
+func TestOutlineWants_ChangeOfMind(t *testing.T) {
+	reset := func(t *testing.T, c *HandcarController, st HandcarState) HandcarState {
+		t.Helper()
+		st, err := c.EditOutline(st, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if st, err = c.ResetOutline(st, regionCtx("x", nil)); err != nil {
+			t.Fatal(err)
+		}
+		return st
+	}
+	t.Run("Start over keeps the order", func(t *testing.T) {
+		c, st := outlineEditReview(t)
+		c.OutlineReader = &scriptReader{}
+		st = act(t, st, c.SetOutlineItem, "Retries", map[string]any{"s": "How often."})
+		st, err := c.SendOutline(st, regionCtx("x", nil))
+		if err != nil {
+			t.Fatal(err)
+		}
+		st = reset(t, c, batch(t, c, st, strings.Replace(planDoc, "Five tries.", "Six tries.", 1)))
+		if v := st.OutlineEditView(); v.Changed != 0 || !strings.Contains(editRows(st), "### Retries <How often.>") {
+			t.Errorf("%d changes:\n%s", v.Changed, editRows(st))
+		}
+	})
+	t.Run("a section that the reviewer added back", func(t *testing.T) {
+		c, st, _ := checkedReview(t)
+		st = batch(t, c, st, planEdited)
+		st = batch(t, c, st, planDoc[:strings.Index(planDoc, "## Risks")])
+		st, err := c.EditOutline(st, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if st, err = c.AddOutlineItem(st, regionCtx("x", nil)); err != nil {
+			t.Fatal(err)
+		}
+		st = act(t, st, c.SetOutlineItem, "New section", map[string]any{"h": "Risks", "s": "Say what fails."})
+		if st, err = c.SendOutline(st, regionCtx("x", nil)); err != nil {
+			t.Fatal(err)
+		}
+		st = batch(t, c, st, planEdited)
+		if res := outlineRes(t, st); res.Status != checks.StatusPass {
+			t.Errorf("%+v", res)
+		}
+	})
+	t.Run("Start over after Check now keeps the line that was sent", func(t *testing.T) {
+		c, st, _ := checkedReview(t)
+		st = batch(t, c, st, planEdited)
+		st, err := c.EditOutline(st, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		st = act(t, st, c.SetOutlineItem, "Risks", map[string]any{"s": "Another line."})
+		if st, err = c.CheckOutline(st, regionCtx("x", nil)); err != nil {
+			t.Fatal(err)
+		}
+		if err := c.compareOutline(context.Background(), "plan.md", true); err != nil {
+			t.Fatal(err)
+		}
+		if res := outlineRes(t, remount(t, c, st)); res.Status != checks.StatusPass {
+			t.Errorf("the line that was tried: %+v", res)
+		}
+		st = reset(t, c, remount(t, c, st))
+		if res := outlineRes(t, remount(t, c, st)); len(res.Findings) != 1 || !strings.Contains(editRows(st), "<Say MISSING things.>") {
+			t.Errorf("%+v\n%s", res, editRows(st))
+		}
+	})
+	t.Run("a request that is taken back", func(t *testing.T) {
+		c, st, r := checkedReview(t)
+		st, err := c.DeleteComment(st, regionCtx("x", map[string]any{"id": st.Comments[0].ID}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		st.LastDeletedComment = nil // Undo is over
+		st = remount(t, c, st)
+		if st, err = c.EditOutline(st, nil); err != nil || !strings.Contains(editRows(st), "<Say MISSING things.> [new line]") {
+			t.Fatalf("the edits are gone, %v:\n%s", err, editRows(st))
+		}
+		c.outlineRuns.quiet.Store(true)
+		if err := c.compareOutline(context.Background(), "plan.md", false); err != nil || len(r.asked()) != 0 {
+			t.Errorf("%d readers for lines that were not sent, %v", len(r.asked()), err)
+		}
+		if st = reset(t, c, st); strings.Contains(editRows(st), "MISSING") {
+			t.Errorf("Start over keeps it:\n%s", editRows(st))
+		}
+	})
+}
+
 type readerFunc func(ctx context.Context, task string) (string, error)
 
 func (f readerFunc) Read(ctx context.Context, task string) (string, error) { return f(ctx, task) }

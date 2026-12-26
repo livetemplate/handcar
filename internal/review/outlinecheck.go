@@ -1,6 +1,7 @@
 package review
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -172,12 +173,13 @@ func wantedLines(e *OutlineEdit, doc outlineDoc, pending bool) []wantedLine {
 	place, roots := placeItems(e.Items, doc, sent && !e.unchanged(doc)), outRoots(e.Items)
 	var out []wantedLine
 	for i, it := range e.Items {
-		if it.Wants == "" || (sent && roots[i] >= 0) { // a cut that is not sent is only a plan
+		wants := cmp.Or(it.Tried, it.Wants)
+		if wants == "" || (sent && roots[i] >= 0) { // a cut that is not sent is only a plan
 			continue
 		}
-		w := wantedLine{wants: it.Wants, name: doc.plain(it.Heading)}
+		w := wantedLine{wants: wants, name: doc.plain(it.Heading)}
 		w.where = w.name
-		w.Line = hash32(normLine(it.Wants))
+		w.Line = hash32(normLine(wants))
 		if k := place[i]; k >= 0 {
 			s := doc.sections[k]
 			w.name, w.from, w.to = normLine(s.Heading), s.from, min(s.To, len(doc.lines))
@@ -204,7 +206,7 @@ func wantedLines(e *OutlineEdit, doc outlineDoc, pending bool) []wantedLine {
 }
 
 func (e *OutlineEdit) hasLines() bool {
-	return e != nil && (len(e.Gone) > 0 || slices.ContainsFunc(e.Items, func(it OutlineItem) bool { return it.Wants != "" }))
+	return e != nil && (len(e.Gone) > 0 || slices.ContainsFunc(e.Items, func(it OutlineItem) bool { return it.Wants != "" || it.Tried != "" }))
 }
 
 // ---- what the page shows ----
