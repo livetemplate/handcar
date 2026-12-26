@@ -62,11 +62,8 @@ func newExecRun(t *testing.T) *execRun {
 	// that started it. Stop every one this test's runs started: each names a
 	// path under this test's library.
 	t.Cleanup(func() { _ = exec.Command("pkill", "-f", libraryDirFor(repo)).Run() })
-	allocCtx, allocCancel := chromedp.NewExecAllocator(context.Background(), append(chromedp.DefaultExecAllocatorOptions[:],
-		chromedp.ExecPath(chromium), chromedp.Flag("headless", true), chromedp.Flag("disable-gpu", true),
-		chromedp.Flag("no-sandbox", true), chromedp.WindowSize(1200, 800))...)
-	ctx, cancel := chromedp.NewContext(allocCtx)
-	t.Cleanup(func() { cancel(); allocCancel() })
+	ctx, cancel := startChrome(t, context.Background(), chromium, 1200, 800)
+	t.Cleanup(cancel)
 	e.ctx = ctx
 	return e
 }
