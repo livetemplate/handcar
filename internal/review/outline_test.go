@@ -12,7 +12,7 @@ import (
 	"github.com/livetemplate/handcar/gitdiff"
 )
 
-const outlineDoc = `---
+const shapeDoc = `---
 title: Not in the outline
 ---
 
@@ -83,7 +83,7 @@ func outlineText(st HandcarState) string {
 }
 
 func TestOutline_Rows(t *testing.T) {
-	c, st := outlineReview(t, outlineDoc)
+	c, st := outlineReview(t, shapeDoc)
 	if st.ShowOutline() || !st.CanOutline() || st.OutlineRows() != nil || st.OutlineFolds() != nil {
 		t.Fatal("a document opens as the Preview")
 	}
@@ -106,7 +106,7 @@ Empty | NO TEXT | 0 words`
 // A tap on a heading comments on its section, a comment inside counts, and
 // going to that comment opens the Preview.
 func TestOutline_Comments(t *testing.T) {
-	c, st := outlineReview(t, outlineDoc)
+	c, st := outlineReview(t, shapeDoc)
 	costs := slices.IndexFunc(st.ContentsList(), func(e ContentsEntry) bool { return e.Text == "Costs" })
 	line := st.ContentsList()[costs].Section
 	pick := func(st HandcarState, from int) HandcarState {
@@ -148,7 +148,7 @@ func TestOutline_Comments(t *testing.T) {
 // The end of the outline on screen does not mean that the document was read, and
 // a box that was open on a paragraph stays on the page.
 func TestOutline_KeepsReadingAndTyping(t *testing.T) {
-	c, st := outlineReview(t, outlineDoc)
+	c, st := outlineReview(t, shapeDoc)
 	report := func(st HandcarState, top, bottom string) HandcarState {
 		st, err := c.ReportViewport(st, regionCtx("reportViewport", map[string]any{"topKey": top, "bottomKey": bottom}))
 		if err != nil {
@@ -282,7 +282,7 @@ func TestFirstSentence(t *testing.T) {
 }
 
 func FuzzOutline(f *testing.F) {
-	f.Add(outlineDoc)
+	f.Add(shapeDoc)
 	f.Add("<h1>A</h1><h2>B</h2>\n\n> # C\n\n- # D\n\n# E\n#\n")
 	f.Fuzz(func(t *testing.T, doc string) {
 		src := []byte(doc)

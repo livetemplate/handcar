@@ -844,8 +844,9 @@ JSON
 - At most 240 characters. Shorter is better: the reviewer reads all lines at once.
 
 **`"request":"restructure"`** asks you to make the document match the outline that the
-reviewer edited. The body lists each change (move, call, rewrite, join, cut, add) and then
-the whole outline in order.
+reviewer edited. The body lists each change (move, a new heading, rewrite, join, cut, add,
+bring back) with the line of its section, and then the whole outline in order. Read the
+document before you edit: the line numbers are those from before your first change.
 
 1. Edit the document directly, in one pass. These are not suggestions.
 2. Use each heading exactly as the outline has it, in its order. handcar compares the

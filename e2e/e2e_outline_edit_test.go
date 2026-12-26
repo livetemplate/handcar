@@ -125,10 +125,19 @@ func TestE2E_OutlineEdit(t *testing.T) {
 				t.Helper()
 				wait("the order "+want, fmt.Sprintf("[...document.querySelectorAll('.oe-row')].map(r => r.querySelector('.oe-heading').value + (r.querySelector('.oe-changes') ? ' [' + r.querySelector('.oe-changes').textContent + ']' : '')).join(', ') === %q", want))
 			}
-			click(in("Risks", "Move up"))
+			// With the keyboard, after a field was used: the button keeps the focus, and
+			// the page stays where it is.
+			if err := chromedp.Run(p.ctx, chromedp.Evaluate("("+row("Plan")+").querySelector('.oe-says').focus()", nil), chromedp.Evaluate("("+in("Risks", "Move up")+").focus()", nil), chromedp.KeyEvent("\r")); err != nil {
+				t.Fatal(err)
+			}
 			order("Plan, Design, Retries, Risks [moved], Costs")
-			click(in("Risks", "Move up"))
+			wait("the focus on the button", "document.activeElement === "+in("Risks", "Move up")+" && (r => r.top >= 0 && r.bottom <= innerHeight)(document.activeElement.getBoundingClientRect())")
+			time.Sleep(200 * time.Millisecond)
+			if err := chromedp.Run(p.ctx, chromedp.KeyEvent("\r")); err != nil {
+				t.Fatal(err)
+			}
 			order("Plan, Risks [moved], Design, Retries, Costs")
+			wait("the focus in the row, where up is off now", "document.activeElement === "+in("Risks", "Move down"))
 			click(in("Costs", "Join above"))
 			order("Plan, Risks [moved], Design, Retries, Costs [joined to “Design”]")
 			click(in("Retries", "Cut"))
@@ -155,8 +164,20 @@ func TestE2E_OutlineEdit(t *testing.T) {
 				}
 			}
 			captureShot(t, p.ctx, "outline-edit-"+tc.name)
-			time.Sleep(500 * time.Millisecond)
+			// A button right after the last letter does not lose it.
+			if err := chromedp.Run(p.ctx, chromedp.KeyEvent(" Then it stops."), chromedp.Evaluate("("+button(".oe-end", "Add a section")+").click()", nil)); err != nil {
+				t.Fatal(err)
+			}
+			order("Plan, Risks [moved], Design [new line], Retries [cut], Costs [joined to “Design”], New section [new]")
+			if got := evalStr(t, p, says+".value"); got != "A worker takes one job. Then it stops." {
+				t.Errorf("after the button the line is %q%s", got, diag())
+			}
+			click(in("New section", "Cut"))
+			order("Plan, Risks [moved], Design [new line], Retries [cut], Costs [joined to “Design”]")
 			open()
+			if got := evalStr(t, p, "("+row("Design")+")?.querySelector('.oe-says').value ?? ''"); got != "A worker takes one job. Then it stops." {
+				t.Errorf("after a reload the line is %q%s", got, diag())
+			}
 			order("Plan, Risks [moved], Design [new line], Retries [cut], Costs [joined to “Design”]")
 
 			// Typed, and sent at once.
@@ -167,7 +188,7 @@ func TestE2E_OutlineEdit(t *testing.T) {
 			}
 			barSays("Your agent is changing the document to match your outline.")
 			id, body = request("restructure")
-			for _, want := range []string{"Move “Risks”", "Cut “Retries”", "Join “Costs” into “Design”", "Rewrite “Design” so that it says: A worker takes one job.", "Rewrite “Risks” so that it says: Say what can go wrong."} {
+			for _, want := range []string{"Move “Risks” (line 19)", "Cut “Retries” (line 11)", "Join “Costs” (line 15) into “Design” (line 7)", "Rewrite “Design” (line 7) so that it says: A worker takes one job. Then it stops.", "Rewrite “Risks” (line 19) so that it says: Say what can go wrong."} {
 				if !strings.Contains(body, want) {
 					t.Errorf("the request does not say %q:\n%s", want, body)
 				}
@@ -187,6 +208,7 @@ func TestE2E_OutlineEdit(t *testing.T) {
 			const now = plan + "## Risks\n\nThe queue can fill up.\n\n" + "## Design\n\nA worker takes one job. One server is enough.\n\n"
 			writeDoc(now + retries)
 			agent("done", "--out", p.store, id)
+			barSays("The document changed. Refresh to compare it with your outline.")
 			refresh()
 			barSays("3 of 3 sections are where you put them.")
 			wait("what is left", "document.querySelector('.outline-notes')?.textContent === '“Retries” is still in the document.'")

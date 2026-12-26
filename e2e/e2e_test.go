@@ -504,12 +504,16 @@ func bootChromeAgainstRepoStdout(t *testing.T, repo string, viewportW, viewportH
 		chromedp.Flag("no-sandbox", true),
 		chromedp.WindowSize(viewportW, viewportH),
 	)
-	allocCtx, allocCancel := chromedp.NewExecAllocator(context.Background(), allocOpts...)
+	// A wait for something that never comes ends here, and fails its own test. It
+	// used to hold the suite until the limit of the whole run.
+	limit, limitCancel := context.WithTimeout(context.Background(), 5*time.Minute)
+	allocCtx, allocCancel := chromedp.NewExecAllocator(limit, allocOpts...)
 	ctx, cancel := chromedp.NewContext(allocCtx)
 
 	t.Cleanup(func() {
 		cancel()
 		allocCancel()
+		limitCancel()
 		_ = srv.Process.Kill()
 		_, _ = srv.Process.Wait()
 	})
@@ -1291,7 +1295,7 @@ func TestE2E_DesktopReadingSurface(t *testing.T) {
 
 	var codeFam string
 	if err := chromedp.Run(p.ctx,
-		chromedp.Click(`.file-head-view .fh-seg button[aria-pressed="false"]`, chromedp.ByQuery),
+		chromedp.Click(`.file-head-view .fh-seg form:last-child button`, chromedp.ByQuery),
 		chromedp.WaitVisible(`.code .line`, chromedp.ByQuery),
 		chromedp.Evaluate(`getComputedStyle(document.querySelector('.code .content')).fontFamily`, &codeFam),
 	); err != nil {
@@ -2680,7 +2684,7 @@ func TestE2E_MarkdownRenderAndComment(t *testing.T) {
 	var rawLineBtns int
 	var rawHasComment bool
 	if err := chromedp.Run(p.ctx,
-		chromedp.Click(`.file-head-view .fh-seg button[aria-pressed="false"]`, chromedp.ByQuery),
+		chromedp.Click(`.file-head-view .fh-seg form:last-child button`, chromedp.ByQuery),
 		chromedp.Sleep(350*time.Millisecond),
 		chromedp.Evaluate(`!!document.querySelector('.md-view')`, &rawHasMdView),
 		chromedp.Evaluate(`document.querySelectorAll('.code .line').length`, &rawLineBtns),
@@ -2701,7 +2705,7 @@ func TestE2E_MarkdownRenderAndComment(t *testing.T) {
 	// Toggle back to rendered: comment shows under its block again.
 	var backHasMdView, backHasComment bool
 	if err := chromedp.Run(p.ctx,
-		chromedp.Click(`.file-head-view .fh-seg button[aria-pressed="false"]`, chromedp.ByQuery),
+		chromedp.Click(`.file-head-view .fh-seg form:first-child button`, chromedp.ByQuery),
 		chromedp.WaitVisible(`.md-view`, chromedp.ByQuery),
 		chromedp.Evaluate(`!!document.querySelector('.md-view')`, &backHasMdView),
 		chromedp.Evaluate(`!!document.querySelector('.md-block .inline-comment')`, &backHasComment),
@@ -2819,7 +2823,7 @@ func TestE2E_MarkdownPerRowComment(t *testing.T) {
 	// Round-trip to raw line view: the comment shows on line 15.
 	var rawHasComment bool
 	if err := chromedp.Run(p.ctx,
-		chromedp.Click(`.file-head-view .fh-seg button[aria-pressed="false"]`, chromedp.ByQuery),
+		chromedp.Click(`.file-head-view .fh-seg form:last-child button`, chromedp.ByQuery),
 		chromedp.Sleep(350*time.Millisecond),
 		chromedp.Evaluate(`!!document.querySelector('.code .inline-comment')`, &rawHasComment),
 	); err != nil {
@@ -2834,7 +2838,7 @@ func TestE2E_MarkdownPerRowComment(t *testing.T) {
 	// proving per-row anchoring rather than whole-table.
 	var underRowD bool
 	if err := chromedp.Run(p.ctx,
-		chromedp.Click(`.file-head-view .fh-seg button[aria-pressed="false"]`, chromedp.ByQuery),
+		chromedp.Click(`.file-head-view .fh-seg form:first-child button`, chromedp.ByQuery),
 		chromedp.WaitVisible(`.md-view`, chromedp.ByQuery),
 		chromedp.Evaluate(`(()=>{const b=[...document.querySelectorAll('.md-block')].find(x=>x.querySelector('.inline-comment')); return b?b.textContent.includes('authrow EDITED'):false;})()`, &underRowD),
 	); err != nil {

@@ -13,12 +13,6 @@ import (
 	"github.com/livetemplate/handcar/internal/review"
 )
 
-// outlinePayload is what the agent sends to `handcar outline`.
-type outlinePayload struct {
-	File     string               `json:"file"`
-	Sections []review.SectionSays `json:"sections"`
-}
-
 // runOutline implements `handcar outline`: the agent writes one line for each
 // section of a document, what the section says, for the Outline view.
 func runOutline(args []string) error {
@@ -47,7 +41,7 @@ func runOutline(args []string) error {
 	if err != nil {
 		return err
 	}
-	docs, err := decodePayload[outlinePayload](raw)
+	docs, err := decodePayload[review.OutlinePayload](raw)
 	if err != nil {
 		return err
 	}

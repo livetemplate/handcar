@@ -343,8 +343,11 @@ func (c *HandcarController) LLMStatusChanged(state HandcarState, ctx *livetempla
 		c.applyExplain(&state)
 	}
 	// ...and when the agent wrote lines for an outline, or another tab edited one.
-	if c.outlineSeen() != state.OutlineSeen {
-		c.applyOutline(&state)
+	if statusFingerprint(OutlinePath(c.CSVPath)) != state.OutlineSeen {
+		c.applyOutlineLines(&state)
+	}
+	if statusFingerprint(outlineEditsPath(c.CSVPath)) != state.OutlineEditSeen || (state.OutlineEdit != nil && state.OutlineEdit.SentAt != "") {
+		c.applyOutlineEdit(&state) // also when the agent is done: the text can be new
 	}
 	// ...and on a judgments.jsonl change (M2): re-apply checks so a fresh judge
 	// verdict replaces "not run" / the waiting state with no reload. Gated on that

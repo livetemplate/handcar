@@ -1506,26 +1506,26 @@
 {{with $.OutlineBar}}<div class="outline-bar" role="status">
     <span class="outline-bar-text">{{.Text}}</span>{{if .Notes}}<ul class="outline-notes">{{range .Notes}}<li>{{.}}</li>{{end}}</ul>{{end}}{{if .Write}}<button type="button" class="outline" lvt-on:click="requestOutline">Ask your agent to write {{if $.OutlineSaid}}them again{{else}}them{{end}}</button>{{end}}{{if .Edit}}<button type="button" class="outline" lvt-on:click="editOutline">Edit the outline</button>{{end}}{{if .Again}}<button type="button" class="outline" lvt-on:click="sendOutline">Ask again</button>{{end}}</div>{{end}}
 === outlineEdit ===
-<form method="POST" class="outline-edit" id="outline-edit-form" lvt-form:preserve data-key="outline-edit">
+{{with $.OutlineEditView}}<form method="POST" class="outline-edit" id="outline-edit-form" lvt-form:preserve lvt-x:keep-focus="button" data-key="outline-edit">
   <p class="outline-edit-head">Say what the document must say: move, rewrite, join or cut its sections. The document does not change until you ask.</p>
-  {{range $.OutlineEditRows}}<div class="oe-row oe-l{{.Level}}{{if .Out}} is-out{{end}}" data-key="{{.Key}}">
-    <textarea class="oe-heading" name="h-{{.ID}}" data-item="{{.ID}}" rows="1" aria-label="Heading"{{if .Out}} disabled{{end}} lvt-on:input="setOutlineItem" lvt-mod:debounce="250">{{.Heading}}</textarea>
-    <textarea class="oe-says" name="s-{{.ID}}" data-item="{{.ID}}" rows="1" aria-label="What this section must say" placeholder="What must this section say?"{{if .Out}} disabled{{end}} lvt-on:input="setOutlineItem" lvt-mod:debounce="250">{{.Says}}</textarea>
+  {{range .Rows}}<div class="oe-row oe-l{{.Level}}{{if .Out}} is-out{{end}}" data-key="{{.Key}}">
+    <textarea class="oe-heading" name="h-{{.ID}}" rows="1" aria-label="Heading"{{if .Out}} disabled{{end}} lvt-on:input="setOutlineItem" lvt-mod:debounce="250">{{.Heading}}</textarea>
+    <textarea class="oe-says" name="s-{{.ID}}" rows="1" aria-label="What this section must say" placeholder="What must this section say?"{{if .Out}} disabled{{end}} lvt-on:input="setOutlineItem" lvt-mod:debounce="250">{{.Says}}</textarea>
     <div class="oe-foot">{{if .Changes}}<small class="oe-changes">{{.Changes}}</small>{{end}}{{if .Stale}}<small class="oe-stale">The text changed after this line</small>{{end}}
-      <span class="oe-buttons">{{if .CanBack}}<button type="button" class="outline" lvt-on:click="restoreOutlineItem" data-item="{{.ID}}">Put it back</button>{{else}}{{if not .Out}}
-        <button type="button" class="outline" lvt-on:click="moveOutlineItem" data-item="{{.ID}}" data-dir="up" aria-label="Move up"{{if not .Up}} disabled{{end}}>↑</button>
-        <button type="button" class="outline" lvt-on:click="moveOutlineItem" data-item="{{.ID}}" data-dir="down" aria-label="Move down"{{if not .Down}} disabled{{end}}>↓</button>{{if .Join}}<button type="button" class="outline" lvt-on:click="joinOutlineItem" data-item="{{.ID}}" title="Make it one section with the one above">Join above</button>{{end}}{{if .Cut}}
-        <button type="button" class="outline" lvt-on:click="cutOutlineItem" data-item="{{.ID}}">Cut</button>{{end}}{{end}}{{end}}</span>
+      <span class="oe-buttons">{{if .CanBack}}<button type="submit" name="restoreOutlineItem" class="outline" data-item="{{.ID}}">Put it back</button>{{else}}{{if not .Out}}
+        <button type="submit" name="moveOutlineItem" class="outline" data-item="{{.ID}}" data-dir="up" aria-label="Move up"{{if not .Up}} disabled{{end}}>↑</button>
+        <button type="submit" name="moveOutlineItem" class="outline" data-item="{{.ID}}" data-dir="down" aria-label="Move down"{{if not .Down}} disabled{{end}}>↓</button>{{if .Join}}<button type="submit" name="joinOutlineItem" class="outline" data-item="{{.ID}}" title="Make it one section with the one above">Join above</button>{{end}}{{if .Cut}}
+        <button type="submit" name="cutOutlineItem" class="outline" data-item="{{.ID}}">Cut</button>{{end}}{{end}}{{end}}</span>
     </div>
   </div>
   {{end}}<div class="oe-end">
-    <button type="button" class="outline" lvt-on:click="addOutlineItem">Add a section</button>
-    <button type="button" class="outline" lvt-on:click="resetOutline">Start over</button>
-    <button type="button" class="outline" lvt-on:click="stopOutline">Close</button>
+    <button type="submit" name="addOutlineItem" class="outline">Add a section</button>
+    <button type="submit" name="resetOutline" class="outline">Start over</button>
+    <button type="submit" name="stopOutline" class="outline">Close</button>
     <button type="submit" name="sendOutline" class="oe-send">Ask your agent to make the document match</button>
-    <small class="oe-count">{{$.OutlineChangeCount}} changed · saved as you type</small>
+    <small class="oe-count">{{.Changed}} changed · saved as you type</small>
   </div>
-</form>
+</form>{{end}}
 === pastEndAnnotations ===
 {{if or (gt $.PastEndCount 0) $.PastEndHidden}}
 <section class="past-eof{{if index $.RowToggled "eof"}} row-toggled{{end}}" data-key="past-eof" aria-label="Annotations past the end of the file">

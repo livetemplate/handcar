@@ -248,6 +248,7 @@ func (c *HandcarController) showDiff(state *HandcarState, diff *gitdiff.FileDiff
 func (c *HandcarController) showHistoricalDiff(state *HandcarState, diff *gitdiff.FileDiff) {
 	state.CurrentDiff = diff
 	state.Checks = nil
+	c.applyOutline(state)
 	state.EditIDs, state.EditTexts, state.EditChanges = nil, nil, nil // Editing stays on and resumes on the live file
 }
 

@@ -515,7 +515,7 @@
       class="menu-item menu-file-view"
       role="menuitemcheckbox"
       aria-checked="false"
-      disabled
+      
     >
       <span class="menu-icon"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><circle
   cx="12"
@@ -525,7 +525,7 @@
   stroke-width="1.8"
   fill="none"
 /></svg></span>
-      <span class="menu-label">Outline<small class="menu-why">Only for a document with two headings or more</small></span>
+      <span class="menu-label">Outline</span>
     </button>
   </form>
   <form method="POST" title="Show the raw source"><input type="hidden" name="view" value="raw">
@@ -855,7 +855,7 @@
     <span class="file-head-view" role="toolbar" aria-label="How this file shows">
       <span class="fh-seg">
         <form method="POST" title="Show the rendered file"><input type="hidden" name="view" value="rendered"><button type="submit" name="setMarkdownView" class="fh-btn" aria-pressed="true">Preview</button></form>
-        <form method="POST" title="Only for a document with two headings or more"><input type="hidden" name="view" value="outline"><button type="submit" name="setMarkdownView" class="fh-btn" aria-pressed="false" disabled>Outline</button></form>
+        <form method="POST" title="Show each heading with its first sentence and its length (o)"><input type="hidden" name="view" value="outline"><button type="submit" name="setMarkdownView" class="fh-btn" aria-pressed="false">Outline</button></form>
         <form method="POST" title="Show the raw source (v)"><input type="hidden" name="view" value="raw"><button type="submit" name="setMarkdownView" class="fh-btn" aria-pressed="false">Raw</button></form>
       </span>
       <form method="POST" title="Mark what changed; off shows the plain file (d)"><button type="submit" name="toggleFileView" class="fh-btn" aria-pressed="true"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path

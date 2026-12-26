@@ -31,7 +31,17 @@ type OutlineRow struct {
 
 // CanOutline reports whether the open file has the headings for an Outline.
 func (s HandcarState) CanOutline() bool {
-	return s.IsMarkdown() && len(sectionsOf(s.CurrentDiff)) > 1
+	if !s.IsMarkdown() {
+		return false
+	}
+	last, n := 0, 0
+	for _, h := range s.CurrentDiff.Headings { // as sectionsOf counts them
+		if !h.Nested && h.Line > last {
+			last = h.Line
+			n++
+		}
+	}
+	return n > 1
 }
 
 // ShowOutline reports whether the Preview shows as an Outline.
@@ -41,7 +51,7 @@ func (s HandcarState) ShowOutline() bool {
 
 // OutlineRows is the Outline's rows by block key, nil when it is not on.
 func (s HandcarState) OutlineRows() map[string]OutlineRow {
-	if !s.ShowOutline() {
+	if !s.ShowOutline() || s.ShowOutlineEdit() {
 		return nil
 	}
 	return s.outlineRows(true)

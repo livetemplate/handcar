@@ -92,7 +92,8 @@ above the Outline offers two buttons:
 
 The document does not change while you edit, and your edits are saved as you type. Press
 **Ask your agent to make the document match** to send them as one request. When the agent is
-done, handcar compares the headings with your outline and lists what does not match. It
+done, refresh the page. handcar compares the headings, their levels and their order with
+your outline and lists what does not match. **Ask again** sends what is left. handcar
 cannot tell whether a rewritten section says what you asked, so read those: they are marked
 *changed*. To take it all back, restore the version before it from **Versions**.
 

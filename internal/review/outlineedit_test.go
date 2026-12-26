@@ -1,6 +1,7 @@
 package review
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -11,6 +12,7 @@ import (
 	"github.com/livetemplate/livetemplate"
 
 	"github.com/livetemplate/handcar/csv"
+	"github.com/livetemplate/handcar/internal/checks"
 )
 
 const planDoc = `# Plan
@@ -69,7 +71,7 @@ func writePlan(t *testing.T, c *HandcarController, text string) {
 // editRows is the edit list as text: "Risks <the queue...> [moved]".
 func editRows(st HandcarState) string {
 	var out []string
-	for _, r := range st.OutlineEditRows() {
+	for _, r := range outlineList(st) {
 		s := strings.Repeat("#", r.Level) + " " + r.Heading + " <" + r.Says + ">"
 		if r.Changes != "" {
 			s += " [" + r.Changes + "]"
@@ -77,6 +79,13 @@ func editRows(st HandcarState) string {
 		out = append(out, s)
 	}
 	return strings.Join(out, "\n")
+}
+
+func outlineList(st HandcarState) []OutlineRowEdit {
+	if v := st.OutlineEditView(); v != nil {
+		return v.Rows
+	}
+	return nil
 }
 
 type itemAction func(HandcarState, *livetemplate.Context) (HandcarState, error)
@@ -87,7 +96,7 @@ func act(t *testing.T, st HandcarState, do itemAction, heading string, data map[
 	if data == nil {
 		data = map[string]any{}
 	}
-	for _, r := range st.OutlineEditRows() {
+	for _, r := range outlineList(st) {
 		if r.Heading != heading {
 			continue
 		}
@@ -134,7 +143,7 @@ func TestOutlineEdit_MoveTakesTheParts(t *testing.T) {
 ## Costs <One server.>
 ## Design <Workers take one job.> [moved]
 ### Retries <Five tries.>`)
-	for _, r := range st.OutlineEditRows() {
+	for _, r := range outlineList(st) {
 		if (r.Heading == "Plan" || r.Heading == "Retries") && (r.Up || r.Down) || r.Heading == "Risks" && r.Up || r.Heading == "Design" && r.Down {
 			t.Errorf("%s has buttons to go where it cannot: %+v", r.Heading, r)
 		}
@@ -143,7 +152,7 @@ func TestOutlineEdit_MoveTakesTheParts(t *testing.T) {
 	st = act(t, st, c.MoveOutlineItem, "Design", map[string]any{"dir": "up"})
 	st = act(t, st, c.MoveOutlineItem, "Design", map[string]any{"dir": "up"})
 	st = act(t, st, c.MoveOutlineItem, "Costs", map[string]any{"dir": "up"})
-	if n := st.OutlineChangeCount(); n != 0 {
+	if n := st.OutlineEditView().Changed; n != 0 {
 		t.Errorf("%d changes in\n%s", n, editRows(st))
 	}
 }
@@ -181,7 +190,7 @@ func TestOutlineEdit_TextJoinCutAdd(t *testing.T) {
 ## What it costs <One server.> [was “Costs”]
 ## Risks <Say what can go wrong.> [new line]
 ## Tests <How we test it.> [new]`)
-	if r := st.OutlineEditRows()[2]; !r.Out || r.CanBack {
+	if r := outlineList(st)[2]; !r.Out || r.CanBack {
 		t.Errorf("a part of a cut section: %+v", r)
 	}
 	st = act(t, st, c.SetOutlineItem, "Risks", map[string]any{"s": "The queue can be full."})
@@ -190,7 +199,7 @@ func TestOutlineEdit_TextJoinCutAdd(t *testing.T) {
 		t.Errorf("the added section or the old line stays:\n%s", got)
 	}
 	st, err = c.ResetOutline(st, regionCtx("x", nil))
-	if err != nil || st.OutlineChangeCount() != 0 {
+	if err != nil || st.OutlineEditView().Changed != 0 {
 		t.Errorf("after starting over (%v):\n%s", err, editRows(st))
 	}
 }
@@ -239,7 +248,7 @@ func TestRestructure_RequestSaysEachChange(t *testing.T) {
 	st = act(t, st, c.JoinOutlineItem, "Costs", nil)
 	// What was typed last comes with the button.
 	id := ""
-	for _, r := range st.OutlineEditRows() {
+	for _, r := range outlineList(st) {
 		if r.Heading == "Risks" {
 			id = r.ID
 		}
@@ -253,12 +262,12 @@ func TestRestructure_RequestSaysEachChange(t *testing.T) {
 	}
 	body := st.Comments[0].Body
 	for _, want := range []string{
-		"- Cut “Retries” and its parts.",
-		"- Join “Costs” into “Design”",
-		"- Move “Risks”, with its parts, so that it comes after “Plan”.",
-		"- Call “Risks” “What can go wrong”.",
-		"- Rewrite “What can go wrong” so that it says: The queue fills up.",
-		"# Plan — We move email to a queue.\n## What can go wrong — The queue fills up.\n## Design — Workers take one job.\n\nRules",
+		"- Cut “Retries” (line 9) from the document.",
+		"- Join “Costs” (line 13) into “Design” (line 5): one section",
+		"- Move “Risks” (line 17) so that it comes after “Plan” (line 1).",
+		"- Change the heading of “Risks” (line 17) to “What can go wrong”.",
+		"- Rewrite “Risks” (line 17) so that it says: The queue fills up.",
+		"# Plan\n  We move email to a queue.\n## What can go wrong\n  The queue fills up.\n## Design\n  Workers take one job.\n\nRules",
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("the request does not hold %q:\n%s", want, body)
@@ -309,10 +318,10 @@ func TestRestructure_RequestSaysEachChange(t *testing.T) {
 }
 
 func TestOutlineMatch(t *testing.T) {
-	sections := func(text string) []*SectionRef { return sectionsOf(textDiff(text)) }
+	read := func(text string) outlineDoc { return newOutlineDoc(textDiff(text)) }
 	const before = "# P\n\np\n\n## A\n\na\n\n## B\n\nb\n\n## C\n\nc\n"
-	start := syncItems(nil, sections(before)) // P A B C
-	swapped := moveItem(start, 3, true)       // P A C B
+	start := syncItems(nil, read(before), false) // P A B C
+	swapped := moveItem(start, 3, true)          // P A C B
 	renamed := slices.Clone(start)
 	renamed[1].Heading = "Alpha"
 	cut := slices.Clone(start)
@@ -329,13 +338,16 @@ func TestOutlineMatch(t *testing.T) {
 		"renamed":               {renamed, strings.Replace(before, "## A", "## Alpha", 1), 4, ""},
 		"renamed and rewritten": {renamed, "# P\n\np\n\n## B\n\nb\n\n## Alpha\n\nother words\n\n## C\n\nc\n", 3, "“B” is in another place."},
 		"not renamed":           {renamed, before, 3, "“A” is not called “Alpha”."},
+		"cut and renamed":       {cut, strings.Replace(before, "## B", "## Price", 1), 3, "“Price” is not in your outline."},
+		"one nobody asked for":  {start, before + "\n## D\n\nd\n", 4, "“D” is not in your outline."},
+		"under another heading": {start, strings.Replace(before, "## C", "### C", 1), 3, "“C” is at another level."},
 		"cut":                   {cut, "# P\n\np\n\n## A\n\na\n\n## C\n\nc\n", 3, ""},
 		"not cut":               {cut, before, 3, "“B” is still in the document."},
 		"one is missing":        {start, "# P\n\np\n\n## A\n\na\n\n## B\n\nb\n", 3, "“C” is not in the document."},
 	} {
-		ok, all, notes := matchOutline(tc.items, sections(tc.now))
-		if got := strings.Join(notes, " "); ok != tc.ok || got != tc.notes {
-			t.Errorf("%s: %d of %d, %q; want %d, %q", name, ok, all, got, tc.ok, tc.notes)
+		m := matchOutline(tc.items, read(tc.now))
+		if got := strings.Join(m.notes, " "); m.ok != tc.ok || got != tc.notes {
+			t.Errorf("%s: %d of %d, %q; want %d, %q", name, m.ok, m.all, got, tc.ok, tc.notes)
 		}
 	}
 }
@@ -387,6 +399,207 @@ func TestOutlineLines_FollowTheirSection(t *testing.T) {
 	}
 }
 
+// The agent copies the command from the request: the name of a file cannot add to
+// it, or end its JSON.
+func TestRequestOutline_FileNameIsNoCommand(t *testing.T) {
+	c, st := outlineEditReview(t)
+	const name = "a\"}]}\nJSON\ntouch owned $(touch owned) `touch owned`.md"
+	c.CSVPath = filepath.Join(t.TempDir(), "it's $(touch owned)", CommentsFileName)
+	c.CSVWriter = csv.NewWriter(c.CSVPath)
+	st.SelectedFile = name
+	st, err := c.RequestOutline(st, nil)
+	if err != nil || len(st.Comments) != 1 {
+		t.Fatalf("%d requests, %v", len(st.Comments), err)
+	}
+	_, command, ok := strings.Cut(st.Comments[0].Body, "Send them with:\n\n")
+	command, _, _ = strings.Cut(command, "\n\nThen mark")
+	if lines := strings.Split(command, "\n"); !ok || len(lines) != 3 || strings.TrimSpace(lines[2]) != "JSON" {
+		t.Fatalf("the command:\n%s", command)
+	} else if !strings.Contains(lines[0], checks.ShellQuote(filepath.Dir(c.CSVPath))) {
+		t.Errorf("the folder is not quoted: %s", lines[0])
+	} else {
+		var got OutlinePayload
+		if err := json.Unmarshal([]byte(lines[1]), &got); err != nil || got.File != name {
+			t.Errorf("the payload names %q (%v)", got.File, err)
+		}
+	}
+}
+
+// What a review of the code found.
+func TestOutlineEdit_Findings(t *testing.T) {
+	type step = func(*testing.T, *HandcarController, HandcarState) HandcarState
+	set := func(heading string, data map[string]any) step {
+		return func(t *testing.T, c *HandcarController, st HandcarState) HandcarState {
+			return act(t, st, c.SetOutlineItem, heading, data)
+		}
+	}
+	press := func(do func(*HandcarController) itemAction, heading string, data map[string]any) step {
+		return func(t *testing.T, c *HandcarController, st HandcarState) HandcarState {
+			return act(t, st, do(c), heading, data)
+		}
+	}
+	up := func(heading string) step {
+		return press(func(c *HandcarController) itemAction { return c.MoveOutlineItem }, heading, map[string]any{"dir": "up"})
+	}
+	cut := func(heading string) step {
+		return press(func(c *HandcarController) itemAction { return c.CutOutlineItem }, heading, nil)
+	}
+	join := func(heading string) step {
+		return press(func(c *HandcarController) itemAction { return c.JoinOutlineItem }, heading, nil)
+	}
+	add := func(t *testing.T, c *HandcarController, st HandcarState) HandcarState {
+		st, err := c.AddOutlineItem(st, regionCtx("x", nil))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return st
+	}
+	send := func(t *testing.T, c *HandcarController, st HandcarState) HandcarState {
+		st, err := c.SendOutline(st, regionCtx("x", nil))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return st
+	}
+	// The agent writes the document and is done, and the page shows the text.
+	agent := func(text string) step {
+		return func(t *testing.T, c *HandcarController, st HandcarState) HandcarState {
+			writePlan(t, c, text)
+			comments := slices.Clone(st.Comments)
+			for i := range comments {
+				comments[i].Processed = true
+			}
+			st = remount(t, c, st)
+			st.Comments = comments
+			return st
+		}
+	}
+	edit := func(t *testing.T, c *HandcarController, st HandcarState) HandcarState {
+		st, err := c.EditOutline(st, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return st
+	}
+	const parts = "# Plan\n\n## One\n\nFirst.\n\n### Tests\n\nRun them.\n\n## Two\n\nSecond.\n\n### Checks\n\nLook at them.\n"
+	const code = "# Plan\n\nP.\n\n## The `serve` command\n\nIt serves.\n\n## See [docs](a.md)  and **b**\n\nSee.\n\n## Costs\n\nOne.\n"
+	const noCosts = "# Plan\n\nWe move email to a queue.\n\n## Risks\n\nThe queue can be full.\n\n## Design\n\nWorkers take one job.\n\n### Retries\n\nFive tries.\n"
+	for name, tc := range map[string]struct {
+		doc   string
+		steps []step
+		bar   string   // the bar's text and notes at the end, when not ""
+		has   []string // in the last request
+		not   []string
+	}{
+		"a heading that is another one's while it is typed": {planDoc,
+			[]step{set("Risks", map[string]any{"h": "Costs"}), func(t *testing.T, c *HandcarController, st HandcarState) HandcarState {
+				last := outlineList(st)[4]
+				st, err := c.SetOutlineItem(st, regionCtx("x", map[string]any{"h-" + last.ID: "Costs and risks"}))
+				if err != nil {
+					t.Fatal(err)
+				}
+				return st
+			}, send}, "", []string{"Change the heading of “Risks” (line 17) to “Costs and risks”."}, []string{"“Costs” (line 13) to"}},
+		"cut one, and add one with its name": {planDoc,
+			[]step{cut("Costs"), add, set("New section", map[string]any{"h": "Costs", "s": "Two servers."}), send}, "",
+			[]string{"- Cut “Costs” (line 13) from", "- Add a section “Costs”, after “Risks” (line 17). It must say: Two servers."}, nil},
+		"the name of a part under another heading": {parts,
+			[]step{set("Checks", map[string]any{"h": "Tests"}), send}, "", []string{"Change the heading of “Checks” (line 15) to “Tests”."}, []string{"- Move “"}},
+		"the agent lost a section": {planDoc,
+			[]step{up("Risks"), up("Risks"), send, agent(noCosts), send},
+			"", []string{"- Bring back “Costs”, after “Retries” (line 13).", "\n## Costs\n"}, []string{"- Move “"}},
+		"the agent renamed a section": {planDoc,
+			[]step{up("Risks"), send, agent(strings.Replace(planDoc, "## Costs\n\nOne server.\n\n## Risks\n\nThe queue can be full.\n", "## Risks\n\nThe queue can be full.\n\n## The price\n\nOne server.\n", 1)), send},
+			"", []string{"Change the heading of “The price” (line 17) to “Costs”."}, nil},
+		"the agent put a section in another one": {planDoc,
+			[]step{up("Risks"), send, agent("# Plan\n\nWe move email to a queue.\n\n## Design\n\nWorkers take one job.\n\n### Retries\n\nFive tries.\n\n### Risks\n\nThe queue can be full.\n\n## Costs\n\nOne server.\n"), send},
+			"", []string{"Give “Risks” (line 13) the heading level that the outline below shows."}, nil},
+		"the same line again": {planDoc,
+			[]step{set("Risks", map[string]any{"s": "Say what can go wrong."}), send, agent(planDoc), func(t *testing.T, c *HandcarController, st HandcarState) HandcarState {
+				o, err := NewOutlineLines("plan.md", planDoc, []SectionSays{{Line: 17, Says: "Nothing can go wrong."}})
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := AppendJSONL(OutlinePath(c.CSVPath), o); err != nil {
+					t.Fatal(err)
+				}
+				c.applyOutline(&st)
+				return st
+			}, edit, set("Risks", map[string]any{"s": "Say what can go wrong."}), send}, "",
+			[]string{"Rewrite “Risks” (line 17) so that it says: Say what can go wrong."}, nil},
+		"three sections into one, from the last": {planDoc,
+			[]step{join("Risks"), join("Costs"), send}, "",
+			[]string{"- Join “Costs” (line 13) into “Design” (line 5)", "- Join “Risks” (line 17) into “Design” (line 5)"}, []string{"\n## Risks"}},
+		"a new section in the document keeps the order of the parts": {"# Plan\n\n## Design\n\nd\n\n### Retries\n\nr\n\n### Timeouts\n\nt\n\n## Costs\n\nc\n",
+			[]step{up("Timeouts"), agent("# Plan\n\n## Design\n\nd\n\n### Retries\n\nr\n\n### Timeouts\n\nt\n\n## Limits\n\nl\n\n## Costs\n\nc\n"), send}, "",
+			[]string{"- Move “Timeouts” (line 11) so that it comes after “Design” (line 3).", "## Design\n  d\n### Timeouts\n  t\n### Retries\n  r\n## Limits\n"}, nil},
+		"headings with Markdown stay as they are": {code,
+			[]step{up("Costs"), send}, "", []string{"## The `serve` command\n", "## See [docs](a.md) and **b**\n"}, []string{"Change the heading"}},
+		"a new heading with Markdown": {code,
+			[]step{set("Costs", map[string]any{"h": "The `cost` flag"}), send, agent(strings.Replace(code, "## Costs", "## The `cost` flag", 1))},
+			"The headings match your outline.", nil, nil},
+		"joining a section with parts says what to do with them": {parts,
+			[]step{join("Two"), send}, "", []string{"- Join “Two” (line 11), with its parts, into “One” (line 3): one section with no headings inside"}, nil},
+		"a heading that is a number": {planDoc,
+			[]step{set("Costs", map[string]any{"h": float64(2027)}), send}, "", []string{"to “2027”."}, nil},
+	} {
+		t.Run(name, func(t *testing.T) {
+			c, st := outlineEditReview(t)
+			if tc.doc != planDoc {
+				writePlan(t, c, tc.doc)
+				st = remount(t, c, st)
+			}
+			for _, do := range tc.steps {
+				st = do(t, c, st)
+			}
+			if tc.bar != "" {
+				if b := st.OutlineBar(); b == nil || strings.Join(append([]string{b.Text}, b.Notes...), " ") != tc.bar {
+					t.Errorf("the bar: %+v, want %q", b, tc.bar)
+				}
+				return
+			}
+			body := st.Comments[len(st.Comments)-1].Body
+			for _, want := range tc.has {
+				if !strings.Contains(body, want) {
+					t.Errorf("the request does not hold %q:\n%s", want, body)
+				}
+			}
+			for _, bad := range tc.not {
+				if strings.Contains(body, bad) {
+					t.Errorf("the request holds %q:\n%s", bad, body)
+				}
+			}
+		})
+	}
+}
+
+// Until the page shows what the agent wrote, nothing is said about the result.
+func TestOutlineBar_WaitsForTheText(t *testing.T) {
+	c, st := outlineEditReview(t)
+	st = act(t, st, c.MoveOutlineItem, "Risks", map[string]any{"dir": "up"})
+	st, err := c.SendOutline(st, regionCtx("x", nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	writePlan(t, c, strings.Replace(planDoc, "## Costs\n\nOne server.\n\n## Risks\n\nThe queue can be full.\n", "## Risks\n\nThe queue can be full.\n\n## Costs\n\nOne server.\n", 1))
+	if st, err = c.LLMStatusChanged(st, nil); err != nil {
+		t.Fatal(err)
+	}
+	st.Comments[0].Processed = true
+	if b := st.OutlineBar(); b == nil || b.Again || b.Edit || !strings.Contains(b.Text, "Refresh") {
+		t.Errorf("before the refresh: %+v", b)
+	}
+	if got, _ := c.SendOutline(st, regionCtx("x", nil)); len(got.Comments) != 1 {
+		t.Error("it was sent again before the reviewer saw the result")
+	}
+	comments := st.Comments
+	st = remount(t, c, st)
+	st.Comments = comments
+	if b := st.OutlineBar(); b == nil || b.Text != "The headings match your outline." {
+		t.Errorf("after the refresh: %+v", b)
+	}
+}
+
 // Whatever the reviewer presses and however the document changes, each section of
 // the document is in the outline once.
 func FuzzOutlineEdit(f *testing.F) {
@@ -396,7 +609,7 @@ func FuzzOutlineEdit(f *testing.F) {
 		if len(before)+len(after) > 4000 || len(ops) > 60 {
 			return
 		}
-		once := func(when string, items []OutlineItem, sections []*SectionRef) {
+		once := func(when string, items []OutlineItem, doc outlineDoc) {
 			seen, ids := map[int]int{}, map[string]bool{}
 			for _, it := range items {
 				if ids[it.ID] {
@@ -407,31 +620,31 @@ func FuzzOutlineEdit(f *testing.F) {
 					seen[it.At]++
 				}
 			}
-			for k := range sections {
+			for k := range doc.sections {
 				if seen[k] != 1 {
 					t.Fatalf("%s: section %d is there %d times", when, k, seen[k])
 				}
 			}
 			itemsMoved(items)
-			matchOutline(items, sections)
+			matchOutline(items, doc)
 		}
-		sections := sectionsOf(textDiff(before))
-		items := syncItems(nil, sections)
-		once("at first", items, sections)
+		doc := newOutlineDoc(textDiff(before))
+		items := syncItems(nil, doc, false)
+		once("at first", items, doc)
 		for _, op := range ops {
 			if len(items) == 0 {
 				break
 			}
 			i := int(op>>3) % len(items)
-			gone := itemsOut(items)
+			roots := outRoots(items)
 			switch op & 7 {
 			case 0, 1:
 				items = moveItem(items, i, op&7 == 0)
 			case 2:
-				items[i].Cut = true
+				items = cutItem(items, i)
 			case 3:
-				if k := joinTarget(items, gone, i); k >= 0 && !gone[i] {
-					freeJoined(items, i)
+				if k := joinTarget(items, roots, i); k >= 0 && roots[i] < 0 {
+					rejoin(items, i, items[k].ID)
 					items[i].Joined = items[k].ID
 				}
 			case 4:
@@ -441,11 +654,22 @@ func FuzzOutlineEdit(f *testing.F) {
 			case 6:
 				items[i].Heading = "New"
 			case 7:
-				items = append(items, OutlineItem{ID: newItem(items), Heading: "Added", Level: 2})
+				items = append(items, OutlineItem{ID: itemID(lastID(items) + 1), Heading: "Added", Level: 2})
 			}
 		}
-		once("after the edits", items, sections)
-		sections = sectionsOf(textDiff(after))
-		once("in the changed document", syncItems(items, sections), sections)
+		once("after the edits", items, doc)
+		doc = newOutlineDoc(textDiff(after))
+		once("in the changed document", syncItems(items, doc, false), doc)
+		done := syncItems(items, doc, true)
+		once("after the agent", done, doc)
+		// What the outline still wants from the document is a change in it.
+		wants := false
+		moved, roots := itemsMoved(done), outRoots(done)
+		for i := range done {
+			wants = wants || len(itemChanges(done, i, moved[i])) > 0 || roots[i] >= 0
+		}
+		if m := matchOutline(items, doc); m.again && !wants {
+			t.Fatalf("%v, and there is nothing to ask for", m.notes)
+		}
 	})
 }

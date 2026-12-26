@@ -2,16 +2,21 @@ package review
 
 import (
 	"cmp"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/livetemplate/livetemplate"
 
 	"github.com/livetemplate/handcar/csv"
+	"github.com/livetemplate/handcar/gitdiff"
+	"github.com/livetemplate/handcar/internal/checks"
 	"github.com/livetemplate/handcar/internal/library"
 )
 
@@ -27,10 +32,6 @@ import (
 // OutlineEditsFileName is SERVER-owned: the reviewer's outline of each document.
 const OutlineEditsFileName = "outline-edits.json"
 
-func outlineEditsPath(csvPath string) string {
-	return filepath.Join(filepath.Dir(csvPath), OutlineEditsFileName)
-}
-
 // OutlineEdit is the reviewer's outline of one document.
 type OutlineEdit struct {
 	Items []OutlineItem `json:"items"`
@@ -45,13 +46,16 @@ type OutlineEdit struct {
 // OutlineItem is one section in the reviewer's order.
 type OutlineItem struct {
 	ID string `json:"id"`
-	// Was is the section of the document, nil for one that the reviewer added, and
-	// At is its place there.
-	Was     *SectionRef `json:"was,omitempty"`
-	At      int         `json:"at"`
-	Heading string      `json:"heading"`
-	Level   int         `json:"level"`
-	Says    string      `json:"says,omitempty"` // the reviewer's line, "" for none
+	// Was is the section in the document, nil for one that is not there: At is its
+	// place, Source its heading as it is written, Text a hash of its own text.
+	Was    *SectionRef `json:"was,omitempty"`
+	At     int         `json:"at"`
+	Source string      `json:"source,omitempty"`
+	Text   uint32      `json:"text,omitempty"`
+	// Heading, Level and Says are what the reviewer wants.
+	Heading string `json:"heading"` // as it is written, with its Markdown
+	Level   int    `json:"level"`
+	Says    string `json:"says,omitempty"` // "" for no line of the reviewer's
 	// Rewritten: the line is a change that the document does not hold yet.
 	Rewritten bool   `json:"rewritten,omitempty"`
 	Cut       bool   `json:"cut,omitempty"`
@@ -59,19 +63,66 @@ type OutlineItem struct {
 	// Pushed: the reviewer moved this one. When two sections change places, either
 	// can be the one that moved, and the page names this one.
 	Pushed bool `json:"pushed,omitempty"`
+	// Lost: the agent left it out, and nobody asked for that.
+	Lost bool `json:"lost,omitempty"`
+}
+
+// outlineDoc is a document as the outline reads it.
+type outlineDoc struct {
+	sections []*SectionRef
+	lines    []string
+	hashes   []uint32 // of each section's own text
+}
+
+func newOutlineDoc(diff *gitdiff.FileDiff) outlineDoc {
+	d := outlineDoc{sections: sectionsOf(diff), lines: sideContent(diff, "new")}
+	d.hashes = ownHashes(d.lines, d.sections)
+	return d
+}
+
+// source is a section's heading as it is written, without its marks for a
+// heading: "The `serve` command", where SectionRef has "The serve command".
+func (d outlineDoc) source(k int) string {
+	s := d.sections[k]
+	line := normLine(d.lines[s.from-1])
+	if strings.HasPrefix(line, "#") {
+		line = strings.TrimSpace(strings.TrimLeft(line, "#"))
+		if cut := strings.TrimRight(line, "#"); strings.HasSuffix(cut, " ") {
+			line = strings.TrimSpace(cut)
+		}
+	}
+	if plainHeading(line) != normLine(s.Heading) {
+		return normLine(s.Heading) // raw HTML, say
+	}
+	return line
+}
+
+// plainHeading is a written heading as the page shows it.
+func plainHeading(written string) string {
+	if strings.ContainsAny(written, "`*_[]<>\\&:~!#") {
+		if hs := gitdiff.ExtractHeadings([]byte("# " + written)); len(hs) == 1 {
+			written = hs[0].Text
+		}
+	}
+	return normLine(written)
+}
+
+func outlineEditsPath(csvPath string) string {
+	return filepath.Join(filepath.Dir(csvPath), OutlineEditsFileName)
 }
 
 func loadOutlineEdits(csvPath string) map[string]*OutlineEdit {
 	all := library.ReadJSON[map[string]*OutlineEdit](outlineEditsPath(csvPath))
 	for _, e := range all {
-		if e != nil {
-			e.spreadKnown()
-		}
+		e.spreadKnown()
 	}
 	return all
 }
 
 func (e *OutlineEdit) spreadKnown() {
+	if e == nil {
+		return
+	}
 	for _, it := range e.Items {
 		if it.Was != nil {
 			it.Was.Known = e.Known
@@ -79,15 +130,47 @@ func (e *OutlineEdit) spreadKnown() {
 	}
 }
 
+// packKnown writes Known once, not with each item.
+func (e *OutlineEdit) packKnown() {
+	e.Known = nil
+	for i, it := range e.Items {
+		if it.Was != nil {
+			ref := *it.Was
+			e.Known, ref.Known = ref.Known, nil
+			e.Items[i].Was = &ref
+		}
+	}
+}
+
+// applyOutlineEdit reads the reviewer's outline of the open document.
+func (c *HandcarController) applyOutlineEdit(state *HandcarState) {
+	state.OutlineEditSeen = statusFingerprint(outlineEditsPath(c.CSVPath))
+	state.OutlineEdit, state.OutlineBehind = nil, false
+	if !state.IsMarkdown() || c.CSVPath == "" {
+		return
+	}
+	state.OutlineEdit = loadOutlineEdits(c.CSVPath)[state.CurrentDiff.Path]
+	if state.OutlineEdit == nil || state.OutlineEdit.SentAt == "" || state.ViewingVersion {
+		return
+	}
+	// The agent can be done before the page shows its text. Nothing can be said
+	// about the result until it does.
+	if full, err := gitdiff.ResolveWithin(c.RepoPath, state.CurrentDiff.Path); err == nil {
+		if text, err := os.ReadFile(full); err == nil {
+			state.OutlineBehind = !slices.EqualFunc(splitLines(string(text)), sideContent(state.CurrentDiff, "new"),
+				func(a, b string) bool { return strings.TrimRight(a, "\r") == strings.TrimRight(b, "\r") })
+		}
+	}
+}
+
 // saveOutline changes the outline of the open document, on disk first: another
 // tab can have changed it since this one read it. fn returns false to change
 // nothing.
-func (c *HandcarController) saveOutline(state *HandcarState, fn func(e *OutlineEdit) (bool, error)) error {
-	if !state.IsMarkdown() || state.ViewingVersion || !state.AgentMode {
+func (c *HandcarController) saveOutline(state *HandcarState, fn func(e *OutlineEdit, doc outlineDoc) bool) error {
+	if !state.CanEditOutline() {
 		return errors.New("the open file has no outline to edit")
 	}
-	file := state.CurrentDiff.Path
-	sections := sectionsOf(state.CurrentDiff)
+	file, doc := state.CurrentDiff.Path, newOutlineDoc(state.CurrentDiff)
 	err := library.EditJSON(filepath.Dir(c.CSVPath), outlineEditsPath(c.CSVPath), func(all *map[string]*OutlineEdit) (bool, error) {
 		if *all == nil {
 			*all = map[string]*OutlineEdit{}
@@ -99,27 +182,19 @@ func (c *HandcarController) saveOutline(state *HandcarState, fn func(e *OutlineE
 		}
 		e.spreadKnown()
 		if e.SentAt == "" {
-			e.Items = syncItems(e.Items, sections)
+			e.Items = syncItems(e.Items, doc, false)
 		}
-		ok, err := fn(e)
-		if !ok || err != nil {
-			return false, err
+		if !fn(e, doc) {
+			return false, nil
 		}
-		if len(e.Items) == 0 && e.SentAt == "" && e.Gen == 0 {
-			delete(*all, file)
-			return true, nil
-		}
-		e.Known = nil
-		for i, it := range e.Items {
-			if it.Was != nil {
-				ref := *it.Was
-				e.Known, ref.Known = ref.Known, nil
-				e.Items[i].Was = &ref
+		for _, e := range *all {
+			if e != nil {
+				e.packKnown()
 			}
 		}
 		return true, nil
 	})
-	c.applyOutline(state)
+	c.applyOutlineEdit(state)
 	return err
 }
 
@@ -128,93 +203,129 @@ func itemAt(items []OutlineItem, id string) int {
 	return slices.IndexFunc(items, func(it OutlineItem) bool { return it.ID == id })
 }
 
-func newItem(items []OutlineItem) string {
+// lastID is the highest number that an item's ID has.
+func lastID(items []OutlineItem) int {
 	n := 0
 	for _, it := range items {
-		var k int
-		if _, err := fmt.Sscanf(it.ID, "o%d", &k); err == nil {
+		if k, err := strconv.Atoi(strings.TrimPrefix(it.ID, "o")); err == nil {
 			n = max(n, k)
 		}
 	}
-	return fmt.Sprintf("o%d", n+1)
+	return n
 }
 
-// placeItems finds each item's section in the document: its place, or -1. A
-// section that already has the heading the reviewer gave is the one, else it is
-// found as compareSections finds it.
-func placeItems(items []OutlineItem, sections []*SectionRef) []int {
+func itemID(n int) string { return fmt.Sprintf("o%d", n) }
+
+// placeItems finds each item's section in the document: its place, or -1.
+//
+// Before the outline is sent, a section is what it was: a heading that the
+// reviewer types can be another section's. After it is sent the document can have
+// what the reviewer asked for, so a section with the wanted heading is the one.
+// Both start with the sections that nobody touched.
+func placeItems(items []OutlineItem, doc outlineDoc, sent bool) []int {
 	place := make([]int, len(items))
-	taken := make([]bool, len(sections))
-	for i := range place {
+	taken := make([]bool, len(doc.sections))
+	var order []int // the items that have a section, in the order of the document
+	for i, it := range items {
 		place[i] = -1
-	}
-	for i, it := range items {
-		if it.Was != nil && it.Heading == it.Was.Heading {
-			continue
-		}
-		found := -1
-		for k, s := range sections {
-			if !taken[k] && s.Heading == it.Heading {
-				if found >= 0 {
-					found = -1
-					break
-				}
-				found = k
-			}
-		}
-		if found >= 0 && !it.Cut && it.Joined == "" {
-			place[i], taken[found] = found, true
-		}
-	}
-	// The others in the order of the document, as pairSections reads them.
-	var order []int
-	for i, it := range items {
-		if it.Was != nil && place[i] < 0 {
+		if it.Was != nil {
 			order = append(order, i)
 		}
 	}
 	slices.SortStableFunc(order, func(a, b int) int { return items[a].At - items[b].At })
+	take := func(i, k int) { place[i], taken[k] = k, true }
+
+	key := func(heading string, text uint32) string { return fmt.Sprint(text, " ", heading) }
+	same, now := map[string][]int{}, map[string][]int{}
+	for _, i := range order {
+		k := key(items[i].Was.Heading, items[i].Text)
+		same[k] = append(same[k], i)
+	}
+	for k, s := range doc.sections {
+		h := key(s.Heading, doc.hashes[k])
+		now[h] = append(now[h], k)
+	}
+	for h, list := range same {
+		if at := now[h]; len(at) == len(list) {
+			for n, i := range list {
+				take(i, at[n])
+			}
+		}
+	}
+
+	if sent {
+		out := outRoots(items)
+		for i, it := range items {
+			if place[i] >= 0 || out[i] >= 0 || (it.Was != nil && it.Heading == it.Source) {
+				continue
+			}
+			want, found := plainHeading(it.Heading), -1
+			for k, s := range doc.sections {
+				if !taken[k] && normLine(s.Heading) == want {
+					if found >= 0 {
+						found = -1
+						break
+					}
+					found = k
+				}
+			}
+			if found >= 0 {
+				take(i, found)
+			}
+		}
+	}
+
+	order = slices.DeleteFunc(order, func(i int) bool { return place[i] >= 0 })
 	was := make([]*SectionRef, len(order))
-	for i, k := range order {
-		was[i] = items[k].Was
+	for n, i := range order {
+		was[n] = items[i].Was
 	}
 	var free []*SectionRef
 	var at []int
-	for k, s := range sections {
+	for k, s := range doc.sections {
 		if !taken[k] {
 			free, at = append(free, s), append(at, k)
 		}
 	}
 	to, _ := pairSections(was, free)
-	for i, k := range order {
-		if to[i] >= 0 {
-			place[k] = at[to[i]]
+	for n, i := range order {
+		if to[n] >= 0 {
+			place[i] = at[to[n]]
 		}
 	}
 	return place
 }
 
-// syncItems brings an outline up to a document that has changed since. A section
-// that is gone goes, unless the reviewer wrote something for it: then it is one
-// to add. A new one comes after the section that it follows.
-func syncItems(items []OutlineItem, sections []*SectionRef) []OutlineItem {
-	place := placeItems(items, sections)
-	out := make([]OutlineItem, 0, len(sections))
+// syncItems brings an outline up to the document as it is now.
+//
+// Before the outline is sent, the document is right about what the reviewer did
+// not change: a section that is gone goes, and one that has a new name gets it.
+// After it is sent the outline is right: what is not as it says stays a change,
+// and a section that the agent left out is one to bring back.
+func syncItems(items []OutlineItem, doc outlineDoc, sent bool) []OutlineItem {
+	place, roots := placeItems(items, doc, sent), outRoots(items)
+	out := make([]OutlineItem, 0, len(doc.sections))
 	kept := map[string]bool{}
-	has := make([]bool, len(sections))
+	has := make([]bool, len(doc.sections))
 	for i, it := range items {
-		switch k := place[i]; {
-		case k >= 0:
-			if it.Was == nil || it.Heading == it.Was.Heading {
-				it.Heading = sections[k].Heading
+		if k := place[i]; k >= 0 {
+			s, source := doc.sections[k], doc.source(k)
+			if plainHeading(it.Heading) == normLine(s.Heading) || (!sent && it.Heading == it.Source) {
+				it.Heading = source
 			}
-			it.Was, it.At, it.Level = sections[k], k, sections[k].Level
+			if !sent && it.Was != nil && it.Level == it.Was.Level {
+				it.Level = s.Level
+			}
+			if r := roots[i]; sent && r >= 0 && r != i && place[r] < 0 {
+				it.Cut = true // what it was a part of is gone, and it is not
+			}
+			it.Was, it.At, it.Source, it.Text, it.Lost = s, k, source, doc.hashes[k], false
 			has[k] = true
-		case it.Was == nil:
-		case it.Cut || it.Joined != "" || (!it.Rewritten && it.Heading == it.Was.Heading):
-			continue
-		default:
-			it.Was, it.At = nil, 0
+		} else if it.Was != nil {
+			if roots[i] >= 0 || (!sent && !it.Rewritten && it.Heading == it.Source) {
+				continue
+			}
+			it.Was, it.At, it.Source, it.Text, it.Lost = nil, 0, "", 0, sent
 		}
 		kept[it.ID] = true
 		out = append(out, it)
@@ -224,15 +335,23 @@ func syncItems(items []OutlineItem, sections []*SectionRef) []OutlineItem {
 			out[i].Joined = ""
 		}
 	}
-	for k, s := range sections {
+	id := max(lastID(items), lastID(out))
+	for k, s := range doc.sections {
 		if has[k] {
 			continue
 		}
+		// After the section that it follows, and after the parts of that one that it
+		// is not one of.
 		at := 0
 		if k > 0 {
 			at = slices.IndexFunc(out, func(it OutlineItem) bool { return it.Was != nil && it.At == k-1 }) + 1
+			for at < len(out) && out[at].Level > s.Level {
+				at++
+			}
 		}
-		out = slices.Insert(out, at, OutlineItem{ID: newItem(append(slices.Clone(items), out...)), Was: s, At: k, Heading: s.Heading, Level: s.Level})
+		id++
+		source := doc.source(k)
+		out = slices.Insert(out, at, OutlineItem{ID: itemID(id), Was: s, At: k, Source: source, Text: doc.hashes[k], Heading: source, Level: s.Level})
 	}
 	return out
 }
@@ -282,16 +401,19 @@ func moveItem(items []OutlineItem, i int, up bool) []OutlineItem {
 	return slices.Concat(items[:a], items[b:end], items[a:b], items[end:])
 }
 
-// itemsOut is, for each item, whether it leaves the document as a section of its
-// own: it or one that it is a part of is cut or joined to another.
-func itemsOut(items []OutlineItem) []bool {
-	out := make([]bool, len(items))
+// outRoots is, for each item that leaves the document as a section of its own,
+// the item that is cut or joined: itself or one that it is a part of. Else -1.
+func outRoots(items []OutlineItem) []int {
+	out := make([]int, len(items))
+	for i := range out {
+		out[i] = -1
+	}
 	for i := 0; i < len(items); i++ {
-		if !items[i].Cut && items[i].Joined == "" {
+		if out[i] >= 0 || (!items[i].Cut && items[i].Joined == "") {
 			continue
 		}
 		for k := i; k < itemEnd(items, i); k++ {
-			out[k] = true
+			out[k] = i
 		}
 	}
 	return out
@@ -305,24 +427,49 @@ func (it OutlineItem) weight() int {
 	return 1
 }
 
-// itemsMoved is, for each item that stays in the document, whether it stands in
-// another place there: the fewest that explain the order.
-func itemsMoved(items []OutlineItem) []bool {
-	out, gone := make([]bool, len(items)), itemsOut(items)
-	groups := map[int][]int{} // the item they are under → its sections
+// itemsUnder is, for each item of list in that order, the item that it is a part
+// of, or -1.
+func itemsUnder(items []OutlineItem, list []int, level func(OutlineItem) int) map[int]int {
+	out := make(map[int]int, len(list))
 	var above []int
-	for i, it := range items {
-		for len(above) > 0 && items[above[len(above)-1]].Level >= it.Level {
+	for _, i := range list {
+		for len(above) > 0 && level(items[above[len(above)-1]]) >= level(items[i]) {
 			above = above[:len(above)-1]
 		}
-		up := -1
+		out[i] = -1
 		if len(above) > 0 {
-			up = above[len(above)-1]
-		}
-		if it.Was != nil && !gone[i] {
-			groups[up] = append(groups[up], i)
+			out[i] = above[len(above)-1]
 		}
 		above = append(above, i)
+	}
+	return out
+}
+
+// itemsMoved is, for each item that stays in the document, whether it stands in
+// another place there: under another heading, or in another order under the same
+// one. Of an order it names the fewest that explain it.
+func itemsMoved(items []OutlineItem) []bool {
+	out, roots := make([]bool, len(items)), outRoots(items)
+	var all, there []int
+	for i, it := range items {
+		all = append(all, i)
+		if it.Was != nil {
+			there = append(there, i)
+		}
+	}
+	slices.SortStableFunc(there, func(a, b int) int { return items[a].At - items[b].At })
+	want := itemsUnder(items, all, func(it OutlineItem) int { return it.Level })
+	is := itemsUnder(items, there, func(it OutlineItem) int { return it.Was.Level })
+	groups := map[int][]int{} // an item → its parts that are under it in the document too
+	for i, it := range items {
+		if it.Was == nil || roots[i] >= 0 {
+			continue
+		}
+		if want[i] != is[i] {
+			out[i] = true
+			continue
+		}
+		groups[want[i]] = append(groups[want[i]], i)
 	}
 	for _, g := range groups {
 		for _, i := range outOfOrder(g, func(i int) int { return items[i].At }, func(i int) int { return items[i].weight() }) {
@@ -332,18 +479,61 @@ func itemsMoved(items []OutlineItem) []bool {
 	return out
 }
 
-// OutlineRowEdit is one section as the edit list shows it.
-type OutlineRowEdit struct {
-	ID, Key       string // Key also names the text fields
-	Heading, Says string
-	Level         int
-	Changes       string // "moved · new line", or ""
-	Out           bool   // cut or joined, itself or with the one above it
-	CanBack       bool   // its own cut or join can be taken back
-	Up, Down      bool
-	Join, Cut     bool
-	Stale         bool
+// joinTarget is the section that one can be joined to: the one before it under
+// the same heading that stays. Or -1.
+func joinTarget(items []OutlineItem, roots []int, i int) int {
+	for k := itemBefore(items, i); k >= 0; k = itemBefore(items, k) {
+		if roots[k] < 0 {
+			return k
+		}
+	}
+	return -1
 }
+
+// rejoin gives the sections that are joined to item i, or to a part of it, to
+// another one, or to none.
+func rejoin(items []OutlineItem, i int, to string) {
+	for k := i; k < itemEnd(items, i); k++ {
+		for j := range items {
+			if items[j].Joined == items[k].ID {
+				items[j].Joined = to
+			}
+		}
+	}
+}
+
+// itemChanges is what the reviewer changed in a section, in a few words each.
+func itemChanges(items []OutlineItem, i int, moved bool) []string {
+	it := items[i]
+	if it.Cut {
+		return []string{"cut"}
+	}
+	if k := itemAt(items, it.Joined); it.Joined != "" && k >= 0 {
+		return []string{fmt.Sprintf("joined to “%s”", plainHeading(items[k].Heading))}
+	}
+	switch {
+	case it.Lost:
+		return []string{"not in the document"}
+	case it.Was == nil:
+		return []string{"new"}
+	}
+	var out []string
+	if moved {
+		out = append(out, "moved")
+	}
+	if it.Level != it.Was.Level {
+		out = append(out, "at another level")
+	}
+	if it.Heading != it.Source {
+		out = append(out, fmt.Sprintf("was “%s”", plainHeading(it.Source)))
+	}
+	if it.Rewritten {
+		out = append(out, "new line")
+	}
+	return out
+}
+
+// ---- the page ----
 
 // ShowOutlineEdit reports whether the outline is being edited.
 func (s HandcarState) ShowOutlineEdit() bool {
@@ -354,15 +544,6 @@ func (s HandcarState) ShowOutlineEdit() bool {
 // disk, and the reviewer is not a guest.
 func (s HandcarState) CanEditOutline() bool {
 	return s.AgentMode && !s.Guest() && !s.ViewingVersion && s.CanOutline()
-}
-
-// outlineItems is the outline as it is now, before or after the first edit.
-func (s HandcarState) outlineItems() []OutlineItem {
-	var items []OutlineItem
-	if s.OutlineEdit != nil {
-		items = s.OutlineEdit.Items
-	}
-	return syncItems(items, sectionsOf(s.CurrentDiff))
 }
 
 // shownLine is the line of an item: the reviewer's when it is a change, else
@@ -387,74 +568,53 @@ func (s HandcarState) outlineLeads() map[int]string {
 	return out
 }
 
-// OutlineEditRows is the edit list.
-func (s HandcarState) OutlineEditRows() []OutlineRowEdit {
+// OutlineEditView is the outline as a list to edit.
+type OutlineEditView struct {
+	Rows    []OutlineRowEdit
+	Changed int // how many have a change
+}
+
+// OutlineRowEdit is one section in that list.
+type OutlineRowEdit struct {
+	ID, Key       string // Key also names the text fields
+	Heading, Says string
+	Level         int
+	Changes       string // "moved · new line", or ""
+	Out           bool   // cut or joined, itself or with the one that it is a part of
+	CanBack       bool   // its own cut or join can be taken back
+	Up, Down      bool
+	Join, Cut     bool
+	Stale         bool
+}
+
+// OutlineEditView is nil when the outline is not being edited.
+func (s HandcarState) OutlineEditView() *OutlineEditView {
 	if !s.ShowOutlineEdit() {
 		return nil
 	}
-	items := s.outlineItems()
-	leads, moved, gone := s.outlineLeads(), itemsMoved(items), itemsOut(items)
+	var items []OutlineItem
 	gen := 0
 	if s.OutlineEdit != nil {
-		gen = s.OutlineEdit.Gen
+		items, gen = s.OutlineEdit.Items, s.OutlineEdit.Gen
 	}
-	out := make([]OutlineRowEdit, len(items))
+	items = syncItems(items, newOutlineDoc(s.CurrentDiff), false)
+	leads, moved, roots := s.outlineLeads(), itemsMoved(items), outRoots(items)
+	v := &OutlineEditView{Rows: make([]OutlineRowEdit, len(items))}
 	for i, it := range items {
-		r := OutlineRowEdit{ID: it.ID, Key: fmt.Sprintf("%s-%d", it.ID, gen), Heading: it.Heading, Level: it.Level, Out: gone[i], CanBack: it.Cut || it.Joined != ""}
+		r := OutlineRowEdit{ID: it.ID, Key: fmt.Sprintf("%s-%d", it.ID, gen), Heading: it.Heading, Level: it.Level, Out: roots[i] >= 0, CanBack: it.Cut || it.Joined != ""}
 		r.Says, r.Stale = s.shownLine(it, leads)
 		r.Changes = strings.Join(itemChanges(items, i, moved[i]), " · ")
-		if !gone[i] {
+		if r.Changes != "" {
+			v.Changed++
+		}
+		if !r.Out {
 			r.Up, r.Down = itemBefore(items, i) >= 0, itemAfter(items, i) >= 0
-			r.Join = joinTarget(items, gone, i) >= 0
+			r.Join = joinTarget(items, roots, i) >= 0
 			r.Cut = i > 0 || itemEnd(items, i) < len(items) // not the title of all of it
 		}
-		out[i] = r
+		v.Rows[i] = r
 	}
-	return out
-}
-
-func joinTarget(items []OutlineItem, gone []bool, i int) int {
-	for k := itemBefore(items, i); k >= 0; k = itemBefore(items, k) {
-		if !gone[k] {
-			return k
-		}
-	}
-	return -1
-}
-
-func itemChanges(items []OutlineItem, i int, moved bool) []string {
-	it := items[i]
-	if it.Cut {
-		return []string{"cut"}
-	}
-	if k := itemAt(items, it.Joined); it.Joined != "" && k >= 0 {
-		return []string{fmt.Sprintf("joined to “%s”", items[k].Heading)}
-	}
-	var out []string
-	if it.Was == nil {
-		return append(out, "new")
-	}
-	if moved {
-		out = append(out, "moved")
-	}
-	if it.Heading != it.Was.Heading {
-		out = append(out, fmt.Sprintf("was “%s”", it.Was.Heading))
-	}
-	if it.Rewritten {
-		out = append(out, "new line")
-	}
-	return out
-}
-
-// OutlineChangeCount is how many sections of the outline have a change.
-func (s HandcarState) OutlineChangeCount() int {
-	n := 0
-	for _, r := range s.OutlineEditRows() {
-		if r.Changes != "" {
-			n++
-		}
-	}
-	return n
+	return v
 }
 
 // OutlineBar is what stands above the Outline when there is an agent.
@@ -479,15 +639,17 @@ func (s HandcarState) OutlineBar() *OutlineBar {
 	}
 	b := &OutlineBar{Edit: true}
 	if s.OutlineEdit != nil && s.OutlineEdit.SentAt != "" {
-		ok, all, notes := matchOutline(s.OutlineEdit.Items, sectionsOf(s.CurrentDiff))
-		b.Text = fmt.Sprintf("%d of %d sections are where you put them.", ok, all)
-		if len(notes) == 0 {
+		if s.OutlineBehind {
+			return &OutlineBar{Text: "The document changed. Refresh to compare it with your outline."}
+		}
+		m := matchOutline(s.OutlineEdit.Items, newOutlineDoc(s.CurrentDiff))
+		b.Text, b.Notes, b.Again = fmt.Sprintf("%d of %d sections are where you put them.", m.ok, m.all), m.notes, m.again
+		if len(m.notes) == 0 {
 			b.Text = "The headings match your outline."
 		}
-		if more := len(notes) - maxOutlineNotes; more > 0 {
-			notes = append(notes[:maxOutlineNotes], fmt.Sprintf("And %d more.", more))
+		if more := len(b.Notes) - maxOutlineNotes; more > 0 {
+			b.Notes = append(b.Notes[:maxOutlineNotes], fmt.Sprintf("And %d more.", more))
 		}
-		b.Notes, b.Again = notes, len(notes) > 0
 		return b
 	}
 	if !s.openRequest(csv.RequestOutline, s.SelectedFile).IsZero() {
@@ -515,39 +677,66 @@ func (s HandcarState) outlineMissing() []*SectionRef {
 	})
 }
 
-// matchOutline compares the headings of a document with the outline that was
-// sent: how many of its sections are in their place, of how many, and what is
-// wrong with the others.
-func matchOutline(items []OutlineItem, sections []*SectionRef) (ok, all int, notes []string) {
-	place, gone := placeItems(items, sections), itemsOut(items)
+// outlineMatch is a document beside the outline that was sent.
+type outlineMatch struct {
+	ok, all int      // how many sections are as the outline has them, of how many
+	notes   []string // what is wrong with the others
+	again   bool     // the agent can put one of them right
+}
+
+// matchOutline compares headings, their levels and their order. It cannot tell
+// whether a section says what the reviewer asked.
+func matchOutline(items []OutlineItem, doc outlineDoc) outlineMatch {
+	var m outlineMatch
+	place, roots := placeItems(items, doc, true), outRoots(items)
+	note := func(again bool, format string, args ...any) {
+		m.notes, m.again = append(m.notes, fmt.Sprintf(format, args...)), m.again || again
+	}
+	claimed := make([]bool, len(doc.sections))
+	good := map[int]bool{}
 	var here []int
 	for i, it := range items {
 		k := place[i]
-		if gone[i] {
-			if k >= 0 && it.Was != nil && sections[k].Heading == it.Was.Heading {
-				notes = append(notes, fmt.Sprintf("“%s” is still in the document.", it.Was.Heading))
+		now := ""
+		if k >= 0 {
+			claimed[k], now = true, normLine(doc.sections[k].Heading)
+		}
+		want := plainHeading(it.Heading)
+		if roots[i] >= 0 {
+			switch {
+			case k < 0:
+			case now == normLine(it.Was.Heading):
+				note(true, "“%s” is still in the document.", now)
+			default:
+				note(true, "“%s” is not in your outline.", now)
 			}
 			continue
 		}
-		all++
+		m.all++
 		switch {
 		case k < 0:
-			notes = append(notes, fmt.Sprintf("“%s” is not in the document.", it.Heading))
+			note(true, "“%s” is not in the document.", want)
 			continue
-		case sections[k].Heading != it.Heading:
-			notes = append(notes, fmt.Sprintf("“%s” is not called “%s”.", sections[k].Heading, it.Heading))
+		case now != want:
+			note(true, "“%s” is not called “%s”.", now, want)
+		case doc.sections[k].Level != it.Level:
+			note(true, "“%s” is at another level.", now)
 		default:
-			ok++
+			good[i] = true
 		}
 		here = append(here, i)
 	}
 	for _, i := range outOfOrder(here, func(i int) int { return place[i] }, func(i int) int { return items[i].weight() }) {
-		if sections[place[i]].Heading == items[i].Heading {
-			ok--
-		}
-		notes = append(notes, fmt.Sprintf("“%s” is in another place.", items[i].Heading))
+		delete(good, i)
+		note(true, "“%s” is in another place.", plainHeading(items[i].Heading))
 	}
-	return ok, all, notes
+	for k, s := range doc.sections {
+		if !claimed[k] {
+			note(false, "“%s” is not in your outline.", normLine(s.Heading))
+		}
+	}
+	m.ok = len(good)
+	return m
 }
 
 // ---- actions ----
@@ -564,38 +753,43 @@ func (c *HandcarController) RequestOutline(state HandcarState, ctx *livetemplate
 	if len(missing) == 0 {
 		return state, nil
 	}
+	// The agent copies this command, so a name in it must not end the quotes or the
+	// JSON: a repository can hold a file with any name.
+	example, err := json.Marshal(OutlinePayload{File: state.SelectedFile, Sections: []SectionSays{{Line: missing[0].from, Says: "…"}}})
+	if err != nil {
+		return state, err
+	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "Say in one line what each of these sections of `%s` says, for the reviewer's outline. Do not edit the document.\n\n", state.SelectedFile)
+	fmt.Fprintf(&b, "Say in one line what each of these sections of %q says, for the reviewer's outline. Do not edit the document.\n\n", state.SelectedFile)
 	for _, s := range missing {
-		fmt.Fprintf(&b, "- line %d: %s\n", s.from, s.Heading)
+		fmt.Fprintf(&b, "- line %d: %s\n", s.from, normLine(s.Heading))
 	}
 	fmt.Fprintf(&b, "\nRead the text of each section first. Write what it tells the reader, not what it is about: \"The queue can fill up when workers are slow\", not \"Risks of the queue\". Use at most %d characters for a line. Send them with:\n\n"+
-		"    handcar outline --out \"%s\" <<'JSON'\n    {\"file\": \"%s\", \"sections\": [{\"line\": %d, \"says\": \"…\"}]}\n    JSON\n\nThen mark this request done.", maxSays, filepath.Dir(c.CSVPath), state.SelectedFile, missing[0].from)
+		"    handcar outline --out %s <<'JSON'\n    %s\n    JSON\n\nThen mark this request done.", maxSays, checks.ShellQuote(filepath.Dir(c.CSVPath)), example)
 	return c.queueRequest(state, csv.RequestOutline, b.String())
 }
 
-// EditOutline opens the edit list. An outline that the document matches starts
-// again from the document, and keeps the reviewer's lines.
+// EditOutline opens the edit list. After the agent changed the document it starts
+// from the document as it is now, with what is still to do as the changes.
 func (c *HandcarController) EditOutline(state HandcarState, ctx *livetemplate.Context) (HandcarState, error) {
 	if err := ownerOnly(ctx); err != nil {
 		return state, err
 	}
-	if !state.CanEditOutline() || !state.openRequest(csv.RequestRestructure, state.SelectedFile).IsZero() {
+	if !state.CanEditOutline() || !state.openRequest(csv.RequestRestructure, state.SelectedFile).IsZero() || state.OutlineBehind {
 		return state, nil
 	}
-	sections := sectionsOf(state.CurrentDiff)
-	err := c.saveOutline(&state, func(e *OutlineEdit) (bool, error) {
+	err := c.saveOutline(&state, func(e *OutlineEdit, doc outlineDoc) bool {
 		if e.SentAt == "" {
-			return false, nil
+			return false
 		}
-		if _, _, notes := matchOutline(e.Items, sections); len(notes) == 0 {
-			for i := range e.Items {
-				e.Items[i].Rewritten = false
-			}
+		again := matchOutline(e.Items, doc).again
+		e.Items, e.SentAt = syncItems(e.Items, doc, true), ""
+		for i := range e.Items {
+			e.Items[i].Rewritten = e.Items[i].Rewritten && again
+			e.Items[i].Pushed = false
 		}
-		e.Items, e.SentAt = syncItems(e.Items, sections), ""
 		e.Gen++
-		return true, nil
+		return true
 	})
 	state.OutlineEditing = true
 	return state, err
@@ -603,8 +797,9 @@ func (c *HandcarController) EditOutline(state HandcarState, ctx *livetemplate.Co
 
 // StopOutline closes the edit list and keeps what was changed in it.
 func (c *HandcarController) StopOutline(state HandcarState, ctx *livetemplate.Context) (HandcarState, error) {
+	state, err := c.SetOutlineItem(state, ctx) // the fields come with it
 	state.OutlineEditing = false
-	return state, nil
+	return state, err
 }
 
 // ResetOutline forgets every change of the outline.
@@ -616,21 +811,24 @@ func (c *HandcarController) ResetOutline(state HandcarState, ctx *livetemplate.C
 	})
 }
 
-// changeOutline is one edit of the outline, by the owner, before it is sent.
+// changeOutline is one edit of the outline, by the owner, before it is sent. Each
+// button on the page sends all text fields, so what was typed just before it is
+// part of the edit.
 func (c *HandcarController) changeOutline(state HandcarState, ctx *livetemplate.Context, fn func(e *OutlineEdit) bool) (HandcarState, error) {
 	if err := ownerOnly(ctx); err != nil {
 		return state, err
 	}
-	err := c.saveOutline(&state, func(e *OutlineEdit) (bool, error) {
+	err := c.saveOutline(&state, func(e *OutlineEdit, doc outlineDoc) bool {
 		if e.SentAt != "" { // a tab that has not seen it go
-			return false, nil
+			return false
 		}
-		return fn(e), nil
+		typed := state.takeFields(e, ctx)
+		return fn(e) || typed
 	})
 	return state, err
 }
 
-// changeItem is changeOutline for the section that the page names.
+// changeItem is changeOutline for the section that the button is on.
 func (c *HandcarController) changeItem(state HandcarState, ctx *livetemplate.Context, fn func(e *OutlineEdit, i int) bool) (HandcarState, error) {
 	return c.changeOutline(state, ctx, func(e *OutlineEdit) bool {
 		i := itemAt(e.Items, ctx.GetString("item"))
@@ -638,48 +836,60 @@ func (c *HandcarController) changeItem(state HandcarState, ctx *livetemplate.Con
 	})
 }
 
-// typedLine is typed text as the outline keeps it.
-func typedLine(s string, most int) string {
-	r := []rune(strings.Join(strings.Fields(s), " "))
-	return string(r[:min(len(r), most)])
+// typedField is a text field as typed, on one line. The page sends text that
+// reads as a number or as true as such.
+func typedField(ctx *livetemplate.Context, name string, most int) (string, bool) {
+	if ctx == nil || !ctx.Has(name) {
+		return "", false
+	}
+	text := ""
+	switch v := ctx.Get(name).(type) {
+	case string:
+		text = v
+	case float64:
+		text = strconv.FormatFloat(v, 'f', -1, 64)
+	case nil:
+	default:
+		text = fmt.Sprint(v)
+	}
+	r := []rune(normLine(text))
+	return string(r[:min(len(r), most)]), true
 }
 
-// setItem takes the text of an item's two fields as typed. It reports whether
-// that changed the item.
-func (s HandcarState) setItem(it *OutlineItem, leads map[int]string, heading, says string, hasHeading, hasSays bool) bool {
-	before := *it
-	if hasHeading {
-		if h := typedLine(heading, maxSays); h != "" {
-			it.Heading = h
-		} else if it.Was != nil {
-			it.Heading = it.Was.Heading
+// takeFields takes the text fields that came with an action: h-<id> is the
+// heading of an item and s-<id> its line. It reports whether one changed it.
+func (s HandcarState) takeFields(e *OutlineEdit, ctx *livetemplate.Context) bool {
+	leads := s.outlineLeads()
+	changed := false
+	for i := range e.Items {
+		it := &e.Items[i]
+		before := *it
+		if h, ok := typedField(ctx, "h-"+it.ID, maxSays); ok {
+			it.Heading = cmp.Or(h, it.Source, it.Heading)
 		}
-	}
-	if hasSays {
-		line := typedLine(says, 2*maxSays)
-		plain := *it
-		plain.Says, plain.Rewritten = "", false
-		now, _ := s.shownLine(plain, leads)
-		switch {
-		case it.Was == nil:
-			it.Says = line
-		case line == "" || line == now:
-			it.Says, it.Rewritten = "", false
-		case line != it.Says:
-			it.Says, it.Rewritten = line, true
+		if line, ok := typedField(ctx, "s-"+it.ID, 2*maxSays); ok {
+			shown, _ := s.shownLine(*it, leads)
+			plain := *it
+			plain.Says, plain.Rewritten = "", false
+			now, _ := s.shownLine(plain, leads)
+			switch {
+			case line == normLine(shown): // as the page has it
+			case it.Was == nil:
+				it.Says = line
+			case line == "" || line == normLine(now):
+				it.Says, it.Rewritten = "", false
+			default:
+				it.Says, it.Rewritten = line, true
+			}
 		}
+		changed = changed || *it != before
 	}
-	return *it != before
+	return changed
 }
 
-// SetOutlineItem saves what is typed in a field, while it is typed. The field is
-// called h-<id> for the heading and s-<id> for the line.
+// SetOutlineItem saves what is typed in a field, while it is typed.
 func (c *HandcarController) SetOutlineItem(state HandcarState, ctx *livetemplate.Context) (HandcarState, error) {
-	leads := state.outlineLeads()
-	return c.changeItem(state, ctx, func(e *OutlineEdit, i int) bool {
-		id := e.Items[i].ID
-		return state.setItem(&e.Items[i], leads, ctx.GetString("h-"+id), ctx.GetString("s-"+id), ctx.Has("h-"+id), ctx.Has("s-"+id))
-	})
+	return c.changeOutline(state, ctx, func(*OutlineEdit) bool { return false })
 }
 
 // MoveOutlineItem moves a section one place, dir "up" or "down".
@@ -690,40 +900,35 @@ func (c *HandcarController) MoveOutlineItem(state HandcarState, ctx *livetemplat
 	})
 }
 
-// JoinOutlineItem joins a section to the one above it.
+// JoinOutlineItem joins a section to the one above it. What was joined to it goes
+// along.
 func (c *HandcarController) JoinOutlineItem(state HandcarState, ctx *livetemplate.Context) (HandcarState, error) {
 	return c.changeItem(state, ctx, func(e *OutlineEdit, i int) bool {
-		gone := itemsOut(e.Items)
-		k := joinTarget(e.Items, gone, i)
-		if gone[i] || k < 0 {
+		roots := outRoots(e.Items)
+		k := joinTarget(e.Items, roots, i)
+		if roots[i] >= 0 || k < 0 {
 			return false
 		}
-		freeJoined(e.Items, i)
+		rejoin(e.Items, i, e.Items[k].ID)
 		e.Items[i].Joined = e.Items[k].ID
 		return true
 	})
 }
 
-// freeJoined takes back each join to an item, or to a part of it, that goes.
-func freeJoined(items []OutlineItem, i int) {
-	for k := i; k < itemEnd(items, i); k++ {
-		for j := range items {
-			if items[j].Joined == items[k].ID {
-				items[j].Joined = ""
-			}
-		}
+// cutItem cuts a section with its parts. One that is not in the document goes.
+func cutItem(items []OutlineItem, i int) []OutlineItem {
+	rejoin(items, i, "")
+	if items[i].Was == nil {
+		return slices.Delete(slices.Clone(items), i, i+1)
 	}
+	items[i].Cut, items[i].Joined = true, ""
+	return items
 }
 
-// CutOutlineItem cuts a section with its parts. One that the reviewer added goes.
+// CutOutlineItem cuts a section.
 func (c *HandcarController) CutOutlineItem(state HandcarState, ctx *livetemplate.Context) (HandcarState, error) {
 	return c.changeItem(state, ctx, func(e *OutlineEdit, i int) bool {
-		freeJoined(e.Items, i)
-		if e.Items[i].Was == nil {
-			e.Items = slices.Delete(slices.Clone(e.Items), i, i+1)
-			return true
-		}
-		e.Items[i].Cut, e.Items[i].Joined = true, ""
+		e.Items = cutItem(e.Items, i)
 		return true
 	})
 }
@@ -751,35 +956,34 @@ func (c *HandcarController) AddOutlineItem(state HandcarState, ctx *livetemplate
 				break
 			}
 		}
-		e.Items = append(e.Items, OutlineItem{ID: newItem(e.Items), Heading: "New section", Level: level})
+		e.Items = append(e.Items, OutlineItem{ID: itemID(lastID(e.Items) + 1), Heading: "New section", Level: level})
 		return true
 	})
 }
 
-// SendOutline asks the agent to make the document match. The page sends the text
-// fields with it, so that what was typed last goes too.
+// SendOutline asks the agent to make the document match, or asks again for what
+// it left.
 func (c *HandcarController) SendOutline(state HandcarState, ctx *livetemplate.Context) (HandcarState, error) {
 	if err := ownerOnly(ctx); err != nil {
 		return state, err
 	}
-	if !state.CanEditOutline() || !state.openRequest(csv.RequestRestructure, state.SelectedFile).IsZero() {
+	if !state.CanEditOutline() || !state.openRequest(csv.RequestRestructure, state.SelectedFile).IsZero() || state.OutlineBehind {
 		return state, nil
 	}
-	leads := state.outlineLeads()
-	body := ""
-	err := c.saveOutline(&state, func(e *OutlineEdit) (bool, error) {
-		if e.SentAt == "" {
-			for i := range e.Items {
-				id := e.Items[i].ID
-				state.setItem(&e.Items[i], leads, ctx.GetString("h-"+id), ctx.GetString("s-"+id), ctx.Has("h-"+id), ctx.Has("s-"+id))
-			}
+	body, before := "", ""
+	err := c.saveOutline(&state, func(e *OutlineEdit, doc outlineDoc) bool {
+		before = e.SentAt
+		typed := false
+		if e.SentAt != "" {
+			e.Items = syncItems(e.Items, doc, true)
+		} else {
+			typed = state.takeFields(e, ctx)
 		}
-		body = c.restructureBody(state, e.Items, leads)
-		if body == "" {
-			return true, nil // what was typed is kept
+		if body = restructureBody(state, e.Items); body == "" {
+			return typed
 		}
 		e.SentAt = time.Now().UTC().Format(time.RFC3339)
-		return true, nil
+		return true
 	})
 	if err != nil {
 		return state, err
@@ -789,67 +993,78 @@ func (c *HandcarController) SendOutline(state HandcarState, ctx *livetemplate.Co
 		return state, nil
 	}
 	if state, err = c.queueRequest(state, csv.RequestRestructure, body); err != nil {
-		return state, errors.Join(err, c.saveOutline(&state, func(e *OutlineEdit) (bool, error) {
-			e.SentAt = ""
-			return true, nil
+		return state, errors.Join(err, c.saveOutline(&state, func(e *OutlineEdit, _ outlineDoc) bool {
+			e.SentAt = before
+			return true
 		}))
 	}
 	state.OutlineEditing = false
 	return state, nil
 }
 
-// restructureBody is the request: each change, then the whole outline. It is ""
-// when there is no change.
-func (c *HandcarController) restructureBody(state HandcarState, items []OutlineItem, leads map[int]string) string {
-	items = syncItems(items, sectionsOf(state.CurrentDiff))
-	moved, gone := itemsMoved(items), itemsOut(items)
+// named is a section in the request: with its line, because two can have one name.
+func (it OutlineItem) named() string {
+	if it.Was == nil {
+		return fmt.Sprintf("“%s”", it.Heading)
+	}
+	return fmt.Sprintf("“%s” (line %d)", it.Source, it.Was.from)
+}
+
+// restructureBody is the request for an outline that is up to the document: each
+// change, then the whole outline. It is "" when there is no change.
+func restructureBody(state HandcarState, items []OutlineItem) string {
+	leads, moved, roots := state.outlineLeads(), itemsMoved(items), outRoots(items)
 	var changes, outline strings.Builder
+	change := func(format string, args ...any) { fmt.Fprintf(&changes, "- "+format+"\n", args...) }
 	last := "" // the section that stays before this one
 	for i, it := range items {
-		heading := it.Heading
-		if it.Was != nil {
-			heading = it.Was.Heading
-		}
 		where := "at the start"
 		if last != "" {
-			where = fmt.Sprintf("after “%s”", last)
+			where = "after " + last
 		}
-		line, _ := state.shownLine(it, leads)
+		parts := ""
+		if itemEnd(items, i) > i+1 {
+			parts = ", with its parts,"
+		}
 		switch {
 		case it.Cut:
-			fmt.Fprintf(&changes, "- Cut “%s” and its parts.\n", heading)
+			change("Cut %s%s from the document.", it.named(), parts)
 		case it.Joined != "":
-			fmt.Fprintf(&changes, "- Join “%s” into “%s”: one section, with no text said twice.\n", heading, items[itemAt(items, it.Joined)].Heading)
-		case gone[i]:
+			change("Join %s%s into %s: one section with no headings inside for what came in, and with no text said twice.", it.named(), parts, items[itemAt(items, it.Joined)].named())
+		case roots[i] >= 0:
+		case it.Lost:
+			change("Bring back %s, %s. An earlier change left it out, and the reviewer did not ask for that. Use the text that it had.", it.named(), where)
 		case it.Was == nil:
-			fmt.Fprintf(&changes, "- Add a section “%s”, %s. It must say: %s\n", heading, where, cmp.Or(it.Says, "what its heading says"))
+			change("Add a section %s, %s. It must say: %s", it.named(), where, cmp.Or(it.Says, "what its heading says"))
 		default:
 			if moved[i] {
-				fmt.Fprintf(&changes, "- Move “%s”, with its parts, so that it comes %s.\n", heading, where)
+				change("Move %s%s so that it comes %s.", it.named(), parts, where)
 			}
-			if it.Heading != heading {
-				fmt.Fprintf(&changes, "- Call “%s” “%s”.\n", heading, it.Heading)
+			if it.Level != it.Was.Level {
+				change("Give %s the heading level that the outline below shows.", it.named())
+			}
+			if it.Heading != it.Source {
+				change("Change the heading of %s to “%s”.", it.named(), it.Heading)
 			}
 			if it.Rewritten {
-				fmt.Fprintf(&changes, "- Rewrite “%s” so that it says: %s\n", it.Heading, it.Says)
+				change("Rewrite %s so that it says: %s", it.named(), it.Says)
 			}
 		}
-		if !gone[i] {
-			last = it.Heading
-			fmt.Fprintf(&outline, "%s %s", strings.Repeat("#", it.Level), it.Heading)
-			if line != "" {
-				fmt.Fprintf(&outline, " — %s", line)
+		if roots[i] < 0 {
+			last = it.named()
+			fmt.Fprintf(&outline, "%s %s\n", strings.Repeat("#", it.Level), it.Heading)
+			if line, _ := state.shownLine(it, leads); line != "" {
+				fmt.Fprintf(&outline, "  %s\n", line)
 			}
-			outline.WriteString("\n")
 		}
 	}
 	if changes.Len() == 0 {
 		return ""
 	}
-	return fmt.Sprintf("Change `%s` so that it matches the reviewer's outline. Edit the document directly, in one pass.\n\n"+
-		"What to change:\n\n%s\nThe whole outline, in order:\n\n%s\n"+
+	return fmt.Sprintf("Change %q so that it matches the reviewer's outline. Edit the document directly, in one pass. The line numbers are those of the document as it is now.\n\n"+
+		"What to change:\n\n%s\nThe whole outline, in order, with what each section says:\n\n%s\n"+
 		"Rules:\n\n"+
-		"- Keep the headings exactly as they are in the outline, in this order. handcar compares them when you are done.\n"+
+		"- Keep the headings as they are in the outline, at these levels and in this order. handcar compares them when you are done.\n"+
 		"- Move the text of a section with it. Do not change a section that is not in the list, except where a change makes a sentence or a link in it wrong.\n"+
 		"- If the document holds a change already, leave it as it is.\n"+
 		"- Lose no fact that the reviewer did not cut. When a shorter section leaves one out, say so in your reply.\n"+
