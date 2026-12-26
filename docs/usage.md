@@ -60,7 +60,8 @@ can comment on its `title` or `description` like any other line.
 **Comment on one part of a diagram.** In a mermaid diagram, tap a box, an arrow, a group or
 a message. The comment names the part, such as "Web server → Database: reads", so your
 agent knows which one you mean. The part stays blue while its comment is open, and a
-second tap opens the conversation. Tap beside the parts to comment on the whole diagram.
+second tap opens the conversation. To comment on the whole diagram, press **Whole diagram**
+in the comment box, or tap beside the parts.
 This works in flowcharts and in sequence, state, class and entity diagrams.
 
 **Comment on a whole section.** In the "On this page" list, tap the comment button beside a

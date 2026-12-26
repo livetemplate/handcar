@@ -214,6 +214,10 @@ func (c *HandcarController) SelectBlock(state HandcarState, ctx *livetemplate.Co
 		side = "new"
 	}
 
+	typed := "" // in the box of a part, before the reviewer chose the whole diagram
+	if state.DiagramOffer() != nil {
+		typed = state.DraftBody
+	}
 	dropPhrase(&state)
 	// Only a plain CLICK opens a thread. A region DRAWN over a preview reaches this same
 	// handler (lvt-fx:region-select), but drawing a box is an unambiguous "comment on THIS
@@ -221,6 +225,9 @@ func (c *HandcarController) SelectBlock(state HandcarState, ctx *livetemplate.Co
 	// overlay is exactly the signal that the reviewer meant a new comment, not a read.
 	if !state.RegionSelectArmed {
 		if opened, ok := openThreadOnBlock(state, from, to); ok {
+			if typed != "" {
+				opened.ReplyDraft, opened.DraftBody = typed, ""
+			}
 			return opened, nil
 		}
 	}
