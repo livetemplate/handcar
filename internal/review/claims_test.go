@@ -344,30 +344,52 @@ func TestClaims_InAFolder(t *testing.T) {
 	}
 }
 
-// The next reader takes a few words more: it is the same claim.
-func TestClaims_IgnoreOutlivesTheReadersWords(t *testing.T) {
-	doc := []string{"# A", "", "We use a queue. The queue holds 500 mails,", "and more. It is fast.", "", "| a | 5 s |", "- One. Two 6."}
-	hash := func(quote string) string {
-		t.Helper()
-		at, ok := placeClaim(quote, doc)
-		if !ok {
-			t.Fatalf("%q is not there", quote)
-		}
-		return claimKey(sentenceHash(doc, at), plain.Claim{Quote: quote, Problems: []string{plain.NoSource}})
-	}
-	if a := hash("holds 500 mails"); a != hash("The queue holds 500 mails, and more.") || a != hash("queue holds 500") || a == hash("It is fast") {
-		t.Error("the words that the reader took name the claim")
-	}
-	for quote, want := range map[string]string{"holds 500 mails": "The queue holds 500 mails, and more.", "It is fast.": "It is fast.", "5 s": "| a | 5 s |", "Two 6": "Two 6."} {
+func TestClaims_Sentence(t *testing.T) {
+	doc := []string{"# A", "We use a queue. The queue holds 500 mails,", "**and more.** It is fast.", "", "| a | 5 s |", "- One. Two 6."}
+	for quote, want := range map[string]string{
+		"holds 500 mails": "The queue holds 500 mails, **and more.**", "It is fast.": "It is fast.", "5 s": "| a | 5 s |",
+		"Two 6": "Two 6.", "We use": "We use a queue.", "A": "# A",
+	} {
 		at, _ := placeClaim(quote, doc)
 		if got := sentenceAt(doc, at); got != want {
 			t.Errorf("%q is in %q, want %q", quote, got, want)
 		}
 	}
-	at, _ := placeClaim("holds 500 mails", doc)
-	s := sentenceHash(doc, at)
-	if claimKey(s, plain.Claim{Quote: "holds 500 mails", Problems: []string{plain.Disagrees}}) == hash("holds 500 mails") {
+}
+
+// The next reader takes other words, or lists the claims in another order: each claim
+// keeps its name, and no other claim gets it.
+func TestClaims_NamesFromOneReadingToTheNext(t *testing.T) {
+	lines := []string{"It fell from 40 to 9 dollars. The queue is the fastest one and no customer ever lost a mail."}
+	read := func(old []savedClaim, quotes ...string) []savedClaim {
+		t.Helper()
+		var rows []savedClaim
+		for _, q := range quotes {
+			at, ok := placeClaim(q, lines)
+			if !ok {
+				t.Fatalf("%q is not there", q)
+			}
+			rows = append(rows, savedClaim{Claim: plain.Claim{Quote: q, Problems: []string{plain.NoSource}}, In: sentenceHash(lines, at)})
+		}
+		nameClaims(rows, old, lines)
+		return rows
+	}
+	first := read(nil, "to 9 dollars", "is the fastest one", "no customer ever lost a mail")
+	next := read(first, "customer ever lost a mail", "The queue is the fastest one", "fell from 40 to 9 dollars")
+	if next[0].ID != first[2].ID || next[1].ID != first[1].ID || next[2].ID != first[0].ID {
+		t.Errorf("first %+v\nnext %+v", first, next)
+	}
+	if alone := read(first[:2], "no customer ever lost a mail"); alone[0].ID == first[0].ID || alone[0].ID == first[1].ID {
+		t.Error("a new claim has the name of another one")
+	}
+	bad := []savedClaim{first[0]}
+	bad[0].ID, bad[0].Problems = "", []string{plain.Disagrees}
+	if nameClaims(bad, first, lines); bad[0].ID == first[0].ID {
 		t.Error("a place that disagrees is hidden with the missing source")
+	}
+	lines[0] = strings.Replace(lines[0], "ever lost", "has ever lost", 1)
+	if changed := read(first, "has ever lost a mail"); changed[0].ID == first[2].ID {
+		t.Error("the sentence changed, and the claim keeps its name")
 	}
 }
 
@@ -399,8 +421,14 @@ func TestClaims_AgentAnswersAfterAnError(t *testing.T) {
 	if _, err := AnswerClaims(c.CSVPath, "plan.md", claimsDoc, claimsAnswer(string(task))); err != nil {
 		t.Fatal(err)
 	}
-	if v := agentDone(t, c, st).ClaimsPanel(); v.Err != "" || v.CanList() || !strings.HasPrefix(v.Text(), "3 claims found") {
+	st = agentDone(t, c, st)
+	if v := st.ClaimsPanel(); v.Err != "" || v.CanList() || !strings.HasPrefix(v.Text(), "3 claims found") {
 		t.Errorf("%q", v.Text())
+	}
+	// The next text did not fail yet.
+	writePlan(t, c, claimsDoc+"\nMore.\n")
+	if v := remount(t, c, st).ClaimsPanel(); v.Err != "" || v.ListLabel() != "Read it again" || v.Count() != 3 {
+		t.Errorf("after a change: %q", v.Text())
 	}
 }
 
@@ -480,5 +508,13 @@ func TestClaims_BoxIsForAClaim(t *testing.T) {
 	}
 	if st, _ = c.SetMarkdownView(st, regionCtx("x", map[string]any{"view": "claims"})); !st.ShowClaims() {
 		t.Error("the button does nothing while the check is open")
+	}
+}
+
+func TestClaims_TextThatIsNotUTF8(t *testing.T) {
+	doc := []string{strings.Repeat("\xff", 40) + " \xc3\xa9. It has 5 parts\xff"}
+	at, ok := placeClaim("has 5 parts", doc)
+	if got := sentenceAt(doc, at); !ok || got != "It has 5 parts\xff" {
+		t.Errorf("%v %q", ok, got)
 	}
 }

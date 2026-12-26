@@ -49,6 +49,9 @@ type ClaimList struct {
 type savedClaim struct {
 	plain.Claim
 	In string `json:"in,omitempty"` // a hash
+	// ID names the claim from one reading to the next, also when the next reader takes
+	// a few words more or less (nameClaims). Queue and Ignore go by it.
+	ID string `json:"id"`
 }
 
 func claimsPath(csvPath string) string { return filepath.Join(filepath.Dir(csvPath), ClaimsFileName) }
@@ -80,9 +83,10 @@ func saveClaims(csvPath, file, hash, by, doc, answer string) (int, error) {
 	rows := make([]savedClaim, 0, len(claims))
 	for _, cl := range claims {
 		at, _ := placeClaim(cl.Quote, lines)
-		rows = append(rows, savedClaim{cl, sentenceHash(lines, at)})
+		rows = append(rows, savedClaim{Claim: cl, In: sentenceHash(lines, at)})
 	}
 	return len(rows), editClaims(csvPath, file, func(l *ClaimList) {
+		nameClaims(rows, l.Rows, lines)
 		l.Read, l.By, l.At, l.Rows, l.Missed = hash, by, time.Now().UTC().Format(time.RFC3339), rows, missed
 	})
 }
@@ -100,7 +104,8 @@ func placeClaim(quote string, lines []string) (f checks.Finding, ok bool) {
 
 var (
 	// A line that starts its own block: an item of a list, a row, a heading, a quote.
-	blockStart  = regexp.MustCompile(`^\s*([-*+|#>]|\d+[.)]\s)`)
+	blockStart  = regexp.MustCompile(`^\s*([-*+]\s|[|>]|#{1,6}\s|\d+[.)]\s)`)
+	headingLine = regexp.MustCompile(`^\s*#{1,6}\s`)
 	sentenceEnd = regexp.MustCompile(`[.!?]["')\]*_]*(\s|$)`)
 )
 
@@ -108,10 +113,10 @@ var (
 // sentence.
 func sentenceAt(lines []string, at checks.Finding) string {
 	first, last := at.Line-1, at.EndLine-1
-	for first > 0 && !blockStart.MatchString(lines[first]) && strings.TrimSpace(lines[first-1]) != "" {
+	for first > 0 && !blockStart.MatchString(lines[first]) && strings.TrimSpace(lines[first-1]) != "" && !headingLine.MatchString(lines[first-1]) {
 		first--
 	}
-	for last+1 < len(lines) && strings.TrimSpace(lines[last+1]) != "" && !blockStart.MatchString(lines[last+1]) {
+	for last+1 < len(lines) && !headingLine.MatchString(lines[last]) && strings.TrimSpace(lines[last+1]) != "" && !blockStart.MatchString(lines[last+1]) {
 		last++
 	}
 	block := strings.Join(lines[first:last+1], "\n")
@@ -120,7 +125,11 @@ func sentenceAt(lines []string, at checks.Finding) string {
 	}
 	// offset is where a place is in the block.
 	offset := func(line, col int) int {
-		n := len(string([]rune(lines[line-1])[:col]))
+		n := 0
+		for range col { // not by runes: a byte that is no UTF-8 is one column too
+			_, size := utf8.DecodeRuneInString(lines[line-1][n:])
+			n += size
+		}
 		for _, l := range lines[first : line-1] {
 			n += len(l) + 1
 		}
@@ -148,15 +157,38 @@ func sentenceHash(lines []string, at checks.Finding) string {
 	return fmt.Sprintf("%08x", hash32(sentenceAt(lines, at)))
 }
 
-var digits = regexp.MustCompile(`\d[\d,.]*\d|\d`)
-
-// claimKey names a claim for Queue and Ignore. It has the sentence and its numbers,
-// not the words that the reader took: the next reader takes a few more or less. A
+// nameClaims names the claims of a new list. One that was in the old list keeps its
+// name: the sentence is the same, and the words that the two readers took overlap. A
 // place that disagrees is news, also where the reviewer ignored that no source is
 // named.
-func claimKey(sentence string, cl plain.Claim) string {
-	return fmt.Sprintf("%s%08x", sentence, hash32(fmt.Sprint(digits.FindAllString(cl.Quote, -1), slices.Contains(cl.Problems, plain.Disagrees))))
+func nameClaims(rows, old []savedClaim, lines []string) {
+	disagrees := func(c savedClaim) bool { return slices.Contains(c.Problems, plain.Disagrees) }
+	taken := map[string]bool{}
+	take := func(same func(a, b savedClaim) bool) {
+		for i := range rows {
+			for _, o := range old {
+				if rows[i].ID == "" && !taken[o.ID] && o.In == rows[i].In && disagrees(o) == disagrees(rows[i]) && same(rows[i], o) {
+					rows[i].ID, taken[o.ID] = o.ID, true
+				}
+			}
+		}
+	}
+	take(func(a, b savedClaim) bool { return normLine(a.Quote) == normLine(b.Quote) })
+	take(func(a, b savedClaim) bool {
+		x, okX := placeClaim(a.Quote, lines)
+		y, okY := placeClaim(b.Quote, lines)
+		return okX && okY && before(x.Line, x.FromCol, y.EndLine, y.ToCol) && before(y.Line, y.FromCol, x.EndLine, x.ToCol)
+	})
+	for i := range rows {
+		for n := 0; rows[i].ID == ""; n++ {
+			if id := fmt.Sprintf("%08x", hash32(fmt.Sprint(rows[i].In, normLine(rows[i].Quote), disagrees(rows[i]), n))); !taken[id] {
+				rows[i].ID, taken[id] = id, true
+			}
+		}
+	}
 }
+
+func before(line, col, line2, col2 int) bool { return line < line2 || line == line2 && col < col2 }
 
 // AnswerClaims keeps the answer of a reader that the agent started, about a document
 // whose text is doc now, and returns how many claims it has.
@@ -345,13 +377,15 @@ func (c *HandcarController) claimsResult(file string, doc outlineDoc) (res check
 	}
 	view = ClaimsView{Auto: c.Reader != nil, On: l.On && c.Reader != nil, Read: l.Read != "", ByAgent: l.By == readByAgent}
 	view.Missed = l.Missed
-	if view.Behind = view.Read && l.Read != claimsHash(doc.lines); view.Behind {
-		text, _, _ := c.readDocument(file)
-		view.Older = l.Read == claimsHash(splitLines(text))
-	}
+	view.Behind = view.Read && l.Read != claimsHash(doc.lines)
 	view.Running, view.Err = c.readers.state(claimsKey(file))
-	if view.Read && (!view.Behind || view.Older) {
-		view.Err = "" // it is read after all: by the agent's reader, or the old text is back
+	if view.Behind || view.Err != "" {
+		text, _, _ := c.readDocument(file)
+		onDisk := claimsHash(splitLines(text))
+		view.Older = view.Behind && l.Read == onDisk
+		if l.Read == onDisk || !c.readers.gaveUp(claimsKey(file), onDisk) {
+			view.Err = "" // the agent's reader read it after all, or the text is another one now
+		}
 	}
 	view.Asked = l.Ask != "" && l.Ask != l.Read && c.agentHasQuestion(csv.RequestClaims, file)
 	res = checks.Result{ID: ClaimsCheckID, Name: "Claims", Type: "claims", Level: checks.LevelWarning, Source: checks.SourceGuide, Category: "Claims",
@@ -369,7 +403,6 @@ func (c *HandcarController) claimsResult(file string, doc outlineDoc) (res check
 		}
 		return in
 	}
-	seen := map[string]int{}
 	for _, cl := range l.Rows {
 		r := ClaimRow{Claim: cl.Claim}
 		var found bool
@@ -381,10 +414,7 @@ func (c *HandcarController) claimsResult(file string, doc outlineDoc) (res check
 		}
 		in := cmp.Or(sentenceHash(doc.lines, r.At), cl.In)
 		r.Changed = in != cl.In || r.Gone()
-		r.Key = claimKey(in, cl.Claim)
-		if seen[r.Key]++; seen[r.Key] > 1 {
-			r.Key = fmt.Sprintf("%s-%d", r.Key, seen[r.Key])
-		}
+		r.Key = in + cl.ID // an ignore ends when the sentence changes
 		if len(cl.Problems) == 0 || r.Gone() {
 			view.Fine = append(view.Fine, r)
 			continue
@@ -507,10 +537,10 @@ func (c *HandcarController) ListClaims(state HandcarState, ctx *livetemplate.Con
 		return state, err
 	}
 	q, err := c.claimsQuestion(file, true)
-	running, failed := c.readers.state(claimsKey(file))
+	running, _ := c.readers.state(claimsKey(file))
 	switch {
 	case err != nil || q == nil || running || c.agentHasQuestion(csv.RequestClaims, file):
-	case c.Reader != nil && failed == "":
+	case c.Reader != nil && !c.readers.gaveUp(claimsKey(file), q.hash):
 		c.readers.call(claimsKey(file))
 	default:
 		state, err = c.askAgentForReader(state, *q)
