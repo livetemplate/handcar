@@ -604,7 +604,7 @@ func (c *HandcarController) WatchLLMStatus(stop <-chan struct{}, poll time.Durat
 			// An agent that says "working" to the end is done when it waits for more.
 			working := cur.State == LLMStateWorking
 			atRest := working && pres.Attached || !working && !editsPending
-			c.outlineTick(atRest && !ownPending && !c.agentHasTurn() && !c.reviewerHasTurn(), signalChanged)
+			c.readerTick(atRest && !ownPending && !c.agentHasTurn() && !c.reviewerHasTurn(), signalChanged)
 			prevState = cur.State
 
 			// #209: drain a new import here, once per server (no tab needed), then

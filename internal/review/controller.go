@@ -138,10 +138,10 @@ type HandcarController struct {
 	// re-doing the work, not a stale read of stale data.
 	diffCache sync.Map // map[string]cachedDiff
 
-	// OutlineReader compares the reviewer's lines with a document (outlinecheck.go).
+	// DocumentReader compares the reviewer's lines with a document (outlinecheck.go).
 	// nil when none can be started: then only the agent can start one.
-	OutlineReader OutlineReader
-	outlineRuns   outlineRuns
+	Reader  DocumentReader
+	readers readerRuns
 	// outlineSend is held while an outline is sent: the request, then the outline.
 	outlineSend sync.Mutex
 

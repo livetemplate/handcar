@@ -459,7 +459,7 @@ func judgeQuestions(name string) []string {
 func claudeReader() execrun.Reader { return execrun.ClaudeReader{Bin: names.Env("EXEC_CLAUDE")} }
 
 // outlineReader is the same reader for the reviewer's outline, when it can start.
-func outlineReader() (review.OutlineReader, bool) {
+func documentReader() (review.DocumentReader, bool) {
 	_, err := exec.LookPath(cmp.Or(names.Env("EXEC_CLAUDE"), "claude"))
 	return claudeReader(), err == nil
 }
