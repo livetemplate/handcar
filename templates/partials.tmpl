@@ -97,7 +97,7 @@
   {{- else if eq $.CommentMode "section" -}}
     {{if $.ReanchorCommentID}}Re-anchoring comment to {{else if $.EditingCommentID}}Editing comment on {{else}}Comment on {{end}}the section “<span class="selection-snippet">{{$.SelectionText}}</span>” · {{$.SelectionLabel}}
   {{- else -}}
-    {{if $.ReanchorCommentID}}Re-anchoring comment to {{else if $.EditingCommentID}}Editing comment on {{else}}Comment on {{end}}{{if $.DiagramWhole}}the whole diagram · {{end}}{{$.SelectionLabel}}
+    {{if $.ReanchorCommentID}}Re-anchoring comment to {{else if $.EditingCommentID}}Editing comment on {{else}}Comment on {{end}}{{if $.DiagramWhole}}the whole diagram · {{end}}{{$.SelectionLabel}}{{with $.SelectionText}} · “<span class="selection-snippet">{{.}}</span>”{{end}}
   {{- end -}}
   </strong>
   {{- /* a tap on a heading is a comment on the heading; one more makes it the section's */ -}}

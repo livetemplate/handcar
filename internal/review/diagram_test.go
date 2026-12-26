@@ -193,7 +193,8 @@ func TestDiagram_ReanchorToAPart(t *testing.T) {
 }
 
 // A label selected with the mouse is a comment on the whole diagram's lines. Its
-// part, which is marked, opens it, and so does a tap beside the parts.
+// part, which is marked, opens it. A tap beside the parts is for the whole
+// diagram, and so is not about that label.
 func TestDiagram_ASelectedLabelIsItsPart(t *testing.T) {
 	c, st := diagramReview(t)
 	st, err := c.SelectText(st, regionCtx("selectText", map[string]any{"fromLine": 4, "toLine": 6, "text": "Database"}))
@@ -205,7 +206,7 @@ func TestDiagram_ASelectedLabelIsItsPart(t *testing.T) {
 		t.Errorf("a tap on the part replies to %q", got.ReplyingID)
 	}
 	got, err := c.SelectBlock(st, regionCtx("selectBlock", map[string]any{"from": 4, "to": 6}))
-	if err != nil || got.ReplyingID != st.Comments[0].ID {
+	if err != nil || got.ReplyingID != "" || !got.DiagramWhole() {
 		t.Errorf("a tap beside the parts replies to %q (%v)", got.ReplyingID, err)
 	}
 }
@@ -270,5 +271,95 @@ func TestDiagram_WholeOffer(t *testing.T) {
 	// Text beside the diagram offers nothing.
 	if st, err := c.SelectBlock(st, regionCtx("selectBlock", map[string]any{"from": 9, "to": 9})); err != nil || st.DiagramWhole() || st.DiagramOffer() != nil {
 		t.Errorf("a paragraph: whole %v, offer %v (%v)", st.DiagramWhole(), st.DiagramOffer(), err)
+	}
+}
+
+// What was typed about a part goes to the whole diagram only, not into the
+// thread of a paragraph that is tapped next.
+func TestDiagram_TypedTextStaysOutOfOtherThreads(t *testing.T) {
+	c, st := diagramReview(t)
+	pick := func(st HandcarState, from, to int) HandcarState {
+		t.Helper()
+		st, err := c.SelectBlock(st, regionCtx("selectBlock", map[string]any{"from": from, "to": to}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return st
+	}
+	st = save(t, c, pick(st, 9, 9), "on the text")
+	st = tapPart(t, c, st, 5, 5, "Database")
+	st.DraftBody = "about the database"
+	if st = pick(st, 9, 9); st.ReplyingID != st.Comments[0].ID || st.ReplyDraft != "" {
+		t.Errorf("replying to %q with %q", st.ReplyingID, st.ReplyDraft)
+	}
+}
+
+// A comment that lost its place goes where the reviewer taps: also on a line or
+// a block that has a comment, and with the name of a part only when it is on it.
+func TestDiagram_ReanchorTakesTheLastPick(t *testing.T) {
+	block := func(c *HandcarController, st HandcarState, from, to int) (HandcarState, error) {
+		return c.SelectBlock(st, regionCtx("selectBlock", map[string]any{"from": from, "to": to}))
+	}
+	for name, tc := range map[string]struct {
+		last     func(*HandcarController, HandcarState) (HandcarState, error)
+		from, to int
+		phrase   string
+		whole    bool
+	}{
+		"a paragraph":       {func(c *HandcarController, st HandcarState) (HandcarState, error) { return block(c, st, 9, 9) }, 9, 9, "", false},
+		"the whole diagram": {func(c *HandcarController, st HandcarState) (HandcarState, error) { return block(c, st, 4, 6) }, 4, 6, "", true},
+		"a line": {func(c *HandcarController, st HandcarState) (HandcarState, error) {
+			return c.SelectLine(st, regionCtx("selectLine", map[string]any{"line": 9, "side": "new"}))
+		}, 9, 9, "", false},
+		"an arrow on the same line": {func(c *HandcarController, st HandcarState) (HandcarState, error) {
+			return c.SelectDiagramPart(st, regionCtx("selectDiagramPart", map[string]any{"from": 6, "to": 6, "text": "Web → Queue"}))
+		}, 6, 6, "Web → Queue", false},
+		"a part with no line": {func(c *HandcarController, st HandcarState) (HandcarState, error) {
+			return c.SelectDiagramPart(st, regionCtx("selectDiagramPart", map[string]any{"from": 4, "to": 6, "text": "Web"}))
+		}, 4, 6, "Web", false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			c, st := diagramReview(t)
+			for _, at := range [][2]int{{1, 1}, {9, 9}} {
+				st, _ = block(c, st, at[0], at[1])
+				st = save(t, c, st, "x")
+			}
+			st = save(t, c, tapPart(t, c, st, 6, 6, "Queue"), "on the queue")
+			id := st.Comments[0].ID
+			st.Comments[0].AnchorStatus = anchorOutdated
+			st, err := c.ReanchorComment(st, regionCtx("reanchorComment", map[string]any{"id": id}))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if st, err = tc.last(c, tapPart(t, c, st, 5, 5, "Database")); err != nil {
+				t.Fatal(err)
+			}
+			if st.ReplyingID != "" || st.DiagramWhole() != tc.whole {
+				t.Errorf("replying to %q, whole diagram %v", st.ReplyingID, st.DiagramWhole())
+			}
+			st = save(t, c, st, "x")
+			if cm := st.Comments[0]; cm.ID != id || cm.FromLine != tc.from || cm.ToLine != tc.to || cm.Snippet() != tc.phrase || cm.AnchorOutdated() || len(st.Comments) != 3 {
+				t.Errorf("moved to %d-%d %q (%s)", cm.FromLine, cm.ToLine, cm.Snippet(), cm.AnchorStatus)
+			}
+		})
+	}
+}
+
+// Two diagrams can each have a part with the same name: one of them is picked.
+func TestDiagram_PickedInOneDiagram(t *testing.T) {
+	c, _ := diagramReview(t)
+	two := diagramDoc + "\n```mermaid\ngraph TD\n  Web --> DB[(Database)]\n```\n"
+	if err := os.WriteFile(filepath.Join(c.RepoPath, "system.md"), []byte(two), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	st, err := c.Mount(HandcarState{}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := st.DiagramPickedIn(); len(st.DiagramMarks()) != 2 || got != "" {
+		t.Errorf("before a tap: %q, %v", got, st.DiagramMarks())
+	}
+	if st = tapPart(t, c, st, 13, 13, "Database"); st.DiagramPickedIn() != markdownBlockKey(12, 13) {
+		t.Errorf("picked in %q", st.DiagramPickedIn())
 	}
 }
