@@ -2287,9 +2287,9 @@ html { scroll-padding-top: calc(var(--pr-bar-h) + 0.5rem); }
   background: var(--pico-background-color);
   transform: translateX(100%); transition: transform 0.15s ease;
   display: flex; flex-direction: column; gap: 0.25rem;
-  overflow-y: auto;
+  overflow-y: auto; pointer-events: none; /* a tap while it slides away is for the page */
 }
-.toc-modal.is-open { transform: translateX(0); }
+.toc-modal.is-open { transform: translateX(0); pointer-events: auto; }
 .toc-backdrop {
   position: fixed; inset: 0; z-index: 55;
   background: rgba(0, 0, 0, 0.35);
@@ -2319,6 +2319,22 @@ html { scroll-padding-top: calc(var(--pr-bar-h) + 0.5rem); }
   border-left-color: var(--pr-add);
   background: var(--pico-card-sectioning-background-color);
 }
+/* Beside each entry: comment on that section. A mouse shows it on the row it is
+   over, a phone always; a section with an open comment keeps it, in the accent. */
+.toc-row { display: flex; align-items: stretch; }
+.toc-row .toc-link { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; }
+.toc-comment {
+  flex: none; display: inline-flex; align-items: center; justify-content: center; gap: .2rem;
+  width: auto; min-width: 44px; min-height: 44px; margin: 0; padding: 0 .6rem; border: 0;
+  background: transparent; color: var(--pico-muted-color); font-size: .75rem;
+}
+.toc-comment:is(:hover, :focus-visible), .toc-comment.has-open { background: transparent; color: var(--accent); }
+@media (hover: hover) and (min-width: 900px) {
+  .toc-comment { min-width: 2.1rem; min-height: 0; padding: 0 .4rem; opacity: 0; }
+  .toc-row:is(:hover, :focus-within) .toc-comment, .toc-comment.has-open { opacity: 1; }
+}
+/* The section a comment box is for, all of it. */
+.md-block.in-section { box-shadow: -4px 0 0 -1px var(--accent); border-radius: 0; }
 /* In a comment box: comment on all of what this is a part of. */
 .composer button.whole-offer:not(#_) {
   display: inline-flex; align-items: center; align-self: flex-start; width: fit-content; min-height: 2rem; margin: .3rem 0; padding: .1rem .6rem; font-size: .75rem;

@@ -326,6 +326,13 @@ read in the context of the full set. Comment kinds (`line`/`text`/`file`/`area`/
 [reference.md → Comment data](./reference.md#comment-data). A comment on one box or arrow
 of a diagram is a `text` comment whose `text` names it: `Database`, `Web → Database`.
 
+A comment with `section` is about everything from `section.from_line` to
+`section.to_line`, subsections included, and not about the heading alone. "Move this"
+moves the whole section. Do these before the line comments in the file, because they
+change where the lines are. After a move, correct the references to the section and the
+level of its headings. Keep the heading's words unless the comment asks for others: the
+comment follows them.
+
 ### Share the work out to subagents
 
 One slow comment holds up all the others when you work alone. When your client can

@@ -389,8 +389,8 @@
       <button type="submit" name="editComment" class="outline">Edit</button>
     </form>{{end}}{{if not .NotMine}}<button type="button" class="secondary outline" command="show-modal" commandfor="confirm-delete-{{.ID}}">Delete</button>{{template "deleteDialogTagged" .}}{{end}}</div></div>
 === composer ===
-<div class="composer{{if eq $.CommentMode "region"}} ext-composer{{end}}" data-key="composer{{if $.ComposerNonce}}-{{$.ComposerNonce}}{{end}}"{{if eq $.CommentMode "region"}} lvt-fx:scroll="into-view"{{end}}><strong>{{if eq $.CommentMode "region"}}{{if $.EditingCommentID}}Editing comment on {{else}}Comment on {{end}}region · <small>{{$.CurrentURL}}</small>{{else}}{{if eq $.CommentMode "file"}}{{if $.EditingCommentID}}Editing comment on file{{else}}Comment on file{{end}} <code>{{$.CurrentDiff.Path}}</code>{{else}}{{if eq $.CommentMode "area"}}{{if $.EditingCommentID}}Editing comment on area of{{else}}Comment on area of{{end}} <code>{{$.CurrentDiff.Path}}</code>{{else}}{{if eq $.CommentMode "text"}}{{if $.EditingCommentID}}Editing comment on {{else}}Comment on {{end}}{{$.SelectionLabel}} · “<span class="selection-snippet">{{$.SelectionText}}</span>”{{else}}{{if $.ReanchorCommentID}}Re-anchoring comment to {{else}}{{if $.EditingCommentID}}Editing comment on {{else}}Comment on {{end}}{{end}}{{if $.DiagramWhole}}the whole diagram · {{end}}{{$.SelectionLabel}}{{with $.SelectionText}} · “<span class="selection-snippet">{{.}}</span>”{{end}}{{end}}{{end}}{{end}}{{end}}</strong>{{with $.DiagramOffer}} <button type="button" class="whole-offer" lvt-on:click="selectBlock" data-from="{{.From}}" data-to="{{.To}}" title="Comment on the diagram, not on this part">Whole diagram</button>{{end}}{{if and (eq $.CommentMode "") (ne $.SelectionAnchor 0) (eq $.SelectionAnchor $.SelectionEnd) (not $.EditingCommentID) (not $.ShowRenderedMarkdown) (not $.ShowRenderedHTML)}} <small class="selection-hint">tap another line to extend, or save now for a single line</small>{{end}}<form method="POST" lvt-form:preserve class="composer-add" id="composer-add-form" lvt-on:keydown="addComment" lvt-key="Mod+Enter">{{if $.ShowShortcuts}}<div class="sc-chips" role="group" aria-label="Shortcuts">{{range $.ComposerShortcuts}}<button type="submit" name="useShortcut" value="{{.Slug}}" class="sc-chip" formnovalidate title="{{.Body}}">{{.Label}}</button>{{end}}{{if $.HasMoreShortcuts}}<button type="submit" name="showMoreShortcutChips" class="sc-chip sc-more" formnovalidate>More…</button>{{end}}{{if not $.Guest}}<button type="submit" name="openShortcutLibrary" class="sc-add" formnovalidate>Add your own</button>{{end}}</div>{{end}}
-    <textarea name="body" placeholder="{{if eq $.CommentMode "region"}}What's wrong with this region?{{else}}{{if eq $.CommentMode "file"}}What's wrong with this file?{{else}}{{if eq $.CommentMode "area"}}What's wrong with this region?{{else}}{{if $.DiagramPicked}}What's wrong with this part?{{else}}{{if $.DiagramWhole}}What's wrong with this diagram?{{else}}{{if eq $.CommentMode "text"}}What's wrong with this text?{{else}}What's wrong with these lines?{{end}}{{end}}{{end}}{{end}}{{end}}{{end}}" required lvt-autofocus lvt-on:input="saveDraft" lvt-mod:debounce="150" data-nonce="{{$.ComposerNonce}}">{{$.DraftBody}}</textarea>
+<div class="composer{{if eq $.CommentMode "region"}} ext-composer{{end}}" data-key="composer{{if $.ComposerNonce}}-{{$.ComposerNonce}}{{end}}"{{if eq $.CommentMode "region"}} lvt-fx:scroll="into-view"{{end}}><strong>{{if eq $.CommentMode "region"}}{{if $.EditingCommentID}}Editing comment on {{else}}Comment on {{end}}region · <small>{{$.CurrentURL}}</small>{{else}}{{if eq $.CommentMode "file"}}{{if $.EditingCommentID}}Editing comment on file{{else}}Comment on file{{end}} <code>{{$.CurrentDiff.Path}}</code>{{else}}{{if eq $.CommentMode "area"}}{{if $.EditingCommentID}}Editing comment on area of{{else}}Comment on area of{{end}} <code>{{$.CurrentDiff.Path}}</code>{{else}}{{if eq $.CommentMode "text"}}{{if $.EditingCommentID}}Editing comment on {{else}}Comment on {{end}}{{$.SelectionLabel}} · “<span class="selection-snippet">{{$.SelectionText}}</span>”{{else}}{{if eq $.CommentMode "section"}}{{if $.ReanchorCommentID}}Re-anchoring comment to {{else}}{{if $.EditingCommentID}}Editing comment on {{else}}Comment on {{end}}{{end}}the section “<span class="selection-snippet">{{$.SelectionText}}</span>” · {{$.SelectionLabel}}{{else}}{{if $.ReanchorCommentID}}Re-anchoring comment to {{else}}{{if $.EditingCommentID}}Editing comment on {{else}}Comment on {{end}}{{end}}{{if $.DiagramWhole}}the whole diagram · {{end}}{{$.SelectionLabel}}{{with $.SelectionText}} · “<span class="selection-snippet">{{.}}</span>”{{end}}{{end}}{{end}}{{end}}{{end}}{{end}}</strong>{{with $.SectionOffer}} <button type="button" class="whole-offer" lvt-on:click="selectSection" data-section="{{.Line}}" title="Comment on everything under this heading">Whole section · {{.Lines}}</button>{{end}}{{with $.DiagramOffer}} <button type="button" class="whole-offer" lvt-on:click="selectBlock" data-from="{{.From}}" data-to="{{.To}}" title="Comment on the diagram, not on this part">Whole diagram</button>{{end}}{{if and (eq $.CommentMode "") (ne $.SelectionAnchor 0) (eq $.SelectionAnchor $.SelectionEnd) (not $.EditingCommentID) (not $.ShowRenderedMarkdown) (not $.ShowRenderedHTML)}} <small class="selection-hint">tap another line to extend, or save now for a single line</small>{{end}}<form method="POST" lvt-form:preserve class="composer-add" id="composer-add-form" lvt-on:keydown="addComment" lvt-key="Mod+Enter">{{if $.ShowShortcuts}}<div class="sc-chips" role="group" aria-label="Shortcuts">{{range $.ComposerShortcuts}}<button type="submit" name="useShortcut" value="{{.Slug}}" class="sc-chip" formnovalidate title="{{.Body}}">{{.Label}}</button>{{end}}{{if $.HasMoreShortcuts}}<button type="submit" name="showMoreShortcutChips" class="sc-chip sc-more" formnovalidate>More…</button>{{end}}{{if not $.Guest}}<button type="submit" name="openShortcutLibrary" class="sc-add" formnovalidate>Add your own</button>{{end}}</div>{{end}}
+    <textarea name="body" placeholder="{{if eq $.CommentMode "region"}}What's wrong with this region?{{else}}{{if eq $.CommentMode "file"}}What's wrong with this file?{{else}}{{if eq $.CommentMode "area"}}What's wrong with this region?{{else}}{{if eq $.CommentMode "section"}}What's wrong with this section?{{else}}{{if $.DiagramPicked}}What's wrong with this part?{{else}}{{if $.DiagramWhole}}What's wrong with this diagram?{{else}}{{if eq $.CommentMode "text"}}What's wrong with this text?{{else}}What's wrong with these lines?{{end}}{{end}}{{end}}{{end}}{{end}}{{end}}{{end}}" required lvt-autofocus lvt-on:input="saveDraft" lvt-mod:debounce="150" data-nonce="{{$.ComposerNonce}}">{{$.DraftBody}}</textarea>
   </form><form method="POST" class="composer-cancel" id="composer-cancel-form"></form><div class="c-actions">
     <button type="submit" name="clearSelection" form="composer-cancel-form" class="cancel-btn">Cancel{{with index $.KeyHint "clearSelection"}} <kbd class="kbd-hint" aria-hidden="true">{{.}}</kbd>{{end}}</button>
     <button type="submit" name="addComment" form="composer-add-form" class="save-btn">Save{{with index $.KeyHint "addComment"}} <kbd class="kbd-hint" aria-hidden="true">{{.}}</kbd>{{end}}</button>
@@ -1034,6 +1034,8 @@
 
 
 
+
+
 === hiddenMarker ===
 <form method="POST" class="sg-hidden-marker"><input type="hidden" name="ids" value="{{.IDs}}"><span class="sg-hidden-label">{{.Label}}</span> <button type="submit" name="unhideSuggestions" class="sg-hide-btn">Show</button></form>
 === htmlView ===
@@ -1330,7 +1332,7 @@
   <button type="submit" name="toggleLiveView" class="surface-toggle live-toggle {{if .LiveShowing}}contrast{{else}}outline contrast{{end}}" aria-pressed="{{if .LiveShowing}}true{{else}}false{{end}}" title="{{if .LiveShowing}}Back to the files{{else}}Show the live site{{end}}{{with index $.KeyHint "toggleLiveView"}} ({{.}}){{end}}">Live</button>
 </form>
 === markdownView ===
-{{with $.CurrentDiff}}  <div class="md-view" data-key="md-{{.Path}}" lvt-spy="h1, h2, h3" lvt-fx:text-select="selectText" data-surface="block" lvt-x:diagram="selectDiagramPart">{{range $.RenderedMarkdown}}{{$bs := .StartLine}}{{$be := .EndLine}}{{$mbkey := printf "MB-%d-%d" $bs $be}}{{$mbstatus := index $.BlockDiffStatus $mbkey}}<div class="md-block{{if and (ne $.SelectionEndMax 0) (ge $.SelectionEndMax $bs) (le $.SelectionEndMax $be)}} selected{{end}}{{if $mbstatus}} md-{{$mbstatus}}{{end}}{{if index $.RowToggled $mbkey}} row-toggled{{end}}" data-key="{{$mbkey}}"{{with index $.DiagramMarks $mbkey}} data-diagram-marks="{{.}}" data-diagram-picked="{{if eq $mbkey $.DiagramPickedIn}}{{$.DiagramPicked}}{{end}}"{{end}}{{if or (eq $.ScrollHeadingBlockKey $mbkey) (eq $.ScrollToReadKey $mbkey)}} lvt-fx:scroll="into-view"{{end}}>{{$ba := index $.BlockAnnotations $mbkey}}{{if gt $ba.Total 0}}<button type="button" class="md-block-marks" lvt-on:click="toggleRow" data-row="{{$mbkey}}" aria-label="Show or hide the annotations in this block" title="Show/hide this block's annotations">
+{{with $.CurrentDiff}}  <div class="md-view" data-key="md-{{.Path}}" lvt-spy="h1, h2, h3" lvt-fx:text-select="selectText" data-surface="block" lvt-x:diagram="selectDiagramPart">{{range $.RenderedMarkdown}}{{$bs := .StartLine}}{{$be := .EndLine}}{{$mbkey := printf "MB-%d-%d" $bs $be}}{{$mbstatus := index $.BlockDiffStatus $mbkey}}<div class="md-block{{if and (ne $.SelectionEndMax 0) (ge $.SelectionEndMax $bs) (le $.SelectionEndMax $be)}} selected{{end}}{{if and (ne $.SectionTo 0) (ge $bs $.SectionFrom) (le $bs $.SectionTo)}} in-section{{end}}{{if $mbstatus}} md-{{$mbstatus}}{{end}}{{if index $.RowToggled $mbkey}} row-toggled{{end}}" data-key="{{$mbkey}}"{{with index $.DiagramMarks $mbkey}} data-diagram-marks="{{.}}" data-diagram-picked="{{if eq $mbkey $.DiagramPickedIn}}{{$.DiagramPicked}}{{end}}"{{end}}{{if or (eq $.ScrollHeadingBlockKey $mbkey) (eq $.ScrollToReadKey $mbkey)}} lvt-fx:scroll="into-view"{{end}}>{{$ba := index $.BlockAnnotations $mbkey}}{{if gt $ba.Total 0}}<button type="button" class="md-block-marks" lvt-on:click="toggleRow" data-row="{{$mbkey}}" aria-label="Show or hide the annotations in this block" title="Show/hide this block's annotations">
         <span class="line-mark{{if $ba.Open}} is-open{{else}}{{if $ba.Accepted}} is-accepted{{else}} is-done{{end}}{{end}}" aria-hidden="true">{{$ba.Total}}</span>
       </button>{{end}}<div class="md-rendered" tabindex="0" lvt-on:click="selectBlock" lvt-on:keydown="selectBlock" lvt-key="Enter" data-from="{{$bs}}" data-to="{{$be}}">{{.HTML}}</div>{{template "blockComments" .}}{{template "blockSuggestions" .}}</div>{{end}}</div>{{end}}
 === moreMenu ===
@@ -1882,8 +1884,10 @@
     <div class="thread-meta"><span class="thread-author">{{.Who}}</span>{{if .When}} · <small class="thread-when">{{.When}}</small>{{end}}</div>
     <div class="thread-body">{{.Body}}</div>
   </div>
+=== tocComment ===
+{{if .Section}}<button type="button" class="toc-comment{{if .Open}} has-open{{end}}" lvt-on:click="selectSection" data-section="{{.Section}}" aria-label="{{if .Open}}Open the comment on the section {{.Text}}{{else}}Comment on the section {{.Text}}{{end}}" title="{{if .Open}}Open the comment on this section{{else}}Comment on this whole section{{end}}">{{template "iconComments"}}{{if .Open}}<span class="toc-count">{{.Open}}</span>{{end}}</button>{{end}}
 === tocOverlay ===
-{{with .RenderedHeadings}}
+{{with .ContentsList}}
 <div class="toc-backdrop{{if $.TOCOpen}} is-open{{end}}" lvt-on:click="closeTOC" aria-hidden="true"></div>
 <div class="toc-modal{{if $.TOCOpen}} is-open{{end}}" role="dialog" aria-label="Table of contents" aria-modal="true">
   <div class="toc-modal-head">
@@ -1895,13 +1899,13 @@
     </form>
   </div>
   <nav class="toc-modal-list">
-    {{range .}}<a href="#{{.ID}}" lvt-spy-link lvt-on:click="navigateToHeading" data-id="{{.ID}}" class="toc-link toc-l{{.Level}}">{{.Text}}</a>
+    {{range .}}<div class="toc-row"><a href="#{{.ID}}" lvt-spy-link lvt-on:click="navigateToHeading" data-id="{{.ID}}" class="toc-link toc-l{{.Level}}">{{.Text}}</a>{{template "tocComment" .}}</div>
     {{end}}
   </nav>
 </div>
 {{end}}
 === tocSidebar ===
-{{with .RenderedHeadings}}
+{{with .ContentsList}}
 <aside class="toc-sidebar" aria-label="Table of contents">
   
   <div class="toc-head">
@@ -1911,7 +1915,7 @@
     <strong>On this page</strong>
   </div>
   <nav class="toc-list">
-    {{range .}}<a href="#{{.ID}}" lvt-spy-link class="toc-link toc-l{{.Level}}">{{.Text}}</a>
+    {{range .}}<div class="toc-row"><a href="#{{.ID}}" lvt-spy-link class="toc-link toc-l{{.Level}}">{{.Text}}</a>{{template "tocComment" .}}</div>
     {{end}}
   </nav>
 </aside>

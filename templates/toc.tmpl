@@ -1,5 +1,5 @@
 {{define "tocOverlay" -}}
-{{with .RenderedHeadings}}
+{{with .ContentsList}}
 <div
   class="toc-backdrop{{if $.TOCOpen}} is-open{{end}}"
   lvt-on:click="closeTOC"
@@ -25,20 +25,20 @@
     </form>
   </div>
   <nav class="toc-modal-list">
-    {{range .}}<a
+    {{range .}}<div class="toc-row"><a
       href="#{{.ID}}"
       lvt-spy-link
       lvt-on:click="navigateToHeading"
       data-id="{{.ID}}"
       class="toc-link toc-l{{.Level}}"
-    >{{.Text}}</a>
+    >{{.Text}}</a>{{template "tocComment" .}}</div>
     {{end}}
   </nav>
 </div>
 {{end}}
 {{- end -}}
 {{define "tocSidebar" -}}
-{{with .RenderedHeadings}}
+{{with .ContentsList}}
 <aside class="toc-sidebar" aria-label="Table of contents">
   {{/* #137: in-TOC collapse chevron. Points right (toward the edge the column
        collapses to); flips to point left when collapsed (the column is then a
@@ -57,9 +57,21 @@
     <strong>On this page</strong>
   </div>
   <nav class="toc-list">
-    {{range .}}<a href="#{{.ID}}" lvt-spy-link class="toc-link toc-l{{.Level}}">{{.Text}}</a>
+    {{range .}}<div class="toc-row"><a href="#{{.ID}}" lvt-spy-link class="toc-link toc-l{{.Level}}">{{.Text}}</a>{{template "tocComment" .}}</div>
     {{end}}
   </nav>
 </aside>
 {{end}}
 {{- end -}}
+
+{{/* tocComment — beside an entry of the contents list: comment on that whole
+     section, or open its comment. `.` is a ContentsEntry; one that has no section
+     of its own (a heading in a quote) has no button. */}}
+{{define "tocComment"}}{{if .Section}}<button
+      type="button"
+      class="toc-comment{{if .Open}} has-open{{end}}"
+      lvt-on:click="selectSection"
+      data-section="{{.Section}}"
+      aria-label="{{if .Open}}Open the comment on the section {{.Text}}{{else}}Comment on the section {{.Text}}{{end}}"
+      title="{{if .Open}}Open the comment on this section{{else}}Comment on this whole section{{end}}"
+    >{{template "iconComments"}}{{if .Open}}<span class="toc-count">{{.Open}}</span>{{end}}</button>{{end}}{{end}}

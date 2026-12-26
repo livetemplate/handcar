@@ -70,15 +70,15 @@ func (c *HandcarController) SelectLine(state HandcarState, ctx *livetemplate.Con
 	return state, nil
 }
 
-// dropPhrase forgets the phrase that a comment box was open for, when the
+// dropPhrase forgets the phrase or the section that a comment box was open for, when the
 // reviewer picks lines or a block instead: the next comment is not on it.
 func dropPhrase(state *HandcarState) {
 	// A comment that is being moved to a part of a diagram has the part's name and
 	// no mode of its own.
-	if state.CommentMode != commentKindText && (state.CommentMode != "" || state.SelectionText == "") {
+	if state.CommentMode != commentKindText && state.CommentMode != commentModeSection && (state.CommentMode != "" || state.SelectionText == "") {
 		return
 	}
-	state.CommentMode, state.SelectionText = "", ""
+	state.CommentMode, state.SelectionText, state.SelectionSection = "", "", nil
 	state.SelectionFromCol, state.SelectionToCol = 0, 0
 	state.SelectionAnchor, state.SelectionEnd, state.SelectionSide = 0, 0, ""
 }
@@ -162,6 +162,9 @@ func openThreadOnBlock(state HandcarState, from, to int) (HandcarState, bool) {
 		}
 		if diagram && cm.IsTextLevel() {
 			continue // on a part or a phrase of it; this tap is for the whole
+		}
+		if cm.IsSection() {
+			continue // on more than this heading; the contents list opens it
 		}
 		// Un-collapse the block (#174's badge) so the thread is actually on screen.
 		delete(state.ToggledRows, markdownBlockKey(from, to))

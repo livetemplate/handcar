@@ -199,6 +199,9 @@ type HandcarState struct {
 	SelectionFromCol int    `json:"selection_from_col" lvt:"persist"`
 	SelectionToCol   int    `json:"selection_to_col"   lvt:"persist"`
 	SelectionText    string `json:"selection_text"     lvt:"persist"`
+	// SelectionSection is the section the open box is for (section.go), so that
+	// the box stays with it when the file changes under it.
+	SelectionSection *SectionRef `json:"selection_section" lvt:"persist"`
 
 	// Comment composer.
 	DraftBody string `json:"draft_body" lvt:"persist"`
