@@ -111,7 +111,7 @@ If the Go module proxy is blocked, try these in order:
 ## Upgrading
 
 `brew upgrade handcar`, `scoop update handcar`, re-run the install script, or
-`handcar --update`. handcar makes no network calls unless you ask. Set
+`handcar --update`. handcar looks for a new release only when you ask. Set
 `HANDCAR_AUTO_UPDATE=1` to have curl and `go install` binaries check for a new
 release when they start (at most hourly).
 

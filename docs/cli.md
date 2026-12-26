@@ -1588,7 +1588,7 @@ second port. handcar refuses `--external` with `--public-url`.
 
 | Var | Effect |
 |---|---|
-| `HANDCAR_AUTO_UPDATE=1` | Check for a new release on launch (at most hourly) and install it. Off by default, so handcar makes no network calls. Package-manager installs (Homebrew, Scoop) never self-update. |
+| `HANDCAR_AUTO_UPDATE=1` | Check for a new release on launch (at most hourly) and install it. Off by default: a launch then checks for nothing. Package-manager installs (Homebrew, Scoop) never self-update. |
 | `HANDCAR_NO_UPDATE=1` | Same as `--no-update`: never run the on-launch update check. |
 | `HANDCAR_PUBLIC_URL` | Same as `--public-url`; the flag wins when both are set. |
 | `HANDCAR_CHECKS_DIR` | Override the checks rule folder (default `~/.config/handcar/checks`). |
