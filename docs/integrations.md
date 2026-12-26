@@ -18,8 +18,10 @@ handcar is a local tool: launching it, capturing comments, and writing
 `.handcar/comments.csv` use no network and no credentials. The *agent* that
 applies your comments runs its own model to do so — via whatever you've already
 set up for that agent (a login, an API key, or a **local model** like
-ollama/lmstudio). That model requirement belongs to the agent, not to handcar;
-handcar adds nothing on top. Both end-to-end smoke tests were run **keyless**:
+ollama/lmstudio). That model requirement belongs to the agent, not to handcar.
+When Claude Code is installed, handcar can also start it to read a document, on
+your account ([security.md](security.md#short-answers)). A review works without
+it. Both end-to-end smoke tests were run **keyless**:
 opencode with its free hosted models, and aider against a local ollama model —
 no API key anywhere.
 
