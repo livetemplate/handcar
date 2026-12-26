@@ -29,6 +29,9 @@ const burstSettle = 400 * time.Millisecond
 // newSettleHarness boots a watcher on a one-file NoGit review with a baseline
 // version, EditSettle shrunk to settle, and a session that never blocks. extra
 // files turn it into a whole-dir review (doc.md plus each extra, content "x").
+// watcherPoll is how often the watcher of a newSettleHarness looks.
+var watcherPoll = 10 * time.Millisecond
+
 func newSettleHarness(t *testing.T, settle time.Duration, extra ...string) *settleHarness {
 	t.Helper()
 	old := EditSettle
@@ -60,7 +63,7 @@ func newSettleHarness(t *testing.T, settle time.Duration, extra ...string) *sett
 	c.CheckpointBaseline()
 
 	fs := &fakeSession{actions: make(chan string, 1)}
-	stop := make(chan struct{})
+	stop, poll := make(chan struct{}), watcherPoll
 	exited := make(chan struct{})
 	// Drain until the WATCHER has exited, not just until stop: a watcher mid-tick
 	// after stop still broadcasts, and with nobody draining that send blocks forever
@@ -75,7 +78,7 @@ func newSettleHarness(t *testing.T, settle time.Duration, extra ...string) *sett
 		}
 	}()
 	c.SetLive(fs)
-	go func() { c.WatchLLMStatus(stop, 10*time.Millisecond); close(exited) }()
+	go func() { c.WatchLLMStatus(stop, poll); close(exited) }()
 	// Wait for the watcher to return: cleanups run LIFO, so the EditSettle restore
 	// above runs next and would race a watcher still mid-tick.
 	t.Cleanup(func() { close(stop); <-exited })
