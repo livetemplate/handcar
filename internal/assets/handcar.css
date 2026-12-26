@@ -3904,6 +3904,32 @@ main.viewer > .quiz { min-height: 100%; display: flex; flex-direction: column; }
   border: 1px solid color-mix(in srgb, var(--mark) 45%, transparent); border-radius: 999px;
   background: color-mix(in srgb, var(--mark) 10%, transparent);
 }
+/* The Outline (review/outline.go): the headings, and under each its first
+   sentence and its length. */
+.md-block.outline-fold { display: none; }
+.md-view.is-outline .md-rendered :is(h1, h2, h3, h4, h5, h6) { margin: 0; padding: 0; border: 0; font-size: 1rem; }
+.md-view.is-outline .md-rendered h1 { font-size: 1.25rem; }
+.md-view.is-outline .md-rendered h2 { font-size: 1.05rem; }
+.md-view.is-outline .md-rendered { padding-bottom: .1rem; }
+.md-view.is-outline .md-block { margin-bottom: .7rem; }
+.md-view.is-outline .md-block:has(> .md-rendered h3) { margin-left: 1.25rem; }
+.md-view.is-outline .md-block:has(> .md-rendered :is(h4, h5, h6)) { margin-left: 2.5rem; }
+.md-view button.outline-row:not(#_) {
+  display: flex; align-items: baseline; gap: .8rem; width: 100%; min-height: 0; margin: 0; padding: .1rem .45rem; border: 0; box-shadow: none;
+  background: transparent; color: var(--text); font: inherit; font-size: .92rem; line-height: 1.45; text-align: left;
+}
+.md-view button.outline-row:not(#_):is(:hover, :focus-visible) .outline-lead { color: var(--accent); }
+.outline-lead { flex: 1 1 auto; min-width: 0; }
+/* What handcar says about a section is not text of the document (.since-note). */
+.outline-row [data-note]::before { content: attr(data-note); }
+.outline-lead.is-none { color: var(--text-muted); font-style: italic; }
+.outline-size { flex: none; color: var(--text-muted); font-size: .75rem; font-variant-numeric: tabular-nums; }
+@media (max-width: 899px) {
+  .md-view button.outline-row:not(#_) { flex-direction: column; gap: 0; min-height: 44px; }
+  .md-view.is-outline .md-block { margin-bottom: .4rem; }
+  .md-view.is-outline .md-block:has(> .md-rendered h3) { margin-left: .8rem; }
+  .md-view.is-outline .md-block:has(> .md-rendered :is(h4, h5, h6)) { margin-left: 1.6rem; }
+}
 .code .since-flag { display: none; }
 .code .line-row:has(> .since-flag) .gutter { box-shadow: inset -3px 0 0 color-mix(in srgb, var(--mark) 70%, transparent); }
 .code .line-row:has(> .moved-flag):has(> .since-flag) .gutter {
@@ -4623,7 +4649,8 @@ header.bar .tb-outdated { font-size: 0.75rem; color: var(--mark); }
 }
 .file-head-view form { margin: 0; }
 .file-head-view .fh-seg { display: inline-flex; }
-.file-head-view .fh-seg form + form .fh-btn { border-left: 0; border-radius: 0 var(--radius-sm) var(--radius-sm) 0; }
+.file-head-view .fh-seg form + form .fh-btn { border-left: 0; border-radius: 0; }
+.file-head-view .fh-seg form:last-child .fh-btn { border-radius: 0 var(--radius-sm) var(--radius-sm) 0; }
 .file-head-view .fh-seg form:first-child .fh-btn { border-radius: var(--radius-sm) 0 0 var(--radius-sm); }
 .file-head-view .fh-btn, .file-head-view .region-toggle button {
   display: inline-flex; align-items: center; gap: 0.25rem; width: auto; margin: 0; white-space: nowrap;
@@ -5017,7 +5044,8 @@ header.bar .tb-menu-trigger.is-on { color: var(--accent); border-color: var(--ac
   header.file-head .file-head-view { display: inline-flex; align-items: center; gap: var(--ctl-in); margin: 0 auto 0 0; flex-wrap: nowrap; }
   header.file-head .file-head-name { margin-right: var(--ctl-out); }
   header.file-head .file-head-actions { display: inline-flex; align-items: center; gap: var(--ctl-in); margin-left: auto; }
-  header.file-head .fh-seg form + form .fh-btn { border-left-width: 0; border-radius: 0 var(--radius-sm) var(--radius-sm) 0; }
+  header.file-head .fh-seg form + form .fh-btn { border-left-width: 0; border-radius: 0; }
+  header.file-head .fh-seg form:last-child .fh-btn { border-radius: 0 var(--radius-sm) var(--radius-sm) 0; }
   header.file-head .fh-seg form:first-child .fh-btn { border-radius: var(--radius-sm) 0 0 var(--radius-sm); }
 }
 
@@ -5050,7 +5078,7 @@ header.bar .tb-menu-trigger.is-on { color: var(--accent); border-color: var(--ac
 @container filehead (max-width: 800px) {
   .file-head-comment-label, .versions-trigger-label, .checks-trigger-label, .file-head-resume .resume-label, .file-head-edit-label { display: none; }
 }
-@container filehead (max-width: 880px) {
+@container filehead (max-width: 950px) {
   header.file-head:has(.fh-seg) :is(.file-head-comment-label, .versions-trigger-label, .checks-trigger-label, .resume-label, .file-head-edit-label) { display: none; }
 }
 @container filehead (max-width: 1040px) {

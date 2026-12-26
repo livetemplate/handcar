@@ -42,7 +42,7 @@ var guestActions = strings.Fields(`
 	LLMStatusChanged LibraryUpdated LiveAttached MarkUnread Mount NavNext NavPrev NavigateToHeading
 	NextFile OnConnect OpenAnnotations OpenFileComment OpenQuestionOther OpenReply OpenSearch
 	OpenStillOpen OpenSuggestion OpenTOC PickQuestionOption PostReply PrevFile PullOutDigestEntry
-	QuestionStepTo QueueAllFindings QueueFinding QueueJudgment Quit RaiseBox ReanchorComment
+	ReadSection QuestionStepTo QueueAllFindings QueueFinding QueueJudgment Quit RaiseBox ReanchorComment
 	ReenqueueComment RefreshDiff RejectRipple RejectSuggestion ReportViewport RequestExplain
 	RequestQuiz RequestRevert ResolveAll RestoreAllDismissed RestoreDismissed ResumeAgent
 	RetakeQuiz RevealMechanical ReviewEnded RunJudges SaveDraft SaveReplyDraft SelectBlock
@@ -54,7 +54,7 @@ var guestActions = strings.Fields(`
 	StepFinding ToggleAdded ToggleAgentPause ToggleAnnKind ToggleAnnotations ToggleAnswers ToggleAutoAdvance
 	ToggleBoxes ToggleCheckStrip ToggleCommentList ToggleDigest ToggleDrawerOrder ToggleFileScope
 	ToggleFileView ToggleFiles ToggleFocusMode ToggleFoldMechanical ToggleHideWhitespace
-	ToggleIgnoreVerdict ToggleKeyboardHelp ToggleLiveView ToggleMoreMenu TogglePassingGroups
+	ToggleIgnoreVerdict ToggleKeyboardHelp ToggleLiveView ToggleMoreMenu ToggleOutline TogglePassingGroups
 	ToggleQuestionResolved ToggleQueueScope ToggleRawView ToggleRegionSelect ToggleResolved
 	ToggleRow ToggleSearchScope ToggleShowResolved ToggleSuggestions ToggleTOC ToggleUnderstand
 	ToggleViewed UndoDelete UndoResolveAll UnfocusAnnotation UnhideAllResolved UnhideSuggestions

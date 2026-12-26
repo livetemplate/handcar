@@ -106,19 +106,35 @@
        has no hover. */}}
   {{- $previewable := or $.IsMarkdown $.IsHTML}}
   {{- $raw := or (and $.IsMarkdown $.RawMarkdown) (and $.IsHTML $.RawHTML)}}
+  {{- $outline := and $.Outline $.CanOutline (not $raw)}}
   <form method="POST" title="{{if $previewable}}Show the rendered file{{else}}Only for Markdown and HTML files{{end}}"><input type="hidden" name="view" value="rendered">
     <button
       type="submit"
       name="{{if $.IsHTML}}setHTMLView{{else}}setMarkdownView{{end}}"
-      class="menu-item menu-file-view{{if and $previewable (not $raw)}} is-on{{end}}"
+      class="menu-item menu-file-view{{if and $previewable (not $raw) (not $outline)}} is-on{{end}}"
       role="menuitemcheckbox"
-      aria-checked="{{if and $previewable (not $raw)}}true{{else}}false{{end}}"
+      aria-checked="{{if and $previewable (not $raw) (not $outline)}}true{{else}}false{{end}}"
       {{if not $previewable}}disabled{{end}}
     >
-      <span class="menu-icon">{{if and $previewable (not $raw)}}{{template "iconCheck"}}{{else}}{{template "iconCircle16"}}{{end}}</span>
+      <span class="menu-icon">{{if and $previewable (not $raw) (not $outline)}}{{template "iconCheck"}}{{else}}{{template "iconCircle16"}}{{end}}</span>
       <span class="menu-label">Preview{{if not $previewable}}<small class="menu-why">Only for Markdown and HTML files</small>{{end}}</span>
     </button>
   </form>
+  {{- if $.IsMarkdown}}
+  <form method="POST" title="Show each heading with its first sentence and its length"><input type="hidden" name="view" value="outline">
+    <button
+      type="submit"
+      name="setMarkdownView"
+      class="menu-item menu-file-view{{if $outline}} is-on{{end}}"
+      role="menuitemcheckbox"
+      aria-checked="{{if $outline}}true{{else}}false{{end}}"
+      {{if not $.CanOutline}}disabled{{end}}
+    >
+      <span class="menu-icon">{{if $outline}}{{template "iconCheck"}}{{else}}{{template "iconCircle16"}}{{end}}</span>
+      <span class="menu-label">Outline{{if not $.CanOutline}}<small class="menu-why">Only for a document with two headings or more</small>{{end}}</span>
+    </button>
+  </form>
+  {{- end}}
   <form method="POST" title="{{if $previewable}}Show the raw source{{else}}Only for Markdown and HTML files{{end}}"><input type="hidden" name="view" value="raw">
     <button
       type="submit"

@@ -820,6 +820,11 @@ type HandcarState struct {
 	// see the source lines. Non-Markdown files ignore this.
 	RawMarkdown bool `json:"raw_markdown"`
 
+	// Outline shows a Markdown document's headings and first sentences only
+	// (outline.go). It is for this visit, not a preference: a document opens to be
+	// read.
+	Outline bool `json:"outline" lvt:"persist"`
+
 	// RawHTML is the .html/.htm equivalent of RawMarkdown: when true the
 	// viewer shows the syntax-highlighted source instead of the
 	// sandboxed-iframe preview. Durable per-user view pref (uiprefs.go).

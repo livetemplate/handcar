@@ -211,6 +211,13 @@ func (c *HandcarController) SelectBlock(state HandcarState, ctx *livetemplate.Co
 	if from <= 0 || to < from {
 		return state, fmt.Errorf("selectBlock: invalid range from=%d to=%d", from, to)
 	}
+	if state.ShowOutline() {
+		if sec := sectionAt(state.CurrentDiff, from, to); sec != nil {
+			state, err := c.selectSection(state, sec.from)
+			state.ScrollToReadKey = "" // it is on screen, under the finger
+			return state, err
+		}
+	}
 	state.ShowMoreShortcuts = false // a new or changed box starts with four chips (#275)
 	side := ctx.GetString("side")
 	if side != "old" {

@@ -15,8 +15,12 @@
     {{- $raw := or (and $.IsMarkdown $.RawMarkdown) (and $.IsHTML $.RawHTML)}}
     <span class="file-head-view" role="toolbar" aria-label="How this file shows">
       {{- if $previewable}}
+      {{- $outline := and $.Outline $.CanOutline (not $raw)}}
       <span class="fh-seg">
-        <form method="POST" title="Show the rendered file"><input type="hidden" name="view" value="rendered"><button type="submit" name="{{if $.IsHTML}}setHTMLView{{else}}setMarkdownView{{end}}" class="fh-btn" aria-pressed="{{if not $raw}}true{{else}}false{{end}}">Preview</button></form>
+        <form method="POST" title="Show the rendered file"><input type="hidden" name="view" value="rendered"><button type="submit" name="{{if $.IsHTML}}setHTMLView{{else}}setMarkdownView{{end}}" class="fh-btn" aria-pressed="{{if not (or $raw $outline)}}true{{else}}false{{end}}">Preview</button></form>
+        {{- if $.IsMarkdown}}
+        <form method="POST" title="{{if $.CanOutline}}Show each heading with its first sentence and its length{{with index $.KeyHint "toggleOutline"}} ({{.}}){{end}}{{else}}Only for a document with two headings or more{{end}}"><input type="hidden" name="view" value="outline"><button type="submit" name="setMarkdownView" class="fh-btn" aria-pressed="{{if $outline}}true{{else}}false{{end}}"{{if not $.CanOutline}} disabled{{end}}>Outline</button></form>
+        {{- end}}
         <form method="POST" title="Show the raw source{{with index $.KeyHint "toggleRawView"}} ({{.}}){{end}}"><input type="hidden" name="view" value="raw"><button type="submit" name="{{if $.IsHTML}}setHTMLView{{else}}setMarkdownView{{end}}" class="fh-btn" aria-pressed="{{if $raw}}true{{else}}false{{end}}">Raw</button></form>
       </span>
       {{- end}}

@@ -258,7 +258,10 @@ func (s HandcarState) blockAt(line int) (gitdiff.MarkdownBlock, bool) {
 // its heading. A section is one conversation, so with an open comment on it
 // this opens that thread, with what the reviewer typed so far.
 func (c *HandcarController) SelectSection(state HandcarState, ctx *livetemplate.Context) (HandcarState, error) {
-	line := ctx.GetInt("section") // not "line": data-line is a row of code to the page
+	return c.selectSection(state, ctx.GetInt("section")) // not "line": data-line is a row of code to the page
+}
+
+func (c *HandcarController) selectSection(state HandcarState, line int) (HandcarState, error) {
 	section := sectionAt(state.CurrentDiff, line, line)
 	block, ok := state.blockAt(line)
 	if section == nil || !ok {

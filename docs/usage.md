@@ -71,6 +71,16 @@ heading itself, and then **Whole section**. The comment stays with its section w
 agent moves or changes it. When the section is gone, the comment is marked **outdated** and
 your agent leaves it alone. A number in the list shows the sections with open comments.
 
+**See the shape of a document.** Press **Outline** in the file's header, or
+<kbd>o</kbd>. On a phone it is in the ⋯ menu. The Outline shows only the headings. Under each
+one is the first sentence of its text and the length of the section, for example
+"320 words · 18%". It says so when a section starts with a table, a list or a diagram, or
+has no text of its own.
+
+In the Outline, tap a heading to comment on its whole section, for example "move this up".
+Tap the sentence to read that section in the Preview. A section also shows how many open
+comments are inside it, and whether it is *new*, *moved* or *changed* since you last looked.
+
 **The file's header holds its view controls.** On a desktop they share one row
 with the file's actions, and the row shows only the controls that work on that kind
 of file:
@@ -78,7 +88,7 @@ of file:
 | File | Controls |
 |---|---|
 | Code and other text | **Diff**, **Whitespace** |
-| Markdown | **Preview \| Raw**, **Diff**, **Whitespace** |
+| Markdown | **Preview \| Outline \| Raw**, **Diff**, **Whitespace** |
 | HTML | **Preview \| Raw**, **Diff**, **Whitespace**, **Annotate**, **Boxes** |
 | Image | **Annotate** |
 
