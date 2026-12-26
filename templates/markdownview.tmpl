@@ -26,7 +26,7 @@
     {{- if index $.RowToggled $mbkey}} row-toggled{{end -}}
     "
          data-key="{{$mbkey}}"
-         {{- with index $.DiagramMarks $mbkey}} data-diagram-marks="{{.}}" data-diagram-picked="{{$.DiagramPicked}}"{{end}}
+         {{- with index $.DiagramMarks $mbkey}} data-diagram-marks="{{.}}" data-diagram-picked="{{if eq $mbkey $.DiagramPickedIn}}{{$.DiagramPicked}}{{end}}"{{end}}
          {{- if or (eq $.ScrollHeadingBlockKey $mbkey) (eq $.ScrollToReadKey $mbkey)}} lvt-fx:scroll="into-view"{{end}}>
       {{- /* #165: the md-view has no gutter, so each block carries a state badge in its
              top-right — yellow if any open annotation, else green — counting the block's
