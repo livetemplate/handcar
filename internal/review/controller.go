@@ -719,6 +719,7 @@ func (c *HandcarController) Mount(state HandcarState, ctx *livetemplate.Context)
 	// it) is when the file list is rebuilt, so it's when that pass reruns.
 	c.applyReviewChecks(&state)
 	c.applyLibrary(&state)
+	c.settleOutline(&state)
 	state.noteNav()
 	return state, nil
 }

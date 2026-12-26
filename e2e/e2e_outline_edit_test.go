@@ -224,3 +224,94 @@ func TestE2E_OutlineEdit(t *testing.T) {
 		})
 	}
 }
+
+// What is typed in the outline of one document stays in it, also when the
+// reviewer opens another one at once. And a field that the agent's line came for
+// while the cursor was in it does not count as typed.
+func TestE2E_OutlineEditTwoDocuments(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "docs")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, n := range []string{"a", "b"} {
+		if err := os.WriteFile(filepath.Join(dir, n+".md"), []byte("# "+n+"\n\n"+n+" one.\n\n## "+n+" two\n\n"+n+" two.\n\n## "+n+" three\n\n"+n+" three.\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	p := bootChromeAgainstRepo(t, dir, 1300, 900, "--agent", "--no-update")
+	diag := captureDiag(t, p)
+	if err := chromedp.Run(p.ctx, chromedp.EmulateViewport(1300, 900), chromedp.Navigate(p.url)); err != nil {
+		t.Fatal(err)
+	}
+	waitLive(t, p, "the documents", diag)
+	press := func(where, text string) {
+		t.Helper()
+		js := fmt.Sprintf("[...document.querySelectorAll('%s button')].find(b => !b.disabled && (b.getAttribute('aria-label') || b.textContent.trim()) === %q)", where, text)
+		waitJSDiag(t, p, "!!("+js+")", text, diag)
+		if err := chromedp.Run(p.ctx, chromedp.Evaluate("("+js+").click()", nil)); err != nil {
+			t.Fatalf("%s: %v%s", text, err, diag())
+		}
+		time.Sleep(120 * time.Millisecond)
+	}
+	lines := func() string {
+		t.Helper()
+		return evalStr(t, p, "[...document.querySelectorAll('.oe-row')].map(r => r.querySelector('.oe-says').value + (r.querySelector('.oe-changes') ? '*' : '')).join(' | ')")
+	}
+	typeIn := func(row int, text string) {
+		t.Helper()
+		f := fmt.Sprintf("document.querySelectorAll('.oe-says')[%d]", row)
+		if err := chromedp.Run(p.ctx, chromedp.Evaluate(f+".focus(); "+f+".select()", nil), chromedp.KeyEvent(text)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	isOpen := func(name string) {
+		t.Helper()
+		waitJSDiag(t, p, "document.querySelector('.oe-heading')?.value === '"+name+"'", "the outline of "+name, diag)
+	}
+	p.clickFile("a.md")
+	press(".file-head-view", "Outline")
+	press(".outline-bar", "Edit the outline")
+	isOpen("a")
+	typeIn(1, "Typed in a.")
+	p.clickFile("b.md") // before the field is saved
+	isOpen("b")
+	time.Sleep(600 * time.Millisecond)
+	if got, want := lines(), "b one. | b two. | b three."; got != want {
+		t.Errorf("b has %q, want %q%s", got, want, diag())
+	}
+	press(".oe-end", "Add a section")
+	waitJSDiag(t, p, "document.querySelectorAll('.oe-row').length === 4", "the added section", diag)
+	if got, want := lines(), "b one. | b two. | b three. | *"; got != want {
+		t.Errorf("b after a button has %q, want %q%s", got, want, diag())
+	}
+	p.clickFile("a.md")
+	isOpen("a")
+	if got, want := lines(), "a one. | Typed in a.* | a three."; got != want {
+		t.Errorf("a has %q, want %q%s", got, want, diag())
+	}
+
+	// The cursor is in a field and nothing is typed. The agent's line comes.
+	if err := chromedp.Run(p.ctx, chromedp.Evaluate("document.querySelectorAll('.oe-says')[2].focus()", nil)); err != nil {
+		t.Fatal(err)
+	}
+	payload := filepath.Join(t.TempDir(), "lines.json")
+	if err := os.WriteFile(payload, []byte(`{"file":"a.md","sections":[{"line":1,"says":"The agent on one."},{"line":9,"says":"The agent on three."}]}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if out, errOut, code := runCLI(t, 20*time.Second, p.binary, "outline", "--out", p.store, "--file", payload); code != 0 {
+		t.Fatalf("handcar outline: exit %d\n%s%s", code, out, errOut)
+	}
+	waitJSDiag(t, p, "document.querySelectorAll('.oe-says')[0].value === 'The agent on one.'", "the agent's line", diag)
+	press(".oe-row", "Move down")
+	// The page leaves a field alone while the cursor is in it, so this one can still
+	// show the old text. It is not a change, and it is not saved.
+	waitJSDiag(t, p, "[...document.querySelectorAll('.oe-row')].map(r => r.querySelector('.oe-heading').value + ': ' + (r.querySelector('.oe-changes')?.textContent ?? '')).join(', ') === 'a: , a three: , a two: moved · new line'", "the move, and no other change", diag)
+	if err := chromedp.Run(p.ctx, chromedp.Navigate(p.url)); err != nil {
+		t.Fatal(err)
+	}
+	waitLive(t, p, "the page again", diag)
+	isOpen("a")
+	if got, want := lines(), "The agent on one. | The agent on three. | Typed in a.*"; got != want {
+		t.Errorf("a has %q, want %q%s", got, want, diag())
+	}
+}

@@ -32,7 +32,7 @@ import {
 import { handleCopyDirectives } from "./copy";
 import { handleEditorDirectives, teardownEditorForRoot } from "./editor";
 import { diagramHandler } from "./diagram";
-import { keepFocusHandler } from "./keepfocus";
+import { freshFieldsHandler, keepFocusHandler } from "./listform";
 import { mermaidHandler } from "./mermaid";
 import { handleResizeDirectives, teardownResizeForRoot } from "./resize";
 import { setupSpy, teardownSpy } from "./spy";
@@ -125,7 +125,7 @@ export const handlers: LowLevelHandler[] = [
   },
 ];
 
-export const declarativeHandlers: DeclarativeHandler[] = [mermaidHandler, diagramHandler, keepFocusHandler];
+export const declarativeHandlers: DeclarativeHandler[] = [mermaidHandler, diagramHandler, keepFocusHandler, freshFieldsHandler];
 
 export function register(): void {
   (window.lvtAttributes ||= []).push(...handlers, ...declarativeHandlers);

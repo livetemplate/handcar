@@ -348,6 +348,7 @@ func (c *HandcarController) LLMStatusChanged(state HandcarState, ctx *livetempla
 	}
 	if statusFingerprint(outlineEditsPath(c.CSVPath)) != state.OutlineEditSeen || (state.OutlineEdit != nil && state.OutlineEdit.SentAt != "") {
 		c.applyOutlineEdit(&state) // also when the agent is done: the text can be new
+		c.settleOutline(&state)
 	}
 	// ...and on a judgments.jsonl change (M2): re-apply checks so a fresh judge
 	// verdict replaces "not run" / the waiting state with no reload. Gated on that

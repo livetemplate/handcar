@@ -55,3 +55,31 @@ export const keepFocusHandler: DeclarativeHandler = {
     });
   },
 };
+
+// Fields that a form sends only when they were just typed in.
+//
+//   <form lvt-x:fresh-fields="2000"> … <textarea name="says" lvt-on:input="save">
+//
+// A field that has the focus is never updated by the page, so its text can be an
+// old one that another tab or the agent has changed since. Each field saves itself
+// while it is typed in. A button that sends the form needs only what was typed so
+// shortly before that it is not saved yet: the value is how long that can be, in ms.
+const typedAt = new WeakMap<Element, number>();
+
+export const freshFieldsHandler: DeclarativeHandler = {
+  attribute: "lvt-x:fresh-fields",
+  onElementAdded: (host, ctx) => {
+    const within = Number(ctx.value) || 2000;
+    host.addEventListener("input", (e) => typedAt.set(e.target as Element, Date.now()), { capture: true, signal: ctx.signal });
+    host.addEventListener(
+      "formdata",
+      (e) => {
+        const data = (e as FormDataEvent).formData;
+        for (const field of host.querySelectorAll<HTMLTextAreaElement>("textarea[name]")) {
+          if (Date.now() - (typedAt.get(field) ?? -Infinity) > within) data.delete(field.name);
+        }
+      },
+      { signal: ctx.signal }
+    );
+  },
+};

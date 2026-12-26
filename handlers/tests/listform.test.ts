@@ -1,4 +1,4 @@
-import { keepFocusHandler } from "../src/keepfocus";
+import { freshFieldsHandler, keepFocusHandler } from "../src/listform";
 
 const frame = () => new Promise((r) => requestAnimationFrame(() => r(null)));
 
@@ -51,5 +51,28 @@ describe("lvt-x:keep-focus", () => {
     host.querySelector("textarea")!.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true }));
     await show([{ id: "b", up: false }, { id: "a", up: true }]);
     expect(document.activeElement!.tagName).toBe("TEXTAREA");
+  });
+});
+
+describe("lvt-x:fresh-fields", () => {
+  test("a form sends only the field that was just typed in", () => {
+    document.body.innerHTML = '<form><textarea name="a">old a</textarea><textarea name="b">old b</textarea><input name="c" value="1"></form>';
+    const form = document.querySelector("form")!;
+    freshFieldsHandler.onElementAdded!(form, { value: "2000", signal: new AbortController().signal, wrapperRoot: form } as any);
+    const sent = () => {
+      const data = new FormData(form);
+      // jsdom fires no formdata event for a FormData that a script makes.
+      if (data.has("a") && data.has("b")) form.dispatchEvent(Object.assign(new Event("formdata"), { formData: data }));
+      return Object.fromEntries(data.entries());
+    };
+    expect(sent()).toEqual({ c: "1" });
+    const b = form.querySelector<HTMLTextAreaElement>('[name="b"]')!;
+    b.value = "typed";
+    b.dispatchEvent(new Event("input", { bubbles: true }));
+    expect(sent()).toEqual({ b: "typed", c: "1" });
+    const now = Date.now();
+    const clock = jest.spyOn(Date, "now").mockReturnValue(now + 3000);
+    expect(sent()).toEqual({ c: "1" });
+    clock.mockRestore();
   });
 });

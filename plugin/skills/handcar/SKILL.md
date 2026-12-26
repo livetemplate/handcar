@@ -857,7 +857,9 @@ document before you edit: the line numbers are those from before your first chan
    sentences such as "as we saw above" that a move made wrong.
 6. Lose no fact that the reviewer did not cut. If one has no place any more, say so in
    your reply.
-7. Send new lines with `handcar outline` for the sections whose text changed. Then `done`
+7. A request that starts with "does not match the reviewer's outline yet" is the same
+   request again, with what handcar found. Put that right, and leave what is done.
+8. Send new lines with `handcar outline` for the sections whose text changed. Then `done`
    the request and `reply` with what you did.
 
 ## Walkthroughs (`handcar explain`, #115)
