@@ -112,7 +112,7 @@ func TestE2E_SectionComment(t *testing.T) {
 
 			// From the heading: the box for the heading offers the whole section.
 			click("[...document.querySelectorAll('.md-rendered')].find(e => e.innerText.startsWith('Risks'))")
-			waitJSDiag(t, p, "document.querySelector('.composer .section-offer')?.textContent === 'Whole section · L13-L15'", "the offer", diag)
+			waitJSDiag(t, p, "document.querySelector('.composer .whole-offer')?.textContent === 'Whole section · L13-L15'", "the offer", diag)
 			if err := chromedp.Run(p.ctx, chromedp.SendKeys(".composer textarea", "too short", chromedp.ByQuery)); err != nil {
 				t.Fatal(err)
 			}
@@ -120,8 +120,8 @@ func TestE2E_SectionComment(t *testing.T) {
 				t.Errorf("the keyboard caret of the code view is on the Preview%s", diag())
 			}
 			captureShot(t, p.ctx, "section-offer-"+tc.name)
-			click("document.querySelector('.composer .section-offer')")
-			waitJSDiag(t, p, "document.querySelector('.composer .selection-snippet')?.textContent.startsWith('Risks that') && !document.querySelector('.composer .section-offer')", "a box for the other section", diag)
+			click("document.querySelector('.composer .whole-offer')")
+			waitJSDiag(t, p, "document.querySelector('.composer .selection-snippet')?.textContent.startsWith('Risks that') && !document.querySelector('.composer .whole-offer')", "a box for the other section", diag)
 			if got := evalStr(t, p, "document.querySelector('.composer textarea').value"); got != "too short" {
 				t.Errorf("the typed text is %q after the change%s", got, diag())
 			}

@@ -234,3 +234,41 @@ func TestPhrase_LinesAndEdits(t *testing.T) {
 		t.Errorf("after an edit: %+v", cm)
 	}
 }
+
+// The box of a part offers the whole diagram, and what was typed goes along,
+// also into the thread that the diagram already has.
+func TestDiagram_WholeOffer(t *testing.T) {
+	c, st := diagramReview(t)
+	whole := func(st HandcarState) HandcarState {
+		t.Helper()
+		o := st.DiagramOffer()
+		if o == nil || o.From != 4 || o.To != 6 || st.DiagramWhole() {
+			t.Fatalf("the box of a part offers %+v", o)
+		}
+		st.DraftBody = "too much"
+		st, err := c.SelectBlock(st, regionCtx("selectBlock", map[string]any{"from": o.From, "to": o.To}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return st
+	}
+	if st.DiagramOffer() != nil || st.DiagramWhole() {
+		t.Error("no box is open")
+	}
+	st = whole(tapPart(t, c, st, 5, 5, "Database"))
+	if !st.DiagramWhole() || st.DiagramOffer() != nil || st.DraftBody != "too much" {
+		t.Errorf("whole %v, offer %v, typed %q", st.DiagramWhole(), st.DiagramOffer(), st.DraftBody)
+	}
+	st = save(t, c, st, "too much")
+	if cm := st.Comments[0]; cm.FromLine != 4 || cm.ToLine != 6 || cm.IsTextLevel() {
+		t.Errorf("saved as %+v", cm)
+	}
+	st = whole(tapPart(t, c, st, 5, 5, "Database"))
+	if st.ReplyingID != st.Comments[0].ID || st.ReplyDraft != "too much" || st.DraftBody != "" {
+		t.Errorf("replying to %q with %q, draft %q", st.ReplyingID, st.ReplyDraft, st.DraftBody)
+	}
+	// Text beside the diagram offers nothing.
+	if st, err := c.SelectBlock(st, regionCtx("selectBlock", map[string]any{"from": 9, "to": 9})); err != nil || st.DiagramWhole() || st.DiagramOffer() != nil {
+		t.Errorf("a paragraph: whole %v, offer %v (%v)", st.DiagramWhole(), st.DiagramOffer(), err)
+	}
+}
