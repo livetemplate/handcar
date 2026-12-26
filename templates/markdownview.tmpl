@@ -65,7 +65,7 @@
         data-from="{{$bs}}"
         data-to="{{$be}}"
       >{{.HTML}}</div>
-      {{- with index $.OutlineRows $mbkey}}<button type="button" class="outline-row" lvt-on:click="readSection" data-section="{{.Section}}" title="Read this section"><span class="outline-lead{{if .Without}} is-none{{end}}"{{with .Without}} role="note" aria-label="{{.}}" data-note="{{.}}"{{end}}>{{.Lead}}</span><small class="outline-size">{{with .Since}}<span class="toc-since is-{{.}}">{{.}}</span> {{end}}<span role="note" aria-label="{{.Size}}" data-note="{{.Size}}"></span></small></button>{{end -}}
+      {{- with index $.OutlineRows $mbkey}}<button type="button" class="outline-row" lvt-on:click="readSection" data-section="{{.Line}}" title="Read this section"><span class="outline-lead{{if .Without}} is-none{{end}}"{{with .Without}} role="note" aria-label="{{.}}" data-note="{{.}}"{{end}}>{{.Lead}}</span><small class="outline-size">{{with .Since}}<span class="toc-since is-{{.}}">{{.}}</span> {{end}}<span role="note" aria-label="{{.Size}}" data-note="{{.Size}}"></span></small></button>{{end -}}
       {{- template "blockComments" . -}}
       {{- template "blockSuggestions" . -}}
     </div>

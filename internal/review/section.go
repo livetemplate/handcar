@@ -287,7 +287,9 @@ func (c *HandcarController) selectSection(state HandcarState, line int) (Handcar
 		}
 	}
 	state.ShowMoreShortcuts = false
-	state.ReplyingID, state.ReplyDraft = "", ""
+	if strings.TrimSpace(state.ReplyDraft) == "" { // a reply that is being written stays
+		state.ReplyingID, state.ReplyDraft = "", ""
+	}
 	state.pickSection(section)
 	return state, nil
 }

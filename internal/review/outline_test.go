@@ -74,9 +74,9 @@ func outlineText(st HandcarState) string {
 	for _, b := range st.RenderedMarkdown() {
 		key := markdownBlockKey(b.StartLine, b.EndLine)
 		if r, ok := rows[key]; ok {
-			out = append(out, fmt.Sprintf("%s | %s%s | %s", blockText(b), r.Lead, strings.ToUpper(r.Without), r.Size))
+			out = append(out, fmt.Sprintf("%s | %s%s | %s", blockText(string(b.HTML)), r.Lead, strings.ToUpper(r.Without), r.Size))
 		} else if !folds[key] {
-			out = append(out, "open: "+blockText(b))
+			out = append(out, "open: "+blockText(string(b.HTML)))
 		}
 	}
 	return strings.Join(out, "\n")
@@ -91,7 +91,8 @@ func TestOutline_Rows(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := `Plan | We move email, e.g. receipts, to a queue. | 28 words · 84%
+	want := `Words before the first heading. | TEXT BEFORE THE FIRST HEADING | 5 words · 15%
+Plan | We move email, e.g. receipts, to a queue. | 28 words · 84%
 Design | NO TEXT BEFORE ITS FIRST PART | 10 words · 30%
 Parts | STARTS WITH A TABLE | 5 words · 15%
 Flow | STARTS WITH A DIAGRAM | 5 words · 15%
@@ -139,8 +140,8 @@ func TestOutline_Comments(t *testing.T) {
 	if err != nil || read.ShowOutline() || read.ScrollToReadKey != markdownBlockKey(line, line) {
 		t.Errorf("reading it: outline %v, scroll %q (%v)", read.ShowOutline(), read.ScrollToReadKey, err)
 	}
-	if _, err := c.ReadSection(st, regionCtx("readSection", map[string]any{"section": 2})); err == nil {
-		t.Error("a line with no section was taken")
+	if _, err := c.ReadSection(st, regionCtx("readSection", map[string]any{"section": 400})); err == nil {
+		t.Error("a line that is not there was taken")
 	}
 }
 
@@ -181,6 +182,78 @@ func TestOutline_KeepsReadingAndTyping(t *testing.T) {
 	}
 }
 
+func TestOutline_WhatDocumentsHold(t *testing.T) {
+	fence := "```"
+	for name, tc := range map[string]struct{ doc, want string }{
+		"code in a list and in a note": {"# A\n\n1. Install the program:\n\n   " + fence + "sh\n   make\n   " + fence + "\n2. Start it.\n\n# B\n\n> [!NOTE]\n> This deletes data. Be careful.\n>\n> " + fence + "sh\n> rm\n> " + fence + "\n\n# C\n\n" + fence + "\ncode\n" + fence + "\n",
+			"A | STARTS WITH A LIST | 5 words · 50%\nB | This deletes data. | 5 words · 50%\nC | STARTS WITH CODE | 0 words"},
+		"footnotes": {"# A\n\nThis has a source.[^1] And more. It is so[^1].\n\n[^1]: See the long book.\n\n# B\n",
+			"A | This has a source. | 9 words\nB | NO TEXT | 0 words"},
+		"an anchor first": {"# A\n\n<a name=\"a\"></a>\n\nReal text. More.\n\n# B\n\nx\n",
+			"A | Real text. | 3 words · 75%\nB | x | 1 word · 25%"},
+		"no title": {"The deploy drops the database. All must agree.\n\n- one\n\n## A\n\na b\n\n## B\n\nc d\n",
+			"The deploy drops the database. All must agree. | TEXT BEFORE THE FIRST HEADING | 9 words · 69%\nA | a b | 2 words · 15%\nB | c d | 2 words · 15%"},
+		"a heading in HTML": {"<h1 align=\"center\">Tool</h1><p align=\"center\">A small tool. It is fast.</p>\n\n## B\n\nb\n",
+			"Tool A small tool. It is fast. |  | 7 words\nB | b | 1 word · 14%"},
+		"Chinese": {"# A\n\n队列保存工作。它很快。\n\n# B\n\nb c\n",
+			"A | 队列保存工作。 | 9 words · 81%\nB | b c | 2 words · 18%"},
+		"a heading in a quote": {"# A\n\na\n\n> ## Decision\n>\n> Yes.\n\n# B\n",
+			"A | a | 3 words\nopen: Decision Yes.\nB | NO TEXT | 0 words"},
+		"an image": {"# A\n\n![](a.png)\n\n# B\n\n![](a.png) Text here.\n",
+			"A | STARTS WITH AN IMAGE | 0 words\nB | Text here. | 2 words"},
+	} {
+		_, st := outlineReview(t, tc.doc)
+		st.Outline = true
+		if got := outlineText(st); got != tc.want {
+			t.Errorf("%s: got\n%s\nwant\n%s", name, got, tc.want)
+		}
+	}
+}
+
+// What is being written is not lost, and what the reviewer goes to is on screen.
+func TestOutline_NothingIsLost(t *testing.T) {
+	c, st := outlineReview(t, "# A\n\nSome text.\n\n```\ncode\n```\n\n## B\n\nMore.\n")
+	lines := func(st HandcarState, from, to int) HandcarState {
+		t.Helper()
+		st, err := c.SelectBlock(st, regionCtx("selectBlock", map[string]any{"from": from, "to": to}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return st
+	}
+	st = save(t, c, lines(st, 3, 3), "reword this")
+	st = save(t, c, lines(st, 6, 7), "a comment on the closing line of the code")
+	reply := st
+	reply.ReplyingID, reply.ReplyDraft = st.Comments[0].ID, "a long reply"
+	reply, _ = c.ToggleOutline(reply, nil)
+	if reply.OutlineFolds()["MB-3-3"] || !reply.OutlineFolds()["MB-11-11"] {
+		t.Errorf("folded: %v", reply.OutlineFolds())
+	}
+	if got := reply.OutlineRows()["MB-1-1"].Size; got != "3 words · 2 comments" {
+		t.Errorf("the row says %q", got)
+	}
+	if reply = lines(reply, 9, 9); reply.ReplyDraft != "a long reply" || reply.CommentMode != commentModeSection {
+		t.Errorf("a tap on a heading leaves the reply %q", reply.ReplyDraft)
+	}
+
+	// A comment that lost its place gets a new one in the text.
+	moved := st
+	moved.Comments = slices.Clone(st.Comments)
+	moved.Comments[0].AnchorStatus = anchorOutdated
+	moved.Outline = true
+	moved, err := c.ReanchorComment(moved, regionCtx("reanchorComment", map[string]any{"id": st.Comments[0].ID}))
+	if err != nil || moved.ShowOutline() {
+		t.Errorf("picking a new place in the outline: %v (%v)", moved.ShowOutline(), err)
+	}
+
+	// A search hit shows the source, and the Outline still opens from there.
+	hit := st
+	hit.RevealFile = "plan.md"
+	if hit, _ = c.ToggleOutline(hit, nil); !hit.ShowOutline() {
+		t.Error("the outline does not open after a search")
+	}
+}
+
 func TestOutline_NeedsHeadings(t *testing.T) {
 	c, st := outlineReview(t, "# One\n\nText.\n")
 	if st, _ = c.ToggleOutline(st, nil); st.CanOutline() || st.Outline || st.ShowOutline() {
@@ -199,7 +272,7 @@ func TestFirstSentence(t *testing.T) {
 		"It costs approx. 5 euros. More.": "It costs approx. 5 euros.",
 		"The file main.go. is odd. Yes.":  "The file main.go. is odd.",
 		"":                                "",
-		"队列保存工作。它很快。":                     "队列保存工作。它很快。",
+		"队列保存工作。它很快。":                     "队列保存工作。",
 		strings.Repeat("ä", 400):          strings.Repeat("ä", maxLead-1) + "…",
 	} {
 		if got := firstSentence(text); got != want {
@@ -222,8 +295,8 @@ func FuzzOutline(f *testing.F) {
 		rows, folds := st.OutlineRows(), st.OutlineFolds()
 		for _, b := range diff.MarkdownBlocks {
 			key := markdownBlockKey(b.StartLine, b.EndLine)
-			if _, head := rows[key]; head == folds[key] {
-				t.Errorf("%q: block %s is a heading %v and folded %v", doc, key, head, folds[key])
+			if row, ok := rows[key]; ok && (folds[key] || row.Size == "" || strings.Contains(row.Size, "-")) {
+				t.Errorf("%q: block %s has the row %+v, folded %v", doc, key, row, folds[key])
 			}
 		}
 	})

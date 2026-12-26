@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"html"
 	"regexp"
+	"slices"
 	"strings"
 	"unicode"
 
@@ -20,7 +21,7 @@ import (
 
 // OutlineRow is what the Outline says under a heading.
 type OutlineRow struct {
-	Section int    // the heading's line
+	Line    int    // the heading's
 	Lead    string // the first sentence of the section's own text
 	Without string // when it has no sentence: what the section starts with
 	Size    string // "120 words · 14% · 2 comments"
@@ -43,94 +44,137 @@ func (s HandcarState) OutlineRows() map[string]OutlineRow {
 		return nil
 	}
 	sections := sectionsOf(s.CurrentDiff)
-	blocks := s.RenderedMarkdown()
-	comments := map[int]int{} // open ones, by their last line
-	for _, cm := range s.FileComments() {
-		if !cm.Resolved && !cm.AnchorOutdated() {
-			comments[cm.ToLine]++
-		}
-	}
+	comments := s.BlockComments()
 	news := s.SinceLookNotice() != nil
 
 	type sum struct {
-		key         string
-		words, open int
-		first       *gitdiff.MarkdownBlock // of its own text
+		key           string
+		words, open   int
+		lead, without string
+		beside        bool // its text is in the block of its heading, which shows
 	}
 	sums := make([]sum, len(sections))
+	var intro sum // the text before the first heading
+	introLine := 0
 	total, at := 0, -1 // the section that the block is in
-	for i, b := range blocks {
+	for _, b := range s.RenderedMarkdown() {
+		h := string(b.HTML)
+		if strings.Contains(h, "md-frontmatter") || strings.HasPrefix(h, `<div class="footnotes"`) {
+			continue // not text of a section; all footnotes are one block at the end
+		}
+		key := markdownBlockKey(b.StartLine, b.EndLine)
 		head := false
 		for at+1 < len(sections) && sections[at+1].from <= b.EndLine {
 			at++
 			head = true
-			sums[at].key = markdownBlockKey(b.StartLine, b.EndLine)
+			sums[at].key = key
 		}
-		words := 0
-		if h := string(b.HTML); !head && !b.IsDiagram() && !strings.Contains(h, "<pre") && !strings.Contains(h, "md-frontmatter") {
-			words = len(strings.Fields(blockText(b)))
+		if head { // a raw HTML block can hold a heading and text
+			h = htmlHeading.ReplaceAllString(h, " ")
+		}
+		words, open := 0, 0
+		if !b.IsDiagram() {
+			words = wordCount(blockText(h))
 		}
 		total += words
+		for _, cm := range comments[key] {
+			if !head && !cm.Resolved && !cm.AnchorOutdated() {
+				open++
+			}
+		}
+		own := &intro
+		if at >= 0 {
+			own = &sums[at]
+		} else if introLine == 0 {
+			introLine, intro.key = b.StartLine, key
+		}
+		if head {
+			own.beside = words > 0
+		} else if own.lead == "" && own.without == "" {
+			own.lead, own.without = lead(b)
+		}
 		if at < 0 {
-			continue
-		}
-		if !head && sums[at].first == nil && !strings.HasPrefix(string(b.HTML), "<hr") {
-			sums[at].first = &blocks[i]
-		}
-		open := 0
-		for l := b.StartLine; l <= b.EndLine && !head; l++ {
-			open += comments[l]
+			intro.words, intro.open = intro.words+words, intro.open+open
 		}
 		// It counts for the section and for each one that this is a part of.
-		for k, sec := range sections[:at+1] {
-			if b.StartLine <= sec.To || k == at {
+		for k := range at + 1 {
+			if k == at || b.StartLine <= sections[k].To {
 				sums[k].words += words
 				sums[k].open += open
 			}
 		}
 	}
 
-	out := make(map[string]OutlineRow, len(sections))
-	for i, sec := range sections {
-		if sums[i].key == "" {
-			continue
-		}
-		row := OutlineRow{Section: sec.from}
-		row.Lead, row.Without = lead(sums[i].first)
-		if row.Lead == "" && row.Without == "" {
-			row.Without = "No text"
-			if i+1 < len(sections) && sections[i+1].Level > sec.Level {
-				row.Without = "No text before its first part"
-			}
-		}
-		size := []string{count(sums[i].words, "word")}
-		if share := 100 * sums[i].words / max(total, 1); share > 0 && share < 100 {
+	out := make(map[string]OutlineRow, len(sections)+1)
+	add := func(line int, u sum) {
+		size := []string{count(u.words, "word")}
+		if share := 100 * u.words / max(total, 1); share > 0 && share < 100 {
 			size = append(size, fmt.Sprintf("%d%%", share))
 		}
-		if n := sums[i].open; n > 0 {
-			size = append(size, count(n, "comment"))
+		if u.open > 0 {
+			size = append(size, count(u.open, "comment"))
 		}
-		row.Size = strings.Join(size, " · ")
+		row := OutlineRow{Line: line, Lead: u.lead, Without: u.without, Size: strings.Join(size, " · ")}
 		if news {
-			row.Since = s.SinceLookSections[sec.from].State
+			row.Since = s.SinceLookSections[line].State
 		}
-		out[sums[i].key] = row
+		out[u.key] = row
+	}
+	if intro.words > 0 || intro.open > 0 {
+		intro.lead, intro.without = "", "Text before the first heading"
+		add(introLine, intro)
+	}
+	for i, sec := range sections {
+		u := sums[i]
+		switch {
+		case u.key == "":
+			continue
+		case u.beside:
+			u.lead, u.without = "", ""
+		case u.lead == "" && u.without == "":
+			u.without = "No text"
+			if i+1 < len(sections) && sections[i+1].Level > sec.Level {
+				u.without = "No text before its first part"
+			}
+		}
+		add(sec.from, u)
 	}
 	return out
 }
 
 // OutlineFolds is the keys of the blocks that the Outline folds away: all but
-// the headings, and the block that a comment box is open on.
+// those with a row, a heading in a quote or a list, which the contents list goes
+// to, and a block that a comment or a reply is being written on.
 func (s HandcarState) OutlineFolds() map[string]bool {
 	rows := s.OutlineRows()
 	if rows == nil {
 		return nil
 	}
-	box := s.SelectionEndMax()
+	shows := map[string]bool{}
+	for key := range rows {
+		shows[key] = true
+	}
+	if id := s.ReplyingID; id != "" {
+		for key, list := range s.BlockComments() {
+			shows[key] = shows[key] || slices.ContainsFunc(list, func(c Comment) bool { return c.ID == id })
+		}
+		for key, list := range s.BlockSuggestions() {
+			shows[key] = shows[key] || slices.ContainsFunc(list, func(g Suggestion) bool { return g.ID == id })
+		}
+		for key, list := range s.BlockQuestions() {
+			shows[key] = shows[key] || slices.ContainsFunc(list, func(q QuestionCard) bool { return q.ID == id })
+		}
+	}
+	lines := []int{s.SelectionEndMax()}
+	for _, h := range s.CurrentDiff.Headings {
+		if h.Nested {
+			lines = append(lines, h.Line)
+		}
+	}
 	out := map[string]bool{}
 	for _, b := range s.RenderedMarkdown() {
 		key := markdownBlockKey(b.StartLine, b.EndLine)
-		if _, head := rows[key]; !head && (box < b.StartLine || box > b.EndLine) {
+		if !shows[key] && !slices.ContainsFunc(lines, func(l int) bool { return l >= b.StartLine && l <= b.EndLine }) {
 			out[key] = true
 		}
 	}
@@ -139,41 +183,57 @@ func (s HandcarState) OutlineFolds() map[string]bool {
 
 func count(n int, word string) string { return fmt.Sprintf("%d %s%s", n, word, plural(n)) }
 
-// inlineTag is a tag inside a word or beside its full stop; any other ends a word.
 var (
+	htmlHeading = regexp.MustCompile(`(?is)<h[1-6][\s>].*?</h[1-6]>`)
+	// What is not prose of the author: code, and the title that a note or a
+	// warning gets.
+	notProse    = regexp.MustCompile(`(?s)<pre[\s>].*?</pre>|<p class="md-alert-title">.*?</p>`)
+	footnoteRef = regexp.MustCompile(`(?s)<sup id="fnref[^>]*>.*?</sup>`)
+	// inlineTag is a tag inside a word or beside its full stop; any other ends a word.
 	inlineTag = regexp.MustCompile(`</?(?:a|b|code|del|em|i|kbd|mark|small|span|strong|sub|sup)(?:\s[^>]*)?>`)
 	htmlTag   = regexp.MustCompile(`<[^>]*>`)
 )
 
-func blockText(b gitdiff.MarkdownBlock) string {
-	text := htmlTag.ReplaceAllString(inlineTag.ReplaceAllString(string(b.HTML), ""), " ")
-	return strings.Join(strings.Fields(html.UnescapeString(text)), " ")
+func blockText(h string) string {
+	h = notProse.ReplaceAllString(footnoteRef.ReplaceAllString(h, ""), " ")
+	h = htmlTag.ReplaceAllString(inlineTag.ReplaceAllString(h, ""), " ")
+	return strings.Join(strings.Fields(html.UnescapeString(h)), " ")
 }
 
-// lead is the first sentence of a block of text, or what the block is instead.
-func lead(b *gitdiff.MarkdownBlock) (sentence, without string) {
-	if b == nil {
-		return "", ""
-	}
-	h := string(b.HTML)
-	switch {
-	case b.IsDiagram():
-		return "", "Starts with a diagram"
-	case strings.Contains(h, "<table"):
-		return "", "Starts with a table"
-	case strings.HasPrefix(h, "<ul") || strings.HasPrefix(h, "<ol"):
-		return "", "Starts with a list"
-	case strings.Contains(h, "<pre"):
-		return "", "Starts with code"
-	}
-	text := blockText(*b)
-	if text == "" {
-		if strings.Contains(h, "<img") {
-			return "", "Starts with an image"
+// wordCount counts words. Chinese and Japanese have no spaces between theirs, so
+// there each character counts, as a word processor counts them.
+func wordCount(text string) int {
+	n := 0
+	for _, w := range strings.Fields(text) {
+		wide := 0
+		rest := strings.TrimFunc(strings.Map(func(r rune) rune {
+			if unicode.In(r, unicode.Han, unicode.Hiragana, unicode.Katakana) {
+				wide++
+				return ' '
+			}
+			return r
+		}, w), func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsNumber(r) })
+		n += wide
+		if rest != "" { // a dash or a lone full stop is no word
+			n++
 		}
-		return "", ""
 	}
-	return firstSentence(text), ""
+	return n
+}
+
+// lead is the first sentence of a block, or what the block starts with instead.
+// Both are empty when there is nothing to see in it.
+func lead(b gitdiff.MarkdownBlock) (sentence, without string) {
+	h := string(b.HTML)
+	if b.IsDiagram() {
+		return "", "Starts with a diagram"
+	}
+	for _, k := range []struct{ tag, says string }{{"<table", "Starts with a table"}, {"<ul", "Starts with a list"}, {"<ol", "Starts with a list"}, {"<pre", "Starts with code"}, {"<img", "Starts with an image"}} {
+		if i := strings.Index(h, k.tag); i >= 0 && blockText(h[:i]) == "" && (k.tag != "<img" || blockText(h) == "") {
+			return "", k.says
+		}
+	}
+	return firstSentence(blockText(h)), ""
 }
 
 // maxLead bounds a first sentence, in characters.
@@ -182,14 +242,21 @@ const maxLead = 280
 // shortForms end in a period that ends no sentence.
 var shortForms = map[string]bool{"e.g.": true, "i.e.": true, "vs.": true, "cf.": true, "no.": true, "approx.": true, "dr.": true, "mr.": true, "ms.": true, "mrs.": true, "st.": true, "fig.": true}
 
+// initials are "J." and "U.S.".
+var initials = regexp.MustCompile(`^(\p{L}\.)+$`)
+
 func firstSentence(text string) string {
+	if i := strings.IndexAny(text, "。！？"); i >= 0 {
+		text = text[:i+len("。")]
+	}
 	words := strings.Split(text, " ")
 	for i, w := range words {
 		end := strings.TrimRight(w, "\"')]”’*")
 		if end == "" || !strings.ContainsRune(".!?", rune(end[len(end)-1])) || i+1 == len(words) {
 			continue
 		}
-		if shortForms[strings.ToLower(strings.TrimLeft(end, "\"'([“‘"))] || unicode.IsLower([]rune(words[i+1])[0]) {
+		start := strings.TrimLeft(end, "\"'([“‘")
+		if shortForms[strings.ToLower(start)] || initials.MatchString(start) || unicode.IsLower([]rune(words[i+1])[0]) {
 			continue
 		}
 		text = strings.Join(words[:i+1], " ")
@@ -217,11 +284,12 @@ func (c *HandcarController) ToggleOutline(state HandcarState, ctx *livetemplate.
 // ReadSection opens the Preview at a section, from its sentence in the Outline.
 func (c *HandcarController) ReadSection(state HandcarState, ctx *livetemplate.Context) (HandcarState, error) {
 	line := ctx.GetInt("section")
-	if sectionAt(state.CurrentDiff, line, line) == nil {
-		return state, fmt.Errorf("readSection: no section at line %d", line)
+	block, ok := state.blockAt(line)
+	if !ok {
+		return state, fmt.Errorf("readSection: nothing at line %d", line)
 	}
 	state = c.setMarkdownView(state, "rendered")
 	clearScrollTargets(&state)
-	state.ScrollToReadKey = state.viewKeyOfLine(line)
+	state.ScrollToReadKey = markdownBlockKey(block.StartLine, block.EndLine)
 	return state, nil
 }

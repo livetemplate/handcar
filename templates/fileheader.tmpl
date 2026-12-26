@@ -15,7 +15,7 @@
     {{- $raw := or (and $.IsMarkdown $.RawMarkdown) (and $.IsHTML $.RawHTML)}}
     <span class="file-head-view" role="toolbar" aria-label="How this file shows">
       {{- if $previewable}}
-      {{- $outline := and $.Outline $.CanOutline (not $raw)}}
+      {{- $outline := $.ShowOutline}}
       <span class="fh-seg">
         <form method="POST" title="Show the rendered file"><input type="hidden" name="view" value="rendered"><button type="submit" name="{{if $.IsHTML}}setHTMLView{{else}}setMarkdownView{{end}}" class="fh-btn" aria-pressed="{{if not (or $raw $outline)}}true{{else}}false{{end}}">Preview</button></form>
         {{- if $.IsMarkdown}}

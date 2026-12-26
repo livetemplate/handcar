@@ -106,7 +106,7 @@
        has no hover. */}}
   {{- $previewable := or $.IsMarkdown $.IsHTML}}
   {{- $raw := or (and $.IsMarkdown $.RawMarkdown) (and $.IsHTML $.RawHTML)}}
-  {{- $outline := and $.Outline $.CanOutline (not $raw)}}
+  {{- $outline := $.ShowOutline}}
   <form method="POST" title="{{if $previewable}}Show the rendered file{{else}}Only for Markdown and HTML files{{end}}"><input type="hidden" name="view" value="rendered">
     <button
       type="submit"

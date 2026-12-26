@@ -389,6 +389,9 @@ func (c *HandcarController) setMarkdownView(state HandcarState, view string) Han
 		state.ScrollToReadKey = state.LastReadTopKey[state.SelectedFile]
 	}
 	state.RawMarkdown, state.Outline = view == "raw", view == "outline"
+	if view != "raw" && state.Revealing() {
+		state.RevealFile = "" // a search hit showed the source, and this asks for another view
+	}
 	state.MoreMenuOpen = false
 	c.savePrefs(state)
 	return state
