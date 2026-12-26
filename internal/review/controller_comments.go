@@ -635,6 +635,7 @@ func (c *HandcarController) ReanchorComment(state HandcarState, ctx *livetemplat
 	state.DraftBody = cm.Body
 	state.ReanchorCommentID = cm.ID
 	state.EditingCommentID = ""
+	state.Outline = false // the new place can be in any of the text
 	clearUndo(&state)
 	closeFullViews(&state)
 	return state, nil

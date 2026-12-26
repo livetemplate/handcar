@@ -47,11 +47,8 @@ func toBuild(t *testing.T, e *execRun) string {
 // cookies, as a second phone would.
 func openOnDevice(t *testing.T, e *execRun, address string) (*runningPrereview, func() string) {
 	t.Helper()
-	allocCtx, allocCancel := chromedp.NewExecAllocator(context.Background(), append(chromedp.DefaultExecAllocatorOptions[:],
-		chromedp.ExecPath(findChromium(t)), chromedp.Flag("headless", true), chromedp.Flag("disable-gpu", true),
-		chromedp.Flag("no-sandbox", true), chromedp.WindowSize(390, 844))...)
-	ctx, cancel := chromedp.NewContext(allocCtx)
-	t.Cleanup(func() { cancel(); allocCancel() })
+	ctx, cancel := startChrome(t, context.Background(), findChromium(t), 390, 844)
+	t.Cleanup(cancel)
 	p := &runningPrereview{t: t, url: address, repo: filepath.Join(e.runs, e.id), binary: e.binary, stderr: newBytesBuf(), ctx: ctx}
 	page := captureDiag(t, p)
 	statuses := wsHandshakes(t, ctx)

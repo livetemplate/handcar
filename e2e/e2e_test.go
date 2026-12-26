@@ -15,6 +15,7 @@ import (
 	"bytes"
 	"context"
 	stdcsv "encoding/csv"
+	"errors"
 	"fmt"
 	"image"
 	"image/color"
@@ -348,17 +349,7 @@ func TestE2E_FileListAndDiff(t *testing.T) {
 
 	// Chromedp setup: headless chromium with desktop viewport (above the
 	// 900px breakpoint so the file-drawer renders as a permanent sidebar).
-	allocOpts := append(chromedp.DefaultExecAllocatorOptions[:],
-		chromedp.ExecPath(chromium),
-		chromedp.Flag("headless", true),
-		chromedp.Flag("disable-gpu", true),
-		chromedp.Flag("no-sandbox", true),
-		chromedp.WindowSize(1200, 800),
-	)
-	allocCtx, allocCancel := chromedp.NewExecAllocator(context.Background(), allocOpts...)
-	defer allocCancel()
-
-	ctx, cancel := chromedp.NewContext(allocCtx)
+	ctx, cancel := startChrome(t, context.Background(), chromium, 1200, 800)
 	defer cancel()
 
 	var consoleLines []string
@@ -385,6 +376,7 @@ func TestE2E_FileListAndDiff(t *testing.T) {
 		chromedp.EmulateViewport(1200, 800),
 		chromedp.Navigate(url),
 		chromedp.WaitVisible(`#files-drawer button.file-btn`, chromedp.ByQuery),
+		chromedp.Poll(pageLive, nil), // a click before that does nothing, or hangs
 		chromedp.Evaluate(`document.querySelectorAll('#files-drawer button.file-btn').length`, &fileButtons),
 		chromedp.OuterHTML(`body`, &bodyText, chromedp.ByQuery),
 	); err != nil {
@@ -480,6 +472,40 @@ func bootChromeAgainstPrereview(t *testing.T, viewportW, viewportH int, extraArg
 	return bootChromeAgainstRepo(t, setupFixtureRepo(t), viewportW, viewportH, extraArgs...)
 }
 
+// startChrome starts a browser with one empty tab. On a small machine Chrome now
+// and then stops or hangs before it opens the tab, so it is tried a second time.
+// Nothing of handcar is loaded yet: this hides no failure of the page.
+func startChrome(t *testing.T, parent context.Context, chromium string, w, h int) (context.Context, context.CancelFunc) {
+	t.Helper()
+	for try := 1; ; try++ {
+		allocCtx, allocCancel := chromedp.NewExecAllocator(parent, append(chromedp.DefaultExecAllocatorOptions[:],
+			chromedp.ExecPath(chromium),
+			chromedp.Flag("headless", true),
+			chromedp.Flag("disable-gpu", true),
+			chromedp.Flag("no-sandbox", true),
+			chromedp.WindowSize(w, h),
+		)...)
+		ctx, cancel := chromedp.NewContext(allocCtx)
+		stop := func() { cancel(); allocCancel() }
+		started := make(chan error, 1)
+		go func() { started <- chromedp.Run(ctx) }()
+		var err error
+		select {
+		case err = <-started:
+		case <-time.After(30 * time.Second):
+			err = errors.New("no tab after 30 seconds")
+		}
+		if err == nil {
+			return ctx, stop
+		}
+		allocCancel() // first: cancel waits for a browser that can be stuck
+		if try == 2 {
+			t.Fatalf("Chrome did not start, twice: %v", err)
+		}
+		t.Logf("Chrome did not start, trying again: %v", err)
+	}
+}
+
 // bootChromeAgainstRepo is the underlying helper that boots handcar
 // against a caller-supplied repo path. Pass the result of
 // setupFixtureRepo (working-tree mutations) or setupFixtureRepoClean
@@ -497,19 +523,14 @@ func bootChromeAgainstRepoStdout(t *testing.T, repo string, viewportW, viewportH
 	binary := prereviewBinary(t)
 	url, store, srv, stderr := startPrereviewStdout(t, binary, repo, afterPreamble, extraArgs...)
 
-	allocOpts := append(chromedp.DefaultExecAllocatorOptions[:],
-		chromedp.ExecPath(chromium),
-		chromedp.Flag("headless", true),
-		chromedp.Flag("disable-gpu", true),
-		chromedp.Flag("no-sandbox", true),
-		chromedp.WindowSize(viewportW, viewportH),
-	)
-	allocCtx, allocCancel := chromedp.NewExecAllocator(context.Background(), allocOpts...)
-	ctx, cancel := chromedp.NewContext(allocCtx)
+	// A wait for something that never comes ends here, and fails its own test. It
+	// used to hold the suite until the limit of the whole run.
+	limit, limitCancel := context.WithTimeout(context.Background(), 5*time.Minute)
+	ctx, cancel := startChrome(t, limit, chromium, viewportW, viewportH)
 
 	t.Cleanup(func() {
 		cancel()
-		allocCancel()
+		limitCancel()
 		_ = srv.Process.Kill()
 		_, _ = srv.Process.Wait()
 	})
@@ -1291,7 +1312,7 @@ func TestE2E_DesktopReadingSurface(t *testing.T) {
 
 	var codeFam string
 	if err := chromedp.Run(p.ctx,
-		chromedp.Click(`.file-head-view .fh-seg button[aria-pressed="false"]`, chromedp.ByQuery),
+		chromedp.Click(`.file-head-view .fh-seg form:last-child button`, chromedp.ByQuery),
 		chromedp.WaitVisible(`.code .line`, chromedp.ByQuery),
 		chromedp.Evaluate(`getComputedStyle(document.querySelector('.code .content')).fontFamily`, &codeFam),
 	); err != nil {
@@ -2680,7 +2701,7 @@ func TestE2E_MarkdownRenderAndComment(t *testing.T) {
 	var rawLineBtns int
 	var rawHasComment bool
 	if err := chromedp.Run(p.ctx,
-		chromedp.Click(`.file-head-view .fh-seg button[aria-pressed="false"]`, chromedp.ByQuery),
+		chromedp.Click(`.file-head-view .fh-seg form:last-child button`, chromedp.ByQuery),
 		chromedp.Sleep(350*time.Millisecond),
 		chromedp.Evaluate(`!!document.querySelector('.md-view')`, &rawHasMdView),
 		chromedp.Evaluate(`document.querySelectorAll('.code .line').length`, &rawLineBtns),
@@ -2701,7 +2722,7 @@ func TestE2E_MarkdownRenderAndComment(t *testing.T) {
 	// Toggle back to rendered: comment shows under its block again.
 	var backHasMdView, backHasComment bool
 	if err := chromedp.Run(p.ctx,
-		chromedp.Click(`.file-head-view .fh-seg button[aria-pressed="false"]`, chromedp.ByQuery),
+		chromedp.Click(`.file-head-view .fh-seg form:first-child button`, chromedp.ByQuery),
 		chromedp.WaitVisible(`.md-view`, chromedp.ByQuery),
 		chromedp.Evaluate(`!!document.querySelector('.md-view')`, &backHasMdView),
 		chromedp.Evaluate(`!!document.querySelector('.md-block .inline-comment')`, &backHasComment),
@@ -2819,7 +2840,7 @@ func TestE2E_MarkdownPerRowComment(t *testing.T) {
 	// Round-trip to raw line view: the comment shows on line 15.
 	var rawHasComment bool
 	if err := chromedp.Run(p.ctx,
-		chromedp.Click(`.file-head-view .fh-seg button[aria-pressed="false"]`, chromedp.ByQuery),
+		chromedp.Click(`.file-head-view .fh-seg form:last-child button`, chromedp.ByQuery),
 		chromedp.Sleep(350*time.Millisecond),
 		chromedp.Evaluate(`!!document.querySelector('.code .inline-comment')`, &rawHasComment),
 	); err != nil {
@@ -2834,7 +2855,7 @@ func TestE2E_MarkdownPerRowComment(t *testing.T) {
 	// proving per-row anchoring rather than whole-table.
 	var underRowD bool
 	if err := chromedp.Run(p.ctx,
-		chromedp.Click(`.file-head-view .fh-seg button[aria-pressed="false"]`, chromedp.ByQuery),
+		chromedp.Click(`.file-head-view .fh-seg form:first-child button`, chromedp.ByQuery),
 		chromedp.WaitVisible(`.md-view`, chromedp.ByQuery),
 		chromedp.Evaluate(`(()=>{const b=[...document.querySelectorAll('.md-block')].find(x=>x.querySelector('.inline-comment')); return b?b.textContent.includes('authrow EDITED'):false;})()`, &underRowD),
 	); err != nil {

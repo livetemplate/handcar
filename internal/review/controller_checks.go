@@ -240,6 +240,7 @@ func (c *HandcarController) showDiff(state *HandcarState, diff *gitdiff.FileDiff
 	state.CurrentDiff = diff
 	c.syncEditing(state)
 	c.applyChecks(state)
+	c.applyOutline(state)
 }
 
 // showHistoricalDiff shows a read-only past version. Checks don't run there: the
@@ -247,6 +248,7 @@ func (c *HandcarController) showDiff(state *HandcarState, diff *gitdiff.FileDiff
 func (c *HandcarController) showHistoricalDiff(state *HandcarState, diff *gitdiff.FileDiff) {
 	state.CurrentDiff = diff
 	state.Checks = nil
+	c.applyOutline(state)
 	state.EditIDs, state.EditTexts, state.EditChanges = nil, nil, nil // Editing stays on and resumes on the live file
 }
 

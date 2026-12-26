@@ -303,8 +303,15 @@ type HandcarController struct {
 
 type cachedDiff struct {
 	diff  *gitdiff.FileDiff
-	mtime time.Time // working-tree file mtime when this was cached
+	mtime time.Time // working-tree file mtime from before it was read
+	// settled: the file was not just written when it was read. A second write in the
+	// same tick of the file system's clock has the same mtime (git's index has the
+	// same problem), so a diff that is not settled is read again.
+	settled bool
 }
+
+// mtimeTick is longer than one tick of a file system's clock.
+const mtimeTick = 50 * time.Millisecond
 
 // loadDiffCached returns the highlighted FileDiff for (base, path), reusing
 // a previously-parsed copy when the working-tree file's mtime hasn't
@@ -314,7 +321,7 @@ func (c *HandcarController) loadDiffCached(base, path string) (*gitdiff.FileDiff
 	curMtime := fileMtime(filepath.Join(c.RepoPath, path))
 	if v, ok := c.diffCache.Load(key); ok {
 		cd := v.(cachedDiff)
-		if cd.mtime.Equal(curMtime) {
+		if cd.settled && cd.mtime.Equal(curMtime) {
 			return cd.diff, nil
 		}
 	}
@@ -346,6 +353,7 @@ func (c *HandcarController) effectiveBase(state *HandcarState) string {
 func (c *HandcarController) loadDiffFresh(base, path string) (*gitdiff.FileDiff, error) {
 	var diff *gitdiff.FileDiff
 	var err error
+	mtime, now := fileMtime(filepath.Join(c.RepoPath, path)), time.Now()
 	if c.NoGit {
 		diff, err = gitdiff.LoadDiffNoGit(c.RepoPath, path)
 	} else {
@@ -354,7 +362,7 @@ func (c *HandcarController) loadDiffFresh(base, path string) (*gitdiff.FileDiff,
 	if err != nil {
 		return nil, err
 	}
-	c.diffCache.Store(base+"\t"+path, cachedDiff{diff: diff, mtime: fileMtime(filepath.Join(c.RepoPath, path))})
+	c.diffCache.Store(base+"\t"+path, cachedDiff{diff: diff, mtime: mtime, settled: now.Sub(mtime) > mtimeTick})
 	return diff, nil
 }
 
@@ -719,6 +727,7 @@ func (c *HandcarController) Mount(state HandcarState, ctx *livetemplate.Context)
 	// it) is when the file list is rebuilt, so it's when that pass reruns.
 	c.applyReviewChecks(&state)
 	c.applyLibrary(&state)
+	c.settleOutline(&state)
 	state.noteNav()
 	return state, nil
 }

@@ -157,6 +157,7 @@ func (c *HandcarController) openFile(state *HandcarState, path string, diff *git
 	state.RevealSelectedFile = true // the file list scrolls to it (SelectFile clears it)
 	c.showDiff(state, diff)
 	state.LiveView = false
+	c.settleOutline(state)
 	c.recordLook(state)
 }
 

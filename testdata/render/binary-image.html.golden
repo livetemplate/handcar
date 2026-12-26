@@ -101,6 +101,10 @@
     lvt-key="v"
     lvt-mod:skip-when-typing
   ></span><span
+    lvt-on:window:keydown="toggleOutline"
+    lvt-key="o"
+    lvt-mod:skip-when-typing
+  ></span><span
     lvt-on:window:keydown="markUnread"
     lvt-key="u"
     lvt-mod:skip-when-typing
@@ -976,6 +980,7 @@
     <div class="kbd-row"><dt><kbd>Alt &#43; ↑  Alt &#43; ↓</kbd></dt><dd>In the editor: move the line up, down</dd></div>
     <div class="kbd-row"><dt><kbd>⌘/Ctrl &#43; B  I  E  K</kbd></dt><dd>In the editor, Markdown: bold, italic, code, link</dd></div>
     <div class="kbd-row"><dt><kbd>v</kbd></dt><dd>Switch a Markdown or HTML file between Preview and Raw</dd></div>
+    <div class="kbd-row"><dt><kbd>o</kbd></dt><dd>Outline: a Markdown file&#39;s headings and first sentences</dd></div>
     <div class="kbd-row"><dt><kbd>u</kbd></dt><dd>Mark this file unread</dd></div>
     <div class="kbd-row"><dt><kbd>.</kbd></dt><dd>Focus mode (hide side columns)</dd></div>
     <div class="kbd-row"><dt><kbd>?</kbd></dt><dd>Keyboard shortcuts</dd></div>

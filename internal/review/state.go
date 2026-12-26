@@ -820,6 +820,25 @@ type HandcarState struct {
 	// see the source lines. Non-Markdown files ignore this.
 	RawMarkdown bool `json:"raw_markdown"`
 
+	// Outline shows a Markdown document's headings and first sentences only
+	// (outline.go). It is for this visit, not a preference: a document opens to be
+	// read.
+	Outline bool `json:"outline" lvt:"persist"`
+	// OutlineEditing: the outline shows as a list to edit (outlineedit.go).
+	OutlineEditing bool `json:"outline_editing" lvt:"persist"`
+	// OutlineSaid is the agent's line for each section of the open document, by
+	// the line of its heading, and OutlineEdit the reviewer's outline of it. Both
+	// are read from the store; OutlineSeen and OutlineEditSeen are the
+	// fingerprints of their files. OutlineBehind: the agent was asked to change the
+	// document, and it has another text on disk than on the page.
+	OutlineSaid     map[int]OutlineSaid `json:"outline_said"`
+	OutlineEdit     *OutlineEdit        `json:"outline_edit"`
+	OutlineSeen     string              `json:"outline_seen"`
+	OutlineEditSeen string              `json:"outline_edit_seen"`
+	OutlineBehind   bool                `json:"outline_behind"`
+	OutlineQueued   bool                `json:"outline_queued"` // the agent has the request
+	OutlineDone     bool                `json:"outline_done"`   // it marked it done
+
 	// RawHTML is the .html/.htm equivalent of RawMarkdown: when true the
 	// viewer shows the syntax-highlighted source instead of the
 	// sandboxed-iframe preview. Durable per-user view pref (uiprefs.go).

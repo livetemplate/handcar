@@ -258,7 +258,10 @@ func (s HandcarState) blockAt(line int) (gitdiff.MarkdownBlock, bool) {
 // its heading. A section is one conversation, so with an open comment on it
 // this opens that thread, with what the reviewer typed so far.
 func (c *HandcarController) SelectSection(state HandcarState, ctx *livetemplate.Context) (HandcarState, error) {
-	line := ctx.GetInt("section") // not "line": data-line is a row of code to the page
+	return c.selectSection(state, ctx.GetInt("section")) // not "line": data-line is a row of code to the page
+}
+
+func (c *HandcarController) selectSection(state HandcarState, line int) (HandcarState, error) {
 	section := sectionAt(state.CurrentDiff, line, line)
 	block, ok := state.blockAt(line)
 	if section == nil || !ok {
@@ -284,7 +287,9 @@ func (c *HandcarController) SelectSection(state HandcarState, ctx *livetemplate.
 		}
 	}
 	state.ShowMoreShortcuts = false
-	state.ReplyingID, state.ReplyDraft = "", ""
+	if strings.TrimSpace(state.ReplyDraft) == "" { // a reply that is being written stays
+		state.ReplyingID, state.ReplyDraft = "", ""
+	}
 	state.pickSection(section)
 	return state, nil
 }
@@ -368,7 +373,7 @@ type ContentsEntry struct {
 // ContentsList is RenderedHeadings with what each entry's comment button needs.
 func (s HandcarState) ContentsList() []ContentsEntry {
 	heads := s.RenderedHeadings()
-	if len(heads) == 0 {
+	if len(heads) == 0 || s.ShowOutline() { // the Outline has the same headings, with more
 		return nil
 	}
 	free := map[int]bool{} // lines of sections that no entry has taken

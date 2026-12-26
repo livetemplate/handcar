@@ -77,6 +77,13 @@ batch and exits on the terminating `end` event — otherwise just re-read
 `handcar comments --json`. A `files_changed` event in that stream means the
 reviewer edited or restored the listed files on disk: re-read them before editing.
 
+If a comment is marked `"request":"outline"`, say in one line what each section that
+it names says, with `handcar outline --out <STORE>` and the JSON in its body. Do not
+edit the document. If it is marked `"request":"restructure"`, edit the document
+directly until it matches the outline in the body: the same headings, in the same
+order, with every fact that the reviewer did not cut. handcar compares the headings
+when you mark the comment done.
+
 If a comment asks for a walkthrough of the whole change (marked
 `"request":"explain"`), do not edit files and do not suggest edits. Answer with:
 

@@ -375,15 +375,26 @@ func (c *HandcarController) ToggleSuggestions(state HandcarState, ctx *livetempl
 	return state, nil
 }
 
-// SetMarkdownView is the idempotent setter behind Preview and Raw (the file
-// header, and the ⋯ menu on a phone). Reads form field `view`; anything other
-// than "raw" resolves to rendered. Clicking the one already on is a no-op for
+// SetMarkdownView is the idempotent setter behind Preview, Outline and Raw (the
+// file header, and the ⋯ menu on a phone). Reads form field `view`; anything other
+// than "raw" and "outline" resolves to rendered. Clicking the one already on is a no-op for
 // state: the value is the final mode, not a flip.
 func (c *HandcarController) SetMarkdownView(state HandcarState, ctx *livetemplate.Context) (HandcarState, error) {
-	state.RawMarkdown = ctx.GetString("view") == "raw"
+	return c.setMarkdownView(state, ctx.GetString("view")), nil
+}
+
+func (c *HandcarController) setMarkdownView(state HandcarState, view string) HandcarState {
+	if state.ShowOutline() && view != "outline" {
+		// Back to where the reviewer was reading.
+		state.ScrollToReadKey = state.LastReadTopKey[state.SelectedFile]
+	}
+	state.RawMarkdown, state.Outline = view == "raw", view == "outline"
+	if view != "raw" && state.Revealing() {
+		state.RevealFile = "" // a search hit showed the source, and this asks for another view
+	}
 	state.MoreMenuOpen = false
 	c.savePrefs(state)
-	return state, nil
+	return state
 }
 
 // ToggleRawView switches the open Markdown or HTML file between Preview and
@@ -391,7 +402,7 @@ func (c *HandcarController) SetMarkdownView(state HandcarState, ctx *livetemplat
 func (c *HandcarController) ToggleRawView(state HandcarState, ctx *livetemplate.Context) (HandcarState, error) {
 	switch {
 	case state.IsMarkdown():
-		state.RawMarkdown = !state.RawMarkdown
+		state.RawMarkdown, state.Outline = !state.RawMarkdown, false
 	case state.IsHTML():
 		state.RawHTML = !state.RawHTML
 	default:
@@ -530,6 +541,7 @@ func (c *HandcarController) selectFileForJump(state HandcarState, file string) (
 	}
 	closeFullViews(&state)
 	state.LiveView = false
+	state.Outline = false // it folds away what the jump goes to
 	clearScrollTargets(&state)
 	return state, nil
 }

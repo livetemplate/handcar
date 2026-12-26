@@ -10,7 +10,7 @@
          can be commented on in Preview too — not just the raw/code view. Columns
          don't apply (rendered text != source), so it anchors line-level with the
          phrase quoted. */ -}}
-  <div class="md-view" data-key="md-{{.Path}}" lvt-spy="h1, h2, h3"
+  <div class="md-view{{if $.ShowOutline}} is-outline{{end}}" data-key="md-{{.Path}}" lvt-spy="h1, h2, h3"
        lvt-fx:text-select="selectText" data-surface="block" lvt-x:diagram="selectDiagramPart">
     {{- range $.RenderedMarkdown -}}
     {{$bs := .StartLine}}{{$be := .EndLine}}{{$mbkey := printf "MB-%d-%d" $bs $be -}}
@@ -24,6 +24,7 @@
     {{- if index $.SinceBlocks $mbkey}} md-since{{end -}}
     {{- if $mbstatus}} md-{{$mbstatus}}{{end -}}
     {{- if index $.RowToggled $mbkey}} row-toggled{{end -}}
+    {{- if index $.OutlineFolds $mbkey}} outline-fold{{end -}}
     "
          data-key="{{$mbkey}}"
          {{- with index $.DiagramMarks $mbkey}} data-diagram-marks="{{.}}" data-diagram-picked="{{if eq $mbkey $.DiagramPickedIn}}{{$.DiagramPicked}}{{end}}"{{end}}
@@ -64,6 +65,7 @@
         data-from="{{$bs}}"
         data-to="{{$be}}"
       >{{.HTML}}</div>
+      {{- with index $.OutlineRows $mbkey}}<button type="button" class="outline-row" lvt-on:click="readSection" data-section="{{.Line}}" title="Read this section"><span class="outline-lead{{if .Without}} is-none{{end}}"{{with .Without}} role="note" aria-label="{{.}}" data-note="{{.}}"{{end}}>{{.Lead}}</span><small class="outline-size">{{if .Stale}}<span class="toc-since" title="The text changed after your agent wrote this line">out of date</span> {{end}}{{with .Since}}<span class="toc-since is-{{.}}">{{.}}</span> {{end}}<span role="note" aria-label="{{.Size}}" data-note="{{.Size}}"></span></small></button>{{end -}}
       {{- template "blockComments" . -}}
       {{- template "blockSuggestions" . -}}
     </div>

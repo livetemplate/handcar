@@ -69,20 +69,14 @@ func parents(all []*SectionRef) []int {
 	return out
 }
 
-// compareSections says what happened to a document, or returns nil when it has
-// no sections to compare.
-func compareSections(before, after string) *sinceSections {
-	oldLines, newLines := splitLines(before), splitLines(after)
-	was, now := sectionsOf(textDiff(before)), sectionsOf(textDiff(after))
-	if len(was) == 0 || len(now) == 0 {
-		return nil
-	}
+// pairSections finds each section of a document in a later text of it. to[i] is
+// the place in now of was[i], from[k] the place in was of now[k], and -1 is none.
+func pairSections(was, now []*SectionRef) (to, from []int) {
 	at := make(map[*SectionRef]int, len(now))
 	for i, s := range now {
 		at[s] = i
 	}
-	to := make([]int, len(was))   // old → new, or -1
-	from := make([]int, len(now)) // new → old, or -1
+	to, from = make([]int, len(was)), make([]int, len(now))
 	for i := range from {
 		from[i] = -1
 	}
@@ -147,19 +141,21 @@ func compareSections(before, after string) *sinceSections {
 			to[i], from[at[n]] = at[n], i
 		}
 	}
+	return to, from
+}
+
+// compareSections says what happened to a document, or returns nil when it has
+// no sections to compare.
+func compareSections(before, after string) *sinceSections {
+	oldLines, newLines := splitLines(before), splitLines(after)
+	was, now := sectionsOf(textDiff(before)), sectionsOf(textDiff(after))
+	if len(was) == 0 || len(now) == 0 {
+		return nil
+	}
+	to, from := pairSections(was, now)
+	oldUp, newUp := parents(was), parents(now)
 
 	out := &sinceSections{sections: map[int]SinceSection{}}
-	// Between the headings: the text before the first one, then each section's own.
-	text := func(lines []string, all []*SectionRef, i int) (int, []string) {
-		start, end := 0, len(lines)
-		if i >= 0 {
-			start = all[i].from - 1
-		}
-		if i+1 < len(all) {
-			end = all[i+1].from - 1
-		}
-		return start, lines[start:end]
-	}
 	// compare notes what changed in one text, and says whether anything did and
 	// whether it only lost lines: then no line of it can be marked.
 	compare := func(oldText, newText []string, start int) (changed, cut bool) {
@@ -170,19 +166,19 @@ func compareSections(before, after string) *sinceSections {
 		out.removed += removed
 		return len(added)+removed > 0, len(added) == 0 && removed > 0
 	}
-	_, oldIntro := text(oldLines, was, -1)
-	_, newIntro := text(newLines, now, -1)
+	_, oldIntro := ownText(oldLines, was, -1)
+	_, newIntro := ownText(newLines, now, -1)
 	_, out.cut = compare(oldIntro, newIntro, 0)
 	notes := make([][]string, len(now))
 	for i, s := range now {
-		start, own := text(newLines, now, i)
+		start, own := ownText(newLines, now, i)
 		if from[i] < 0 {
 			compare(nil, own, start)
 			out.sections[s.from] = SinceSection{State: sinceNew}
 			continue
 		}
 		o := was[from[i]]
-		_, oldOwn := text(oldLines, was, from[i])
+		_, oldOwn := ownText(oldLines, was, from[i])
 		changed, cut := compare(oldOwn, own, start)
 		if o.Heading != s.Heading {
 			notes[i] = append(notes[i], fmt.Sprintf("Was called “%s”", o.Heading))
@@ -197,7 +193,7 @@ func compareSections(before, after string) *sinceSections {
 	}
 	for i, s := range was {
 		if to[i] < 0 {
-			_, own := text(oldLines, was, i)
+			_, own := ownText(oldLines, was, i)
 			compare(own, nil, 0)
 			if up := oldUp[i]; up < 0 || to[up] >= 0 { // else it went with the one above it
 				out.gone = append(out.gone, s.Heading)

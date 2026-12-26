@@ -92,6 +92,7 @@ var keyBindings = []KeyBinding{
 	{Keys: []string{"Alt+ArrowUp", "Alt+ArrowDown"}, Display: "Alt + ↑  Alt + ↓", Label: "In the editor: move the line up, down", OwnerOnly: true},
 	{Keys: []string{"Mod+b", "Mod+i", "Mod+e", "Mod+k"}, Display: "⌘/Ctrl + B  I  E  K", Label: "In the editor, Markdown: bold, italic, code, link", OwnerOnly: true},
 	{Keys: []string{"v"}, Display: "v", Action: "toggleRawView", Label: "Switch a Markdown or HTML file between Preview and Raw"},
+	{Keys: []string{"o"}, Display: "o", Action: "toggleOutline", Label: "Outline: a Markdown file's headings and first sentences"},
 	{Keys: []string{"u"}, Display: "u", Action: "markUnread", Label: "Mark this file unread"},
 	{Keys: []string{"q"}, Display: "q", Action: "toggleAgentPause", Label: "Pause / resume the agent queue", StreamOnly: true},
 	// D for Done. The page takes the chord from the browser's bookmark key only

@@ -71,6 +71,35 @@ heading itself, and then **Whole section**. The comment stays with its section w
 agent moves or changes it. When the section is gone, the comment is marked **outdated** and
 your agent leaves it alone. A number in the list shows the sections with open comments.
 
+**See the shape of a document.** Press **Outline** in the file's header, or
+<kbd>o</kbd>. On a phone it is in the ⋯ menu. The Outline shows only the headings. Under each
+one is the first sentence of its text and the length of the section, for example
+"320 words · 18%". It says so when a section starts with a table, a list or a diagram, or
+has no text of its own.
+
+In the Outline, tap a heading to comment on its whole section, for example "move this up".
+Tap the sentence to read that section in the Preview. A section also shows how many open
+comments are inside it, and whether it is *new*, *moved* or *changed* since you last looked.
+
+**Change the shape of a document from its outline.** With an agent in the review, a bar
+above the Outline offers two buttons:
+
+1. **Ask your agent to write the lines** gives you one line for each section: what it says. A
+   line reads *out of date* when the text of its section changed after it.
+2. **Edit the outline** turns the lines into text fields. Change them to what the document
+   must say. You can also rewrite a heading, move a section up or down, join it to the one
+   above, cut it, or add one. A section moves with its parts.
+
+The document does not change while you edit, and your edits are saved as you type. Press
+**Ask your agent to make the document match** to send them as one request. When the agent is
+done, refresh the page. handcar compares the headings, their levels and their order with
+your outline and lists what does not match. **Ask again** sends the same request with that
+list. Once all of it matches, later changes are not compared any more. handcar cannot tell whether a rewritten section says what you asked, so read those: they are marked
+*changed*. To take it all back, restore the version before it from **Versions**.
+
+Your outline stays with the review. It is not part of the library, and a person with a share
+link can read the Outline but not edit it.
+
 **The file's header holds its view controls.** On a desktop they share one row
 with the file's actions, and the row shows only the controls that work on that kind
 of file:
@@ -78,7 +107,7 @@ of file:
 | File | Controls |
 |---|---|
 | Code and other text | **Diff**, **Whitespace** |
-| Markdown | **Preview \| Raw**, **Diff**, **Whitespace** |
+| Markdown | **Preview \| Outline \| Raw**, **Diff**, **Whitespace** |
 | HTML | **Preview \| Raw**, **Diff**, **Whitespace**, **Annotate**, **Boxes** |
 | Image | **Annotate** |
 

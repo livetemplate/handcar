@@ -820,6 +820,51 @@ for the document in the same folder: a configuration, a script, an example.
   the system changed or the diagram is wrong.
 - Approving the document does not approve an added file.
 
+## The reviewer's outline (`handcar outline`, #353)
+
+The Outline view shows a Markdown document as its headings, with one line for each: what
+the section says. The reviewer edits that outline to say what the document must say. Two
+requests come from it, each a `kind=file` comment with everything in its body.
+
+**`"request":"outline"`** asks for the lines. Read the sections that it names, and send one
+line for each. Do not edit the document.
+
+```bash
+handcar outline --out "<STORE>" <<'JSON'
+{"file":"docs/plan.md","sections":[
+  {"line":1,"says":"Email moves to a queue, so the user does not wait."},
+  {"line":19,"says":"The queue can fill up when the workers are slow."}
+]}
+JSON
+```
+
+- `line` is the line of the heading. Read the file for it, do not guess.
+- Say what the section tells the reader, not what it is about: "Two servers are enough",
+  not "Costs".
+- At most 240 characters. Shorter is better: the reviewer reads all lines at once.
+
+**`"request":"restructure"`** asks you to make the document match the outline that the
+reviewer edited. The body lists each change (move, a new heading, rewrite, join, cut, add,
+bring back) with the line of its section, and then the whole outline in order. Read the
+document before you edit: the line numbers are those from before your first change.
+
+1. Edit the document directly, in one pass. These are not suggestions.
+2. Use each heading exactly as the outline has it, in its order. handcar compares the
+   headings when you are done and shows the reviewer what does not match.
+3. Move a section with its text and its parts. When you join two, say nothing twice.
+4. A line is the point of a section, not its text. For "Rewrite", open the section with
+   that point in your own words, and keep its other facts under it.
+5. Then read the document from the start. Correct links to a heading that changed, and
+   sentences such as "as we saw above" that a move made wrong. If a heading does not fit
+   its section any more, keep it and say so in your reply.
+6. Lose no fact that the reviewer did not cut. If one has no place any more, say so in
+   your reply.
+7. A request that starts with "does not match the reviewer's outline yet" is the same
+   request again, with what handcar found. Put that right, and leave what is done.
+8. Send new lines with `handcar outline` for the sections whose text changed. Where the
+   reviewer wrote the line and it is true, send theirs. Then `done` the request and
+   `reply` with what you did.
+
 ## Walkthroughs (`handcar explain`, #115)
 
 The reviewer can ask you to **walk them through the whole change** ("Explain this
