@@ -7,7 +7,6 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"sync/atomic"
 	"testing"
 	"time"
 
@@ -63,17 +62,9 @@ func remount(t *testing.T, c *HandcarController, st HandcarState) HandcarState {
 	return st
 }
 
-var planWrites atomic.Int64
-
 func writePlan(t *testing.T, c *HandcarController, text string) {
 	t.Helper()
-	path := filepath.Join(c.RepoPath, "plan.md")
-	if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	// Diffs are cached by this time, and a test can write twice in one tick of it.
-	at := time.Now().Add(time.Duration(planWrites.Add(1)) * time.Second)
-	if err := os.Chtimes(path, at, at); err != nil {
+	if err := os.WriteFile(filepath.Join(c.RepoPath, "plan.md"), []byte(text), 0o644); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -371,7 +362,7 @@ func TestOutlineMatch(t *testing.T) {
 		"not cut":               {cut, before, 3, "“B” is still in the document."},
 		"one is missing":        {start, "# P\n\np\n\n## A\n\na\n\n## B\n\nb\n", 3, "“C” is not in the document."},
 	} {
-		m := matchOutline(tc.items, read(tc.now))
+		m := matchOutline(&OutlineEdit{Items: tc.items}, read(tc.now))
 		if got := strings.Join(m.notes, " "); m.ok != tc.ok || got != tc.notes {
 			t.Errorf("%s: %d of %d, %q; want %d, %q", name, m.ok, m.all, got, tc.ok, tc.notes)
 		}
@@ -704,6 +695,111 @@ func TestOutlineEdit_AfterSending(t *testing.T) {
 			t.Errorf("the second request:\n%s", body)
 		}
 	})
+	t.Run("two tabs", func(t *testing.T) {
+		c, st := start(t, planDoc)
+		other := remount(t, c, st)
+		st = act(t, st, c.SetOutlineItem, "Risks", map[string]any{"h": "Dangers"})
+		st = send(t, c, st)
+		for _, tab := range []*HandcarState{&other, &st} {
+			got, err := c.LLMStatusChanged(*tab, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			*tab = got
+			bar(t, got, "Your agent is changing the document to match your outline.")
+		}
+		if other, _ = c.SendOutline(other, regionCtx("x", nil)); len(c.loadCommentsFromDisk()) != 1 {
+			t.Error("the other tab sent it again")
+		}
+	})
+	t.Run("done with no change in the document", func(t *testing.T) {
+		const doc = "# P\n\n## Phase 1\n\n### Audit\n\na\n\n## Phase 2\n\n### Build\n\nb\n\n## Phase 3\n\n### Ship\n\ns\n"
+		c, st := start(t, doc)
+		st = act(t, st, c.CutOutlineItem, "Phase 1", nil)
+		st = act(t, st, c.SetOutlineItem, "Phase 2", map[string]any{"h": "Phase one"})
+		st = act(t, st, c.SetOutlineItem, "Phase 3", map[string]any{"h": "Phase 2"})
+		st = act(t, st, c.SetOutlineItem, "Phase one", map[string]any{"h": "Phase 1", "s": "The build."})
+		want := editRows(st)
+		st = agentDone(t, c, send(t, c, st))
+		if b := st.OutlineBar(); b == nil || !b.Again || !slices.Equal(b.Notes, []string{"The document did not change."}) {
+			t.Errorf("the bar: %+v", b)
+		}
+		if got := editRows(edit(t, c, st)); got != want {
+			t.Errorf("the edits are\n%s\nwant\n%s", got, want)
+		}
+	})
+	t.Run("done while another document is open", func(t *testing.T) {
+		c, st := start(t, planDoc)
+		if err := os.WriteFile(filepath.Join(c.RepoPath, "other.md"), []byte("# Other\n\n## One\n\n1\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		c.SingleFile = ""
+		st = act(t, remount(t, c, st), c.SetOutlineItem, "Risks", map[string]any{"h": "Dangers", "s": "My line."})
+		st, err := c.selectFile(send(t, c, st), "other.md")
+		if err != nil {
+			t.Fatal(err)
+		}
+		st = does(t, c, st, strings.Replace(planDoc, "## Risks", "## Dangers", 1))
+		if st, err = c.selectFile(st, "plan.md"); err != nil {
+			t.Fatal(err)
+		}
+		bar(t, st, matches)
+		if n := edit(t, c, st).OutlineEditView().Changed; n != 0 {
+			t.Errorf("%d changes are left", n)
+		}
+	})
+	t.Run("the deleted request comes back with Undo", func(t *testing.T) {
+		c, st := start(t, planDoc)
+		st = send(t, c, act(t, st, c.CutOutlineItem, "Costs", nil))
+		st, err := c.DeleteComment(st, regionCtx("x", map[string]any{"id": st.Comments[0].ID}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if st, err = c.LLMStatusChanged(st, nil); err != nil {
+			t.Fatal(err)
+		}
+		if st, err = c.UndoDelete(st, nil); err != nil {
+			t.Fatal(err)
+		}
+		bar(t, st, "Your agent is changing the document to match your outline.")
+	})
+	t.Run("parts with one name under sections that move", func(t *testing.T) {
+		for _, part := range [][2]string{{"TBD\n\n", "TBD\n\n"}, {"", ""}, {"Store text.\n\n", "Editor text.\n\n"}} {
+			store, editor := "## Store\n\ns\n\n### Audit\n\n"+part[0]+"### Build\n\nsb\n\n", "## Editor\n\ne\n\n### Audit\n\n"+part[1]+"### Build\n\neb\n\n"
+			c, st := start(t, "# P\n\n"+store+editor)
+			st = send(t, c, act(t, st, c.MoveOutlineItem, "Editor", map[string]any{"dir": "up"}))
+			// Not all of it: one more section, so that the headings are not the wanted ones.
+			st = does(t, c, st, "# P\n\n"+strings.Replace(editor, "Editor text.", "Another text.", 1)+strings.Replace(store, "Store text.", "New text.", 1)+"## More\n\nm\n")
+			bar(t, st, "7 of 7 sections are where you put them. “More” is not in your outline.")
+			writePlan(t, c, "# P\n\n"+editor+store)
+			bar(t, remount(t, c, st), matches)
+		}
+	})
+	t.Run("the part of a cut section and one that is kept", func(t *testing.T) {
+		c, st := start(t, "# P\n\n## Phase 1\n\n### Audit\n\na1\n\n## Phase 2\n\n### Audit\n\na2\n\n### Build\n\nb\n\n## Phase 3\n\n### Ship\n\ns\n")
+		st = act(t, st, c.CutOutlineItem, "Phase 1", nil)
+		st = act(t, st, c.SetOutlineItem, "Phase 2", map[string]any{"h": "Phase one"})
+		st = act(t, st, c.SetOutlineItem, "Phase 3", map[string]any{"h": "Phase 2"})
+		st = act(t, st, c.SetOutlineItem, "Phase one", map[string]any{"h": "Phase 1"})
+		const done = "# P\n\n## Phase 1\n\n### Audit\n\nAll new.\n\n### Build\n\nb\n\n## Phase 2\n\n### Ship\n\ns\n"
+		st = does(t, c, send(t, c, st), done+"\n## More\n\nm\n")
+		bar(t, st, "6 of 6 sections are where you put them. “More” is not in your outline.")
+		writePlan(t, c, done)
+		bar(t, remount(t, c, st), matches)
+	})
+	t.Run("a move in a very long document", func(t *testing.T) {
+		var doc strings.Builder
+		doc.WriteString("# Changes\n")
+		for i := range 140 {
+			fmt.Fprintf(&doc, "\n## 1.%d\n\n### Added\n\na%d\n\n### Fixed\n\nf%d\n", i, i, i)
+		}
+		c, st := start(t, doc.String())
+		st = send(t, c, act(t, st, c.MoveOutlineItem, "1.5", map[string]any{"dir": "up"}))
+		st = does(t, c, st, doc.String()+"\nOne more line.\n")
+		if b := st.OutlineBar(); b == nil || !b.Again || !slices.Equal(b.Notes, []string{"Some sections are in another place."}) {
+			t.Errorf("the bar: %+v", b)
+		}
+	})
 	t.Run("editing again keeps what was asked", func(t *testing.T) {
 		c, st := start(t, "# P\n\np\n\n## One\n\nFirst.\n\n## Two\n\nSecond.\n\n### Tests\n\nRun them.\n\n## Link\n\nThe link.\n\n## Three\n\nThird.\n")
 		st = act(t, st, c.JoinOutlineItem, "Two", nil)
@@ -751,6 +847,46 @@ func TestOutlineEdit_FieldOfAnotherDocument(t *testing.T) {
 	}
 	if got := editRows(st); !strings.Contains(got, "## Risks <Typed last.> [new line]") {
 		t.Errorf("the line is lost:\n%s", got)
+	}
+
+	// The same when an older version of the document was opened.
+	old := st
+	old.ViewingVersion = true
+	field["s-"+fileTag("plan.md")+"-"+row.ID] = "Typed later."
+	if _, err = c.SetOutlineItem(old, regionCtx("x", field)); err != nil {
+		t.Fatal(err)
+	}
+	if got := editRows(remount(t, c, st)); !strings.Contains(got, "## Risks <Typed later.> [new line]") {
+		t.Errorf("the line is lost:\n%s", got)
+	}
+}
+
+// Two writes in one tick of the file system's clock have the same mtime.
+func TestLoadDiffCached_SecondWriteInOneTick(t *testing.T) {
+	c, _ := outlineEditReview(t)
+	path := filepath.Join(c.RepoPath, "plan.md")
+	at := time.Now()
+	for _, text := range []string{"one\n", "two\n"} {
+		if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chtimes(path, at, at); err != nil {
+			t.Fatal(err)
+		}
+		d, err := c.loadDiffCached("", "plan.md")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := strings.Join(sideContent(d, "new"), "\n"); !strings.HasPrefix(got, strings.TrimSpace(text)) {
+			t.Errorf("shows %q, want %q", got, text)
+		}
+	}
+	if err := os.Chtimes(path, at, at.Add(-time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	a, _ := c.loadDiffCached("", "plan.md")
+	if b, _ := c.loadDiffCached("", "plan.md"); a != b {
+		t.Error("an old file is read twice")
 	}
 }
 
@@ -807,7 +943,7 @@ func FuzzOutlineEdit(f *testing.F) {
 				}
 			}
 			itemsMoved(items)
-			matchOutline(items, doc)
+			matchOutline(&OutlineEdit{Items: items}, doc)
 		}
 		doc := newOutlineDoc(textDiff(before))
 		items := syncItems(nil, doc, false)
@@ -844,7 +980,7 @@ func FuzzOutlineEdit(f *testing.F) {
 		done := syncItems(items, doc, true)
 		once("after the agent", done, doc)
 		// An outline that the document matches has no change left in it.
-		if len(matchOutline(items, doc).notes) == 0 {
+		if len(matchOutline(&OutlineEdit{Items: items}, doc).notes) == 0 {
 			moved, roots := itemsMoved(done), outRoots(done)
 			for i := range done {
 				done[i].Rewritten = false

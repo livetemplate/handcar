@@ -175,6 +175,7 @@ func (e *OutlineEdit) packKnown() {
 func (c *HandcarController) applyOutlineEdit(state *HandcarState) {
 	state.OutlineEditSeen = statusFingerprint(outlineEditsPath(c.CSVPath))
 	state.OutlineEdit, state.OutlineBehind = nil, false
+	state.OutlineQueued, state.OutlineDone = false, false
 	if !state.IsMarkdown() || c.CSVPath == "" {
 		return
 	}
@@ -182,6 +183,7 @@ func (c *HandcarController) applyOutlineEdit(state *HandcarState) {
 	if state.OutlineEdit == nil || state.OutlineEdit.SentAt == "" || state.ViewingVersion {
 		return
 	}
+	c.readOutlineRequest(state)
 	// The agent can be done before the page shows its text. Nothing can be said
 	// about the result until it does.
 	if full, err := gitdiff.ResolveWithin(c.RepoPath, state.CurrentDiff.Path); err == nil {
@@ -249,57 +251,150 @@ func itemID(n int) string { return fmt.Sprintf("o%d", n) }
 //
 // Before the outline is sent, a section is what it was: a heading that the
 // reviewer types can be another section's. After it is sent the document can have
-// what the reviewer asked for, so a section with the wanted heading is the one.
-// Both start with the sections that nobody touched.
+// what the reviewer asked for. When its headings are those of the outline, they are
+// the sections. Else a section with the wanted heading is the one.
 func placeItems(items []OutlineItem, doc outlineDoc, sent bool) []int {
-	place := make([]int, len(items))
+	place, roots := make([]int, len(items)), outRoots(items)
 	taken := make([]bool, len(doc.sections))
-	var order []int // the items that have a section, in the order of the document
+	var stay, out []int // the items that stay in the document, and the others
+	var order []int     // those that have a section, in the order of the document
 	for i, it := range items {
 		place[i] = -1
+		if roots[i] < 0 {
+			stay = append(stay, i)
+		} else {
+			out = append(out, i)
+		}
 		if it.Was != nil {
 			order = append(order, i)
 		}
 	}
+	if sent && headingsMatch(items, stay, doc) {
+		for k, i := range stay {
+			place[i] = k
+		}
+		return place
+	}
 	slices.SortStableFunc(order, func(a, b int) int { return items[a].At - items[b].At })
-	take := func(i, k int) { place[i], taken[k] = k, true }
-
-	// Another item can want the heading that this one has: when headings are
-	// numbered again, "Phase 1" is another section after the agent is done. Then a
-	// section with no text of its own cannot be told by its heading.
-	wanted := map[string]bool{}
-	roots := outRoots(items)
-	for i, it := range items {
-		if sent && roots[i] < 0 && it.Heading != it.Source {
-			wanted[doc.plain(it.Heading)] = true
-		}
-	}
-	bare := hash32("")
-	key := func(heading string, text uint32) string {
-		if text == bare && wanted[normLine(heading)] {
-			return ""
-		}
-		return fmt.Sprint(text, " ", heading)
-	}
-	same, now := map[string][]int{}, map[string][]int{}
-	for _, i := range order {
-		k := key(items[i].Was.Heading, items[i].Text)
-		same[k] = append(same[k], i)
-	}
-	for k, s := range doc.sections {
-		h := key(s.Heading, doc.hashes[k])
-		now[h] = append(now[h], k)
-	}
-	for h, list := range same {
-		if at := now[h]; h != "" && len(at) == len(list) {
+	left := func(i int) bool { return place[i] < 0 }
+	take := func(list []int, at []int) {
+		if len(list) == len(at) {
 			for n, i := range list {
-				take(i, at[n])
+				place[i], taken[at[n]] = at[n], true
 			}
 		}
 	}
 
+	want, names := make([]string, len(items)), make([]string, len(doc.sections))
+	// Another item can want the heading that this one has: when headings are
+	// numbered again, "Phase 1" is another section after the agent is done. Then a
+	// section with no text of its own cannot be told by its heading.
+	wanted := map[string]bool{}
+	for i, it := range items {
+		if want[i] = doc.plain(it.Heading); sent && roots[i] < 0 && it.Heading != it.Source {
+			wanted[want[i]] = true
+		}
+	}
+	for k, s := range doc.sections {
+		names[k] = normLine(s.Heading)
+	}
+	bare := hash32("")
+	text := func(name string, text uint32) string {
+		if text == bare && wanted[name] {
+			return ""
+		}
+		return fmt.Sprint(text, " ", name)
+	}
+	// What tells an item and a section: the text and the heading, or the heading.
+	wasText, nowText := make([]string, len(items)), make([]string, len(doc.sections))
+	wasName := make([]string, len(items))
+	for i, it := range items {
+		if it.Was != nil {
+			wasName[i] = normLine(it.Was.Heading)
+			wasText[i] = text(wasName[i], it.Text)
+		}
+		if sent && roots[i] < 0 {
+			wasName[i] = want[i]
+		}
+	}
+	for k := range doc.sections {
+		nowText[k] = text(names[k], doc.hashes[k])
+	}
+	// groups takes the items of each key that the document has as often, in order.
+	groups := func(most int) {
+		same, now := map[string][]int{}, map[string][]int{}
+		for _, i := range order {
+			if left(i) && wasText[i] != "" {
+				same[wasText[i]] = append(same[wasText[i]], i)
+			}
+		}
+		for k, key := range nowText {
+			if !taken[k] {
+				now[key] = append(now[key], k)
+			}
+		}
+		for key, list := range same {
+			if len(list) <= most {
+				take(list, now[key])
+			}
+		}
+	}
+	// under takes the items that are under a heading that has its place already,
+	// where that heading has as many sections with the same key.
+	up := parents(doc.sections)
+	was := itemsUnder(items, order, func(it OutlineItem) int { return it.Was.Level })
+	is := itemsUnder(items, stay, func(it OutlineItem) int { return it.Level })
+	under := func(list []int, above map[int]int, was, now []string) {
+		type spot struct {
+			up  int
+			key string
+		}
+		same, there := map[spot][]int{}, map[spot][]int{}
+		for k, key := range now {
+			if !taken[k] {
+				there[spot{up[k], key}] = append(there[spot{up[k], key}], k)
+			}
+		}
+		// The headings above come first, so their parts find them in this pass.
+		var spots []spot
+		for _, i := range list {
+			p, ok := above[i]
+			if !ok || !left(i) || was[i] == "" || (p >= 0 && left(p)) {
+				continue
+			}
+			s := spot{-1, was[i]}
+			if p >= 0 {
+				s.up = place[p]
+			}
+			if same[s] == nil {
+				spots = append(spots, s)
+			}
+			same[s] = append(same[s], i)
+		}
+		for _, s := range spots {
+			take(same[s], there[s])
+		}
+	}
+	near := func() {
+		for range 6 { // a heading has at most six levels
+			before := slices.Clone(place)
+			if sent {
+				under(stay, is, wasText, nowText)
+				under(stay, is, wasName, names)
+				under(out, was, wasText, nowText)
+				under(out, was, wasName, names)
+			} else {
+				under(order, was, wasText, nowText)
+				under(order, was, wasName, names)
+			}
+			if slices.Equal(before, place) {
+				return
+			}
+		}
+	}
 	// The others by what they were, as compareSections finds them.
 	pair := func(list []int) map[int]int {
+		list = slices.DeleteFunc(slices.Clone(list), func(i int) bool { return !left(i) || items[i].Was == nil })
 		was := make([]*SectionRef, len(list))
 		for n, i := range list {
 			was[n] = items[i].Was
@@ -311,42 +406,55 @@ func placeItems(items []OutlineItem, doc outlineDoc, sent bool) []int {
 				free, at = append(free, s), append(at, k)
 			}
 		}
-		out := map[int]int{}
+		found := map[int]int{}
 		to, _ := pairSections(was, free)
 		for n, i := range list {
 			if to[n] >= 0 {
-				out[i] = at[to[n]]
+				found[i] = at[to[n]]
 			}
 		}
-		return out
+		return found
 	}
-	left := func(i int) bool { return place[i] < 0 }
 
+	groups(1)
+	near()
+	groups(len(items))
 	if sent {
 		// A section that keeps its name is not the one that gets it.
 		keeps := map[int]bool{}
-		for i, k := range pair(slices.DeleteFunc(slices.Clone(order), func(i int) bool { return !left(i) })) {
-			if it := items[i]; roots[i] < 0 && it.Heading == it.Source && normLine(doc.sections[k].Heading) == normLine(it.Was.Heading) {
+		for i, k := range pair(order) {
+			if it := items[i]; roots[i] < 0 && it.Heading == it.Source && names[k] == normLine(it.Was.Heading) {
 				keeps[k] = true
 			}
 		}
-		for i, it := range items {
-			if !left(i) || roots[i] >= 0 || (it.Was != nil && it.Heading == it.Source) {
+		for _, i := range stay {
+			if it := items[i]; !left(i) || (it.Was != nil && it.Heading == it.Source) {
 				continue
 			}
-			want := doc.plain(it.Heading)
-			for k, s := range doc.sections {
-				if !taken[k] && !keeps[k] && normLine(s.Heading) == want {
-					take(i, k)
+			for k := range doc.sections {
+				if !taken[k] && !keeps[k] && names[k] == want[i] {
+					take([]int{i}, []int{k})
 					break
 				}
 			}
 		}
+		near()
 	}
-	for i, k := range pair(slices.DeleteFunc(slices.Clone(order), func(i int) bool { return !left(i) })) {
-		place[i] = k
+	for _, list := range [][]int{stay, out} { // what stays has the first pick
+		slices.SortStableFunc(list, func(a, b int) int { return items[a].At - items[b].At })
+		for i, k := range pair(list) {
+			take([]int{i}, []int{k})
+		}
 	}
 	return place
+}
+
+// headingsMatch reports whether the document has the headings of the items that
+// stay, at their levels and in their order, and no others.
+func headingsMatch(items []OutlineItem, stay []int, doc outlineDoc) bool {
+	return slices.EqualFunc(stay, doc.sections, func(i int, s *SectionRef) bool {
+		return items[i].Level == s.Level && doc.plain(items[i].Heading) == normLine(s.Heading)
+	})
 }
 
 // syncItems brings an outline up to the document as it is now.
@@ -619,9 +727,28 @@ func (s HandcarState) mayOutline() bool {
 // outlinePending: the agent has the outline and is not done.
 func (s HandcarState) outlinePending() bool {
 	e := s.OutlineEdit
-	return e != nil && e.SentAt != "" && slices.ContainsFunc(s.Comments, func(cm Comment) bool {
-		return cm.ID == e.Request && !cm.Resolved && !cm.Processed
-	})
+	if e == nil || e.SentAt == "" {
+		return false
+	}
+	if i := slices.IndexFunc(s.Comments, func(cm Comment) bool { return cm.ID == e.Request }); i >= 0 {
+		return !s.Comments[i].Resolved && !s.Comments[i].Processed
+	}
+	return s.OutlineQueued
+}
+
+// readOutlineRequest reads what became of the request that has the outline. The
+// file is asked, not the tab: a tab does not get a comment that another one added
+// until it loads again.
+func (c *HandcarController) readOutlineRequest(state *HandcarState) {
+	all := c.loadCommentsFromDisk()
+	i := slices.IndexFunc(all, func(cm Comment) bool { return cm.ID == state.OutlineEdit.Request })
+	if i < 0 {
+		return
+	}
+	one := all[i : i+1]
+	applyProcessedMarks(one, c.CSVPath)
+	state.OutlineDone = one[0].Processed
+	state.OutlineQueued = !one[0].Processed && !one[0].Resolved
 }
 
 // shownLine is the line of an item: the reviewer's when it is a change, else
@@ -724,7 +851,7 @@ func (s HandcarState) OutlineBar() *OutlineBar {
 		if s.OutlineBehind {
 			return &OutlineBar{Text: "The document changed. Refresh to compare it with your outline."}
 		}
-		m := matchOutline(s.OutlineEdit.Items, newOutlineDoc(s.CurrentDiff))
+		m := matchOutline(s.OutlineEdit, newOutlineDoc(s.CurrentDiff))
 		b.Text, b.Notes, b.Again = fmt.Sprintf("%d of %d sections are where you put them.", m.ok, m.all), m.notes, true
 		if more := len(b.Notes) - maxOutlineNotes; more > 0 {
 			b.Notes = append(b.Notes[:maxOutlineNotes:maxOutlineNotes], fmt.Sprintf("And %d more.", more))
@@ -766,9 +893,10 @@ type outlineMatch struct {
 
 // matchOutline compares headings, their levels and their order. It cannot tell
 // whether a section says what the reviewer asked.
-func matchOutline(items []OutlineItem, doc outlineDoc) outlineMatch {
+func matchOutline(e *OutlineEdit, doc outlineDoc) outlineMatch {
 	var m outlineMatch
-	place, roots := placeItems(items, doc, true), outRoots(items)
+	items, asSent := e.Items, e.unchanged(doc)
+	place, roots := placeItems(items, doc, !asSent), outRoots(items)
 	note := func(format string, args ...any) { m.notes = append(m.notes, fmt.Sprintf(format, args...)) }
 	claimed := make([]bool, len(doc.sections))
 	good := map[int]bool{}
@@ -814,6 +942,12 @@ func matchOutline(items []OutlineItem, doc outlineDoc) outlineMatch {
 		}
 	}
 	m.ok = len(good)
+	switch {
+	case asSent:
+		m.notes = []string{"The document did not change."}
+	case len(m.notes) == 0 && !headingsMatch(items, here, doc): // too many to say which
+		note("Some sections are in another place.")
+	}
 	return m
 }
 
@@ -850,16 +984,19 @@ func (c *HandcarController) RequestOutline(state HandcarState, ctx *livetemplate
 // settleOutline ends the outline that was sent when there is nothing left of it:
 // the document matches, or the request was taken back before the agent did
 // anything. Then a later change of the document is not one against the outline.
-// Mount and the agent's signals call it, once the comments have their marks.
+// Mount, opening a file and the agent's signals call it, once the comments have
+// their marks.
 func (c *HandcarController) settleOutline(state *HandcarState) {
 	e := state.OutlineEdit
 	if e == nil || e.SentAt == "" || !state.mayOutline() || state.outlinePending() || state.OutlineBehind {
 		return
 	}
 	doc := newOutlineDoc(state.CurrentDiff)
-	done := slices.ContainsFunc(state.Comments, func(cm Comment) bool { return cm.ID == e.Request && cm.Processed })
-	back := !done && doc.hash() == e.Text
-	if !back && len(matchOutline(e.Items, doc).notes) > 0 {
+	back := !state.OutlineDone && e.unchanged(doc)
+	if back && state.LastDeletedComment != nil && state.LastDeletedComment.ID == e.Request {
+		return // Undo can still bring the request back
+	}
+	if !back && len(matchOutline(e, doc).notes) > 0 {
 		return
 	}
 	sent := e.SentAt
@@ -884,6 +1021,10 @@ func (c *HandcarController) settleOutline(state *HandcarState) {
 	}
 }
 
+// unchanged reports whether the document is still the one that the outline was
+// sent for.
+func (e *OutlineEdit) unchanged(doc outlineDoc) bool { return e.Text != 0 && e.Text == doc.hash() }
+
 // unsend makes it an outline to edit again.
 func (e *OutlineEdit) unsend() {
 	e.SentAt, e.Request, e.Body, e.Text = "", "", "", 0
@@ -903,7 +1044,7 @@ func (c *HandcarController) EditOutline(state HandcarState, ctx *livetemplate.Co
 		if e.SentAt == "" {
 			return false
 		}
-		e.Items = syncItems(e.Items, doc, true)
+		e.Items = syncItems(e.Items, doc, !e.unchanged(doc))
 		e.unsend()
 		return true
 	})
@@ -1015,7 +1156,7 @@ func (c *HandcarController) SetOutlineItem(state HandcarState, ctx *livetemplate
 	if err := ownerOnly(ctx); err != nil {
 		return state, err
 	}
-	if file := ctx.GetString("file"); file != "" && file != state.SelectedFile {
+	if file := ctx.GetString("file"); file != "" && (file != state.SelectedFile || state.ViewingVersion) {
 		diff, err := c.loadDiffFor(&state, file)
 		if err != nil {
 			return state, err
@@ -1117,7 +1258,7 @@ func (c *HandcarController) SendOutline(state HandcarState, ctx *livetemplate.Co
 			if request.Body = restructureBody(state, e.Items); request.Body != "" {
 				e.Body, e.Text = request.Body, doc.hash()
 			}
-		} else if notes := matchOutline(e.Items, doc).notes; len(notes) > 0 {
+		} else if notes := matchOutline(e, doc).notes; len(notes) > 0 {
 			request.Body = c.againBody(e.Body, notes)
 		}
 		if request.Body == "" {

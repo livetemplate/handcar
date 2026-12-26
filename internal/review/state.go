@@ -836,6 +836,8 @@ type HandcarState struct {
 	OutlineSeen     string              `json:"outline_seen"`
 	OutlineEditSeen string              `json:"outline_edit_seen"`
 	OutlineBehind   bool                `json:"outline_behind"`
+	OutlineQueued   bool                `json:"outline_queued"` // the agent has the request
+	OutlineDone     bool                `json:"outline_done"`   // it marked it done
 
 	// RawHTML is the .html/.htm equivalent of RawMarkdown: when true the
 	// viewer shows the syntax-highlighted source instead of the
