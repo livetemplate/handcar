@@ -221,17 +221,17 @@ func askReader(ctx context.Context, r DocumentReader, q *readerQuestion) (err er
 	return err
 }
 
-// readDocument is a reviewed file's text on disk; "" when it is not there.
-func (c *HandcarController) readDocument(file string) (string, error) {
+// readDocument is a reviewed file's text on disk. ok is false when it is not there.
+func (c *HandcarController) readDocument(file string) (text string, ok bool, err error) {
 	full, err := gitdiff.ResolveWithin(c.RepoPath, file)
 	if err != nil {
-		return "", err
+		return "", false, err
 	}
 	data, err := os.ReadFile(full)
 	if errors.Is(err, os.ErrNotExist) {
-		return "", nil
+		return "", false, nil
 	}
-	return string(data), err
+	return string(data), err == nil, err
 }
 
 // agentHasQuestion reports whether the agent was asked to start a reader for file

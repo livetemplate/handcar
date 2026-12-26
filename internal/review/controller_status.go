@@ -353,7 +353,7 @@ func (c *HandcarController) LLMStatusChanged(state HandcarState, ctx *livetempla
 		c.settleOutline(&state)
 	}
 	// ...and when a reader compared the reviewer's lines with a document, or listed its claims.
-	if statusFingerprint(outlineChecksPath(c.CSVPath)) != state.OutlineChecksSeen || statusFingerprint(claimsPath(c.CSVPath)) != state.ClaimsSeen {
+	if statusFingerprint(outlineChecksPath(c.CSVPath)) != state.OutlineChecksSeen || statusFingerprint(claimsPath(c.CSVPath)) != state.ClaimsSeen || c.agentGaveUpReading(state) {
 		c.reapplyChecks(&state)
 	}
 	// ...and on a judgments.jsonl change (M2): re-apply checks so a fresh judge

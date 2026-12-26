@@ -332,7 +332,7 @@ func placeQuote(quote string, lines []string, from, to int) checks.Finding {
 			words[i] = regexp.QuoteMeta(w)
 		}
 		text := strings.Join(lines[from-1:to], "\n")
-		if at := regexp.MustCompile(strings.Join(words, `\s+`)).FindStringIndex(text); at != nil {
+		if at := regexp.MustCompile(strings.Join(words, `[\s\p{Z}]+`)).FindStringIndex(text); at != nil {
 			spot := func(n int) (line, col int) {
 				before := text[:n]
 				return from + strings.Count(before, "\n"), utf8.RuneCountInString(before[strings.LastIndex(before, "\n")+1:])
@@ -367,8 +367,8 @@ func (c *HandcarController) outlineDue(file string, now bool) (keys []outlineKey
 	if !now && !c.readers.quiet.Load() {
 		return nil, nil, "", nil
 	}
-	text, err = c.readDocument(file)
-	if err != nil || text == "" {
+	text, ok, err := c.readDocument(file)
+	if err != nil || !ok {
 		return nil, nil, "", err
 	}
 	doc := newOutlineDoc(textDiff(text))

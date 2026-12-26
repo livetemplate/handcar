@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"unicode/utf8"
 )
@@ -37,7 +38,7 @@ type NumberSpot struct {
 }
 
 var (
-	fenceLine = regexp.MustCompile("^\\s*(```|~~~)")
+	fenceLine = regexp.MustCompile("^\\s*(`{3,}|~{3,})(.*)$")
 	// What holds digits and is no number to rely on: code, the target of a link, an
 	// issue, a version, a date, a list number, a name such as M3.
 	notANumber = regexp.MustCompile("`[^`]*`|\\]\\([^)]*\\)|[\\w-]*#\\d+|\\bv\\d+(\\.\\d+)+|\\b\\d{4}-\\d\\d-\\d\\d\\b|^\\s*\\d+[.)]\\s|\\b[A-Z]+\\d+\\b|https?://\\S+")
@@ -51,13 +52,19 @@ const aroundNumber = 35
 // headings.
 func FindNumbers(text string) []NumberSpot {
 	var out []NumberSpot
-	fence := false
+	fence := "" // what opened the code block that this line is in
 	for i, line := range strings.Split(text, "\n") {
-		if fenceLine.MatchString(line) {
-			fence = !fence
-			continue
+		if m := fenceLine.FindStringSubmatch(line); m != nil {
+			switch mark, rest := m[1], strings.TrimSpace(m[2]); {
+			case fence == "" && (mark[0] == '~' || !strings.Contains(rest, "`")):
+				fence = mark
+				continue
+			case fence != "" && rest == "" && strings.HasPrefix(mark, fence):
+				fence = ""
+				continue
+			}
 		}
-		if fence || strings.HasPrefix(line, "#") {
+		if fence != "" || strings.HasPrefix(line, "#") {
 			continue
 		}
 		masked := notANumber.ReplaceAllStringFunc(line, func(m string) string { return strings.Repeat(" ", len(m)) })
@@ -73,9 +80,13 @@ func FindNumbers(text string) []NumberSpot {
 	return out
 }
 
+// unixLines is a text with "\n" at the end of each line: a diff drops the "\r" that the
+// file on disk has.
+func unixLines(text string) string { return strings.ReplaceAll(text, "\r\n", "\n") }
+
 // ClaimsHash names the exact text that an answer is for.
 func ClaimsHash(doc string) string {
-	h := sha256.Sum256([]byte("claims\x00" + doc))
+	h := sha256.Sum256([]byte("claims\x00" + unixLines(doc)))
 	return hex.EncodeToString(h[:])[:12]
 }
 
@@ -83,6 +94,7 @@ func ClaimsHash(doc string) string {
 // and which of them the person who decides would question. A program finds the
 // numbers, because a reader alone leaves out others each time.
 func ClaimsTask(doc string) string {
+	doc = unixLines(doc)
 	var b strings.Builder
 	b.WriteString(`You check a document for the person who must decide on it. List the numbers and the
 claims of fact that this person would rely on, with what backs each. Use only the
@@ -149,38 +161,45 @@ const maxClaims = 500
 
 // ReadClaims reads the answer to a ClaimsTask about doc. A row whose words are not in
 // the document is left out, and so are the words of another place that are not there.
-func ReadClaims(answer, hash, doc string) ([]Claim, error) {
+// missed is the lines with a number that the reader said nothing about.
+func ReadClaims(answer, hash, doc string) (rows []Claim, missed []int, err error) {
 	from, to := strings.Index(answer, "{"), strings.LastIndex(answer, "}")
 	if from < 0 || to < from {
-		return nil, errors.New("the reader's answer is not JSON")
+		return nil, nil, errors.New("the reader's answer is not JSON")
 	}
 	var a struct {
-		Check string  `json:"check"`
-		Rows  []Claim `json:"rows"`
+		Check   string  `json:"check"`
+		Skipped []any   `json:"skipped"`
+		Rows    []Claim `json:"rows"`
 	}
 	if err := json.Unmarshal([]byte(answer[from:to+1]), &a); err != nil {
-		return nil, fmt.Errorf("the reader's answer is not the JSON that was asked for: %w", err)
+		return nil, nil, fmt.Errorf("the reader's answer is not the JSON that was asked for: %w", err)
 	}
 	if a.Check != hash {
-		return nil, ErrOtherText
+		return nil, nil, ErrOtherText
 	}
 	if a.Rows == nil {
-		return nil, errors.New("the reader's answer has no rows")
+		return nil, nil, errors.New("the reader's answer has no rows")
 	}
-	text := strings.Join(strings.Fields(doc), " ")
-	in := func(quote string) bool {
-		quote = strings.Join(strings.Fields(quote), " ")
-		return quote != "" && strings.Contains(text, quote)
-	}
-	out, has := make([]Claim, 0, len(a.Rows)), map[string]bool{}
+	text := newWordText(unixLines(doc))
+	rows = make([]Claim, 0, len(a.Rows))
+	has, said := map[string]bool{}, map[int]bool{}
 	for _, r := range a.Rows[:min(len(a.Rows), maxClaims)] {
-		if key := strings.Join(strings.Fields(r.Quote), " "); !in(r.Quote) || has[key] {
+		quote := oneLine(r.Quote)
+		first, last := text.find(quote)
+		if first == 0 || has[quote] {
 			continue
-		} else {
-			has[key] = true
 		}
-		if !in(r.Other) {
+		has[quote] = true
+		for n := first; n <= last; n++ {
+			said[n] = true
+		}
+		first, last = text.find(oneLine(r.Other))
+		if first == 0 {
 			r.Other = ""
+		}
+		for n := max(first, 1); n <= last; n++ {
+			said[n] = true
 		}
 		r.Quote, r.Other = strings.TrimSpace(r.Quote), strings.TrimSpace(r.Other)
 		r.Source, r.Compared, r.Date, r.Why = oneLine(r.Source), oneLine(r.Compared), oneLine(r.Date), oneLine(r.Why)
@@ -194,10 +213,52 @@ func ReadClaims(answer, hash, doc string) ([]Claim, error) {
 			}
 		}
 		r.Problems = problems
-		out = append(out, r)
+		rows = append(rows, r)
 	}
-	if len(a.Rows) > 0 && len(out) == 0 {
-		return nil, errors.New("no words in the reader's answer are in the document")
+	if len(a.Rows) > 0 && len(rows) == 0 {
+		return nil, nil, errors.New("no words in the reader's answer are in the document")
 	}
-	return out, nil
+	for _, s := range a.Skipped { // "L12", "12" or 12
+		if n, err := strconv.Atoi(strings.TrimLeft(strings.TrimSpace(fmt.Sprint(s)), "Ll")); err == nil {
+			said[n] = true
+		}
+	}
+	for _, s := range FindNumbers(unixLines(doc)) {
+		if !said[s.Line] {
+			said[s.Line] = true
+			missed = append(missed, s.Line)
+		}
+	}
+	return rows, missed, nil
+}
+
+// wordText is a text as words with one space between them, and the line of each byte
+// of that: a quote can go over the end of a line.
+type wordText struct {
+	text  string
+	lines []int
+}
+
+func newWordText(doc string) wordText {
+	var b strings.Builder
+	var t wordText
+	for i, line := range strings.Split(doc, "\n") {
+		for _, w := range strings.Fields(line) {
+			b.WriteString(w + " ")
+			for range len(w) + 1 {
+				t.lines = append(t.lines, i+1)
+			}
+		}
+	}
+	t.text = b.String()
+	return t
+}
+
+// find is the first and the last line of a quote, 0 when it is not there.
+func (t wordText) find(quote string) (first, last int) {
+	at := strings.Index(t.text, quote)
+	if quote == "" || at < 0 {
+		return 0, 0
+	}
+	return t.lines[at], t.lines[at+len(quote)-1]
 }

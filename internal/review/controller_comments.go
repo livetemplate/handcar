@@ -598,6 +598,7 @@ func (c *HandcarController) EditComment(state HandcarState, ctx *livetemplate.Co
 	}
 	state.DraftBody = cm.Body
 	state.EditingCommentID = cm.ID
+	state.Claims = false // it has no place for this box
 	clearUndo(&state)
 	// The composer only renders in the diff branch; when Edit is invoked
 	// from the all-comments view this drops back into the file so the

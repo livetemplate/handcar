@@ -1,12 +1,15 @@
 package review
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/livetemplate/livetemplate"
 
@@ -32,12 +35,20 @@ const ClaimsFileName = "claims.json"
 
 // ClaimList is the claims of one document.
 type ClaimList struct {
-	On   bool          `json:"on"`             // read it again when the text changes
-	Read string        `json:"read,omitempty"` // the hash of the text that was read
-	By   string        `json:"by,omitempty"`
-	At   string        `json:"at,omitempty"`
-	Rows []plain.Claim `json:"rows,omitempty"`
-	Ask  string        `json:"ask,omitempty"` // the question that the agent has
+	On   bool         `json:"on"`             // read it again when the text changes
+	Read string       `json:"read,omitempty"` // the hash of the text that was read
+	By   string       `json:"by,omitempty"`
+	At   string       `json:"at,omitempty"`
+	Rows []savedClaim `json:"rows,omitempty"`
+	// Missed is the lines with a number that the reader said nothing about.
+	Missed []int  `json:"missed,omitempty"`
+	Ask    string `json:"ask,omitempty"` // the question that the agent has
+}
+
+// savedClaim is a claim, and the sentence that it was in when the text was read.
+type savedClaim struct {
+	plain.Claim
+	In string `json:"in,omitempty"` // a hash
 }
 
 func claimsPath(csvPath string) string { return filepath.Join(filepath.Dir(csvPath), ClaimsFileName) }
@@ -59,10 +70,92 @@ func editClaims(csvPath, file string, fn func(l *ClaimList)) error {
 	})
 }
 
-func saveClaims(csvPath, file, hash, by string, rows []plain.Claim) error {
-	return editClaims(csvPath, file, func(l *ClaimList) {
-		l.Read, l.By, l.At, l.Rows = hash, by, time.Now().UTC().Format(time.RFC3339), rows
+// saveClaims keeps an answer about doc, and returns how many claims it has.
+func saveClaims(csvPath, file, hash, by, doc, answer string) (int, error) {
+	claims, missed, err := plain.ReadClaims(answer, hash, doc)
+	if err != nil {
+		return 0, badAnswer{err}
+	}
+	lines := splitLines(strings.ReplaceAll(doc, "\r\n", "\n"))
+	rows := make([]savedClaim, 0, len(claims))
+	for _, cl := range claims {
+		at, _ := placeClaim(cl.Quote, lines)
+		rows = append(rows, savedClaim{cl, sentenceHash(lines, at)})
+	}
+	return len(rows), editClaims(csvPath, file, func(l *ClaimList) {
+		l.Read, l.By, l.At, l.Rows, l.Missed = hash, by, time.Now().UTC().Format(time.RFC3339), rows, missed
 	})
+}
+
+// placeClaim finds the words of a claim. ok is false when they are not there.
+func placeClaim(quote string, lines []string) (f checks.Finding, ok bool) {
+	if quote == "" || len(lines) == 0 {
+		return f, false
+	}
+	if f = placeQuote(quote, lines, 1, len(lines)); f.ToCol == 0 {
+		return checks.Finding{}, false
+	}
+	return f, true
+}
+
+var (
+	// A line that starts its own block: an item of a list, a row, a heading, a quote.
+	blockStart  = regexp.MustCompile(`^\s*([-*+|#>]|\d+[.)]\s)`)
+	sentenceEnd = regexp.MustCompile(`[.!?]["')\]*_]*(\s|$)`)
+)
+
+// sentenceAt is the sentence that a place is in, on one line. A row of a table is one
+// sentence.
+func sentenceAt(lines []string, at checks.Finding) string {
+	first, last := at.Line-1, at.EndLine-1
+	for first > 0 && !blockStart.MatchString(lines[first]) && strings.TrimSpace(lines[first-1]) != "" {
+		first--
+	}
+	for last+1 < len(lines) && strings.TrimSpace(lines[last+1]) != "" && !blockStart.MatchString(lines[last+1]) {
+		last++
+	}
+	block := strings.Join(lines[first:last+1], "\n")
+	if strings.HasPrefix(strings.TrimSpace(block), "|") {
+		return normLine(block)
+	}
+	// offset is where a place is in the block.
+	offset := func(line, col int) int {
+		n := len(string([]rune(lines[line-1])[:col]))
+		for _, l := range lines[first : line-1] {
+			n += len(l) + 1
+		}
+		return n
+	}
+	from, end := 0, offset(at.EndLine, at.ToCol)
+	if all := sentenceEnd.FindAllStringIndex(block[:offset(at.Line, at.FromCol)], -1); len(all) > 0 {
+		from = all[len(all)-1][1]
+	}
+	to := len(block)
+	near := max(from, end-1) // the quote can end with the end of the sentence
+	for near > from && !utf8.RuneStart(block[near]) {
+		near--
+	}
+	if m := sentenceEnd.FindStringIndex(block[near:]); m != nil {
+		to = near + m[1]
+	}
+	return normLine(block[from:to])
+}
+
+func sentenceHash(lines []string, at checks.Finding) string {
+	if at.Line == 0 {
+		return ""
+	}
+	return fmt.Sprintf("%08x", hash32(sentenceAt(lines, at)))
+}
+
+var digits = regexp.MustCompile(`\d[\d,.]*\d|\d`)
+
+// claimKey names a claim for Queue and Ignore. It has the sentence and its numbers,
+// not the words that the reader took: the next reader takes a few more or less. A
+// place that disagrees is news, also where the reviewer ignored that no source is
+// named.
+func claimKey(sentence string, cl plain.Claim) string {
+	return fmt.Sprintf("%s%08x", sentence, hash32(fmt.Sprint(digits.FindAllString(cl.Quote, -1), slices.Contains(cl.Problems, plain.Disagrees))))
 }
 
 // AnswerClaims keeps the answer of a reader that the agent started, about a document
@@ -72,15 +165,12 @@ func AnswerClaims(csvPath, file, doc, answer string) (int, error) {
 	if l == nil || l.Ask == "" {
 		return 0, fmt.Errorf("no question is open for %s", file)
 	}
-	rows, err := plain.ReadClaims(answer, l.Ask, doc)
+	n, err := saveClaims(csvPath, file, l.Ask, readByAgent, doc, answer)
 	if err != nil {
 		return 0, err
 	}
-	if err := saveClaims(csvPath, file, l.Ask, readByAgent, rows); err != nil {
-		return 0, err
-	}
 	removeQuestion(csvPath, l.Ask)
-	return len(rows), nil
+	return n, nil
 }
 
 // ---- the view ----
@@ -88,8 +178,11 @@ func AnswerClaims(csvPath, file, doc, answer string) (int, error) {
 // ClaimsView is what is known of the claims of the open document.
 type ClaimsView struct {
 	On      bool       `json:"on"`
+	Can     bool       `json:"can"`    // this person can have the claims listed
 	Behind  bool       `json:"behind"` // the text is another one than was read
-	Read    bool       `json:"read"`   // it was read at least once
+	Older   bool       `json:"older"`  // the page shows an older text than was read
+	Missed  []int      `json:"missed"`
+	Read    bool       `json:"read"` // it was read at least once
 	Running bool       `json:"running"`
 	Asked   bool       `json:"asked"` // the agent has the question
 	ByAgent bool       `json:"by_agent"`
@@ -107,14 +200,15 @@ type ClaimRow struct {
 	Else      checks.Finding `json:"else"` // of the words that it disagrees with
 	Section   string         `json:"section"`
 	ElseIn    string         `json:"else_in"`
-	Index     int            `json:"index"` // of its finding, -1 for none
+	Changed   bool           `json:"changed"` // the sentence is another one than was read
+	Open      bool           `json:"open"`    // it has a problem that is not ignored
 	Ignored   bool           `json:"ignored"`
 	Queued    bool           `json:"queued"`
 	Comments  int            `json:"comments"`
 	Composing bool           `json:"composing"`
 }
 
-// Gone reports whether the sentence of the claim changed after it was read.
+// Gone reports whether the words of the claim are not in the text any more.
 func (r ClaimRow) Gone() bool { return r.At.Line == 0 }
 
 // Count is how many claims the list has.
@@ -129,22 +223,49 @@ func (v *ClaimsView) Text() string {
 		return "Your agent has the request to start a reader."
 	case v.Err != "":
 		return "The claims are not listed: " + strings.TrimRight(v.Err, ".") + "."
+	case !v.Read && !v.Can:
+		return "Nobody had the claims of this document listed."
 	case !v.Read:
-		return "A new reader lists the numbers and facts of this document, and marks those that a reader would question. It uses your Claude Code account."
+		s := "A new reader lists the numbers and facts of this document, and marks those that a reader would question."
+		if v.Auto {
+			return s + " It uses your Claude Code account."
+		}
+		return s + " Your agent starts it."
 	}
 	s := fmt.Sprintf("%d claim%s found, %d with a problem. The reader can miss some.", v.Count(), plural(v.Count()), len(v.Bad))
 	if v.ByAgent {
 		s += " Your agent started the reader."
 	}
-	if v.Behind {
+	if len(v.Missed) > 0 {
+		s += " It said nothing about the numbers in " + lineList(v.Missed) + "."
+	}
+	switch {
+	case v.Older:
+		s += " This list is for a newer text: refresh to see it."
+	case v.Behind:
 		s += " The text changed after this list."
 	}
 	return s
 }
 
+// lineList names lines, at most five of them.
+func lineList(lines []int) string {
+	var b strings.Builder
+	for i, n := range lines[:min(len(lines), 5)] {
+		if i > 0 {
+			b.WriteString(", ")
+		}
+		fmt.Fprint(&b, n)
+	}
+	if more := len(lines) - 5; more > 0 {
+		fmt.Fprintf(&b, " and %d more", more)
+	}
+	return "line" + plural(len(lines)) + " " + b.String()
+}
+
 // CanList reports whether the button to list the claims is there.
 func (v *ClaimsView) CanList() bool {
-	return !v.Running && !v.Asked && (!v.Read || v.Behind || v.Err != "" || (v.Auto && !v.On))
+	return v.Can && !v.Running && !v.Asked && !v.Older && (!v.Read || v.Behind || v.Err != "" || (v.Auto && !v.On))
 }
 
 // ListLabel is what that button says.
@@ -168,7 +289,15 @@ func (s HandcarState) CanListClaims() bool { return s.AgentMode && !s.Guest() &&
 
 // ClaimComposing reports whether a comment on a claim is being written in the view.
 func (s HandcarState) ClaimComposing() bool {
-	return s.ShowClaims() && s.CommentMode == commentKindText && s.SelectionAnchor > 0
+	return s.ShowClaims() && s.CommentMode == commentKindText && s.ClaimBox != "" && s.ClaimBox == s.selectionSpan()
+}
+
+// selectionSpan names the text that is selected, "" for none.
+func (s HandcarState) selectionSpan() string {
+	if s.SelectionAnchor == 0 {
+		return ""
+	}
+	return fmt.Sprintf("%s:%d:%d-%d:%d", s.SelectedFile, s.SelectionAnchor, s.SelectionFromCol, s.SelectionEnd, s.SelectionToCol)
 }
 
 // ClaimsPanel is the Claims view, nil when it is not on.
@@ -176,10 +305,11 @@ func (s HandcarState) ClaimsPanel() *ClaimsView {
 	if !s.ShowClaims() {
 		return nil
 	}
-	v := ClaimsView{}
+	v := ClaimsView{Auto: s.HasReader}
 	if s.ClaimsKnown != nil {
 		v = *s.ClaimsKnown
 	}
+	v.Can = s.CanListClaims()
 	queued := s.queuedFindings()
 	dress := func(rows []ClaimRow) []ClaimRow {
 		rows = slices.Clone(rows)
@@ -188,8 +318,8 @@ func (s HandcarState) ClaimsPanel() *ClaimsView {
 			if r.Gone() {
 				continue
 			}
-			r.Queued = r.Index >= 0 && queued[findingKey(s.SelectedFile, checks.Finding{Key: r.Key}, ClaimsCheckID)]
-			r.Composing = s.CommentMode == commentKindText && s.SelectionAnchor == r.At.Line && s.SelectionEnd == r.At.EndLine &&
+			r.Queued = r.Open && queued[findingKey(s.SelectedFile, checks.Finding{Key: r.Key}, ClaimsCheckID)]
+			r.Composing = s.ClaimComposing() && s.SelectionAnchor == r.At.Line && s.SelectionEnd == r.At.EndLine &&
 				s.SelectionFromCol == r.At.FromCol && s.SelectionToCol == r.At.ToCol
 			for _, cm := range s.Comments {
 				if cm.File == s.SelectedFile && !cm.Resolved && cm.FromLine == r.At.Line && cm.ToLine == r.At.EndLine && cm.FromCol == r.At.FromCol && cm.ToCol == r.At.ToCol {
@@ -214,8 +344,15 @@ func (c *HandcarController) claimsResult(file string, doc outlineDoc) (res check
 		return res, view, false
 	}
 	view = ClaimsView{Auto: c.Reader != nil, On: l.On && c.Reader != nil, Read: l.Read != "", ByAgent: l.By == readByAgent}
-	view.Behind = view.Read && l.Read != plain.ClaimsHash(strings.Join(doc.lines, "\n"))
+	view.Missed = l.Missed
+	if view.Behind = view.Read && l.Read != claimsHash(doc.lines); view.Behind {
+		text, _, _ := c.readDocument(file)
+		view.Older = l.Read == claimsHash(splitLines(text))
+	}
 	view.Running, view.Err = c.readers.state(claimsKey(file))
+	if view.Read && (!view.Behind || view.Older) {
+		view.Err = "" // it is read after all: by the agent's reader, or the old text is back
+	}
 	view.Asked = l.Ask != "" && l.Ask != l.Read && c.agentHasQuestion(csv.RequestClaims, file)
 	res = checks.Result{ID: ClaimsCheckID, Name: "Claims", Type: "claims", Level: checks.LevelWarning, Source: checks.SourceGuide, Category: "Claims",
 		Description: "A reader that has not seen the work lists the numbers and facts of the document, and marks those with no source or comparison and those that disagree. It can miss some.", Status: checks.StatusPass}
@@ -223,31 +360,31 @@ func (c *HandcarController) claimsResult(file string, doc outlineDoc) (res check
 		res.Description += " handcar could start no reader here: your agent did."
 	}
 	dismissed := c.dismissals()
-	find := func(quote string) (checks.Finding, string) {
-		if quote == "" || len(doc.lines) == 0 {
-			return checks.Finding{}, ""
-		}
-		f := placeQuote(quote, doc.lines, 1, len(doc.lines))
-		if f.ToCol == 0 && f.FromCol == 0 { // not there any more
-			return checks.Finding{}, ""
-		}
+	section := func(f checks.Finding) string {
 		in := ""
 		for _, s := range doc.sections {
 			if s.from <= f.Line {
 				in = normLine(s.Heading)
 			}
 		}
-		return f, in
+		return in
 	}
+	seen := map[string]int{}
 	for _, cl := range l.Rows {
-		r := ClaimRow{Claim: cl, Index: -1}
-		r.At, r.Section = find(cl.Quote)
-		r.Else, r.ElseIn = find(cl.Other)
-		text := ""
-		if !r.Gone() {
-			text = strings.Join(doc.lines[r.At.Line-1:r.At.EndLine], "\n")
+		r := ClaimRow{Claim: cl.Claim}
+		var found bool
+		if r.At, found = placeClaim(cl.Quote, doc.lines); found {
+			r.Section = section(r.At)
 		}
-		r.Key = fmt.Sprintf("%08x%08x", hash32(normLine(text)), hash32(cl.Quote+"\x00"+strings.Join(cl.Problems, ",")))
+		if r.Else, found = placeClaim(cl.Other, doc.lines); found {
+			r.ElseIn = section(r.Else)
+		}
+		in := cmp.Or(sentenceHash(doc.lines, r.At), cl.In)
+		r.Changed = in != cl.In || r.Gone()
+		r.Key = claimKey(in, cl.Claim)
+		if seen[r.Key]++; seen[r.Key] > 1 {
+			r.Key = fmt.Sprintf("%s-%d", r.Key, seen[r.Key])
+		}
 		if len(cl.Problems) == 0 || r.Gone() {
 			view.Fine = append(view.Fine, r)
 			continue
@@ -265,7 +402,7 @@ func (c *HandcarController) claimsResult(file string, doc outlineDoc) (res check
 		if r.Ignored = ignored(dismissed, file, ClaimsCheckID, f); r.Ignored {
 			view.Fine = append(view.Fine, r)
 		} else {
-			r.Index = len(view.Bad) // the page drops the ignored ones
+			r.Open = true
 			view.Bad = append(view.Bad, r)
 		}
 	}
@@ -288,9 +425,22 @@ func claimRank(r ClaimRow) int {
 	return slices.Index([]string{plain.Disagrees, plain.NoSource, plain.NoComparison}, r.Problems[0])
 }
 
+func claimsHash(lines []string) string { return plain.ClaimsHash(strings.Join(lines, "\n")) }
+
+// agentGaveUpReading reports whether the agent is done with a request to start a
+// reader, and there is no answer: no file says so.
+func (c *HandcarController) agentGaveUpReading(state HandcarState) bool {
+	if state.CurrentDiff == nil {
+		return false
+	}
+	file := state.CurrentDiff.Path
+	return state.ClaimsKnown != nil && state.ClaimsKnown.Asked && !c.agentHasQuestion(csv.RequestClaims, file) ||
+		state.OutlineCheck != nil && state.OutlineCheck.Asked && !c.agentHasQuestion(csv.RequestOutlineCheck, file)
+}
+
 // applyClaims reads the claims of the document on screen.
 func (c *HandcarController) applyClaims(state *HandcarState) {
-	state.ClaimsKnown, state.ClaimsSeen = nil, ""
+	state.ClaimsKnown, state.ClaimsSeen, state.HasReader = nil, "", c.Reader != nil
 	if c.CSVPath == "" {
 		return
 	}
@@ -314,7 +464,7 @@ func (c *HandcarController) claimsQuestion(file string, now bool) (*readerQuesti
 	if l == nil || (!now && (!l.On || !c.readers.quiet.Load() || slices.Contains(loadUIPrefs(c.UIPrefsPath).DisabledChecks, ClaimsCheckID))) {
 		return nil, nil
 	}
-	text, err := c.readDocument(file)
+	text, _, err := c.readDocument(file)
 	if err != nil || strings.TrimSpace(text) == "" {
 		return nil, err
 	}
@@ -329,11 +479,8 @@ func (c *HandcarController) claimsQuestion(file string, now bool) (*readerQuesti
 		asks:    fmt.Sprintf("Have a new reader list the claims of %q.", file),
 		command: "claims",
 		save: func(answer, by string) error {
-			rows, err := plain.ReadClaims(answer, hash, text)
-			if err != nil {
-				return badAnswer{err}
-			}
-			return saveClaims(c.CSVPath, file, hash, by, rows)
+			_, err := saveClaims(c.CSVPath, file, hash, by, text, answer)
+			return err
 		},
 		asked: func() error { return editClaims(c.CSVPath, file, func(l *ClaimList) { l.Ask = hash }) },
 	}, nil
@@ -380,7 +527,9 @@ func (c *HandcarController) StopClaims(state HandcarState, ctx *livetemplate.Con
 	if !state.IsMarkdown() {
 		return state, nil
 	}
-	err := editClaims(c.CSVPath, state.CurrentDiff.Path, func(l *ClaimList) { l.On = false })
+	file := state.CurrentDiff.Path
+	c.readers.asked(claimsKey(file)) // one that waits for its turn does not start
+	err := editClaims(c.CSVPath, file, func(l *ClaimList) { l.On = false })
 	c.reapplyChecks(&state)
 	return state, err
 }
@@ -404,7 +553,38 @@ func (c *HandcarController) CommentOnClaim(state HandcarState, ctx *livetemplate
 		return state, nil
 	}
 	startTextComment(&state, r.At.Line, r.At.EndLine, "new", r.At.FromCol, r.At.ToCol, findingSnippet(state.CurrentDiff, r.At))
+	state.ClaimBox = state.selectionSpan()
 	return state, nil
+}
+
+// claimFinding is the place of a row among the findings of the check. The row says
+// which one it is: while someone types, the check can still show older findings.
+func (s HandcarState) claimFinding(ctx *livetemplate.Context) (int, bool) {
+	r, ok := s.claimAt(ctx)
+	res, has := s.checkResult(ClaimsCheckID)
+	if !ok || !has {
+		return 0, false
+	}
+	i := slices.IndexFunc(res.Findings, func(f checks.Finding) bool { return f.Key == r.Key })
+	return i, i >= 0
+}
+
+// QueueClaim sends the problem of a row to the agent.
+func (c *HandcarController) QueueClaim(state HandcarState, ctx *livetemplate.Context) (HandcarState, error) {
+	i, ok := state.claimFinding(ctx)
+	if !ok {
+		return state, nil
+	}
+	return c.queueFinding(state, state.SelectedFile, ClaimsCheckID, i)
+}
+
+// IgnoreClaim hides the problem of a row until its sentence changes.
+func (c *HandcarController) IgnoreClaim(state HandcarState, ctx *livetemplate.Context) (HandcarState, error) {
+	i, ok := state.claimFinding(ctx)
+	if !ok {
+		return state, nil
+	}
+	return c.dismissFinding(state, state.SelectedFile, ClaimsCheckID, i)
 }
 
 // ReadClaim opens the Preview at a claim, or at the place that it disagrees with.

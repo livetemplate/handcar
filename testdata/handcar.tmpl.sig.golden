@@ -364,11 +364,11 @@
   {{if .Problems}}<p class="claim-marks">{{range .Problems}}<span class="outline-mark is-no">{{.}}</span> {{end}}{{if .Ignored}}<span class="ck-pill">ignored</span>{{end}}{{if .Queued}}<span class="ck-pill ck-open">Queued</span>{{end}}</p>{{end}}
   {{with .Why}}<p class="claim-why">{{.}}</p>{{end}}
   {{if .Other}}<p class="claim-other"><q>{{.Other}}</q>{{with .ElseIn}} <small>In: {{.}}</small>{{end}}</p>{{end}}
-  <p class="claim-facts">{{if .Gone}}<span class="toc-since">changed since</span> {{end}}{{with .Section}}<small>In: {{.}}</small>{{end}}{{if .Source}} <small>Source: {{.Source}}</small>{{else}}{{if not .Problems}} <small>Source: none named</small>{{end}}{{end}}{{with .Compared}} <small>Compared with: {{.}}</small>{{end}}{{with .Date}} <small>Data from: {{.}}</small>{{end}}{{if .Comments}} <small>{{.Comments}} comment{{if ne .Comments 1}}s{{end}}</small>{{end}}</p>
+  <p class="claim-facts">{{if .Changed}}<span class="toc-since" title="This sentence changed after the document was read">changed since</span> {{end}}{{with .Section}}<small>In: {{.}}</small>{{end}}{{if .Source}} <small>Source: {{.Source}}</small>{{else}}{{if not .Problems}} <small>Source: none named</small>{{end}}{{end}}{{with .Compared}} <small>Compared with: {{.}}</small>{{end}}{{with .Date}} <small>Data from: {{.}}</small>{{end}}{{if .Comments}} <small>{{.Comments}} comment{{if ne .Comments 1}}s{{end}}</small>{{end}}</p>
   {{if not .Gone}}<div class="claim-buttons">
     <button type="button" class="outline" lvt-on:click="readClaim" data-claim="{{.Key}}">Show in the document</button>{{if .Else.Line}}<button type="button" class="outline" lvt-on:click="readClaim" data-claim="{{.Key}}" data-place="other">Show the other place</button>{{end}}
-    <button type="button" class="outline" lvt-on:click="commentOnClaim" data-claim="{{.Key}}">Comment</button>{{if and (ge .Index 0) (not .Queued)}}<button type="button" class="outline" lvt-on:click="queueFinding" data-id="claims" data-index="{{.Index}}">Queue</button>
-    <button type="button" class="outline secondary" lvt-on:click="dismissFinding" data-id="claims" data-index="{{.Index}}" title="It is fine here: stop marking this one">Ignore</button>{{end}}
+    <button type="button" class="outline" lvt-on:click="commentOnClaim" data-claim="{{.Key}}">Comment</button>{{if and .Open (not .Queued)}}<button type="button" class="outline" lvt-on:click="queueClaim" data-claim="{{.Key}}">Queue</button>
+    <button type="button" class="outline secondary" lvt-on:click="ignoreClaim" data-claim="{{.Key}}" title="It is fine here: stop marking this one">Ignore</button>{{end}}
   </div>{{end}}
 </li>
 === claimsView ===

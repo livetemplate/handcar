@@ -392,6 +392,9 @@ func (c *HandcarController) setMarkdownView(state HandcarState, view string) Han
 	if view != "raw" && state.Revealing() {
 		state.RevealFile = "" // a search hit showed the source, and this asks for another view
 	}
+	if view != "raw" && state.checkShowsSource() {
+		state.SelectedCheck = "" // so did the findings of a check
+	}
 	state.MoreMenuOpen = false
 	c.savePrefs(state)
 	return state

@@ -226,7 +226,7 @@ func TestClaims_AskedTwiceForAnAnswer(t *testing.T) {
 func TestClaims_IgnoreEndsWithAChange(t *testing.T) {
 	c, st, _ := claimsReview(t)
 	st = list(t, c, st)
-	st, err := c.DismissFinding(st, regionCtx("x", map[string]any{"id": ClaimsCheckID, "index": st.ClaimsPanel().Bad[0].Index}))
+	st, err := c.IgnoreClaim(st, regionCtx("x", map[string]any{"claim": st.ClaimsPanel().Bad[0].Key}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -235,8 +235,8 @@ func TestClaims_IgnoreEndsWithAChange(t *testing.T) {
 		t.Fatalf("ignored:\n%s", claimRows(st))
 	}
 	// What is left is still the one that its buttons are for.
-	if _, f, ok := st.findingIn("plan.md", ClaimsCheckID, v.Bad[0].Index); !ok || f.Key != v.Bad[0].Key {
-		t.Errorf("the buttons are for %q", f.Match)
+	if i, ok := st.claimFinding(regionCtx("x", map[string]any{"claim": v.Bad[0].Key})); !ok || claimsRes(t, st).Findings[i].Match != "holds 500 mails" {
+		t.Errorf("the buttons are for finding %d, %v", i, ok)
 	}
 	st = edited(t, c, st, strings.Replace(claimsDoc, "500 mails", "600 mails", 1))
 	if len(st.ClaimsPanel().Bad) != 0 {
@@ -266,7 +266,7 @@ func TestClaims_CommentAndQueue(t *testing.T) {
 	if !st.ShowClaims() || st.ClaimsPanel().Fine[0].Comments != 1 {
 		t.Error("the row does not count its comment")
 	}
-	if st, err = c.QueueFinding(st, regionCtx("x", map[string]any{"id": ClaimsCheckID, "index": st.ClaimsPanel().Bad[0].Index})); err != nil || !st.ClaimsPanel().Bad[0].Queued {
+	if st, err = c.QueueClaim(st, regionCtx("x", map[string]any{"claim": st.ClaimsPanel().Bad[0].Key})); err != nil || !st.ClaimsPanel().Bad[0].Queued {
 		t.Fatalf("not queued: %v", err)
 	}
 	if cm := st.Comments[1]; cm.Check != ClaimsCheckID || !strings.Contains(cm.Body, "“It costs 40 dollars”: disagrees. The other place: “costs 50 dollars”") {
@@ -341,5 +341,144 @@ func TestClaims_InAFolder(t *testing.T) {
 	c.reapplyChecks(&st)
 	if _, _, ok := st.findingIn("plan.md", ClaimsCheckID, 0); !ok {
 		t.Errorf("the Checks page does not have it: %+v", st.ReviewChecks)
+	}
+}
+
+// The next reader takes a few words more: it is the same claim.
+func TestClaims_IgnoreOutlivesTheReadersWords(t *testing.T) {
+	doc := []string{"# A", "", "We use a queue. The queue holds 500 mails,", "and more. It is fast.", "", "| a | 5 s |", "- One. Two 6."}
+	hash := func(quote string) string {
+		t.Helper()
+		at, ok := placeClaim(quote, doc)
+		if !ok {
+			t.Fatalf("%q is not there", quote)
+		}
+		return claimKey(sentenceHash(doc, at), plain.Claim{Quote: quote, Problems: []string{plain.NoSource}})
+	}
+	if a := hash("holds 500 mails"); a != hash("The queue holds 500 mails, and more.") || a != hash("queue holds 500") || a == hash("It is fast") {
+		t.Error("the words that the reader took name the claim")
+	}
+	for quote, want := range map[string]string{"holds 500 mails": "The queue holds 500 mails, and more.", "It is fast.": "It is fast.", "5 s": "| a | 5 s |", "Two 6": "Two 6."} {
+		at, _ := placeClaim(quote, doc)
+		if got := sentenceAt(doc, at); got != want {
+			t.Errorf("%q is in %q, want %q", quote, got, want)
+		}
+	}
+	at, _ := placeClaim("holds 500 mails", doc)
+	s := sentenceHash(doc, at)
+	if claimKey(s, plain.Claim{Quote: "holds 500 mails", Problems: []string{plain.Disagrees}}) == hash("holds 500 mails") {
+		t.Error("a place that disagrees is hidden with the missing source")
+	}
+}
+
+func TestClaims_ChangedSentence(t *testing.T) {
+	c, st, _ := claimsReview(t)
+	st = list(t, c, st)
+	writePlan(t, c, strings.Replace(claimsDoc, "500 mails.", "500 mails, as measured in May.", 1))
+	st = remount(t, c, st)
+	for _, r := range st.ClaimsPanel().Bad {
+		if want := r.Quote == "holds 500 mails"; r.Changed != want {
+			t.Errorf("%q: changed %v", r.Quote, r.Changed)
+		}
+	}
+}
+
+// handcar's own reader failed, and the one that the agent started did not.
+func TestClaims_AgentAnswersAfterAnError(t *testing.T) {
+	c, st, r := claimsReview(t)
+	r.err = fmt.Errorf("no credits left")
+	st, err := c.ListClaims(st, regionCtx("x", nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = c.readClaims(context.Background(), "plan.md", c.readers.asked(claimsKey("plan.md")))
+	if st, err = c.ListClaims(remount(t, c, st), regionCtx("x", nil)); err != nil || len(st.Comments) != 1 {
+		t.Fatalf("the agent is not asked: %v", err)
+	}
+	task, _ := os.ReadFile(readerQuestionPath(c.CSVPath, loadClaims(c.CSVPath)["plan.md"].Ask))
+	if _, err := AnswerClaims(c.CSVPath, "plan.md", claimsDoc, claimsAnswer(string(task))); err != nil {
+		t.Fatal(err)
+	}
+	if v := agentDone(t, c, st).ClaimsPanel(); v.Err != "" || v.CanList() || !strings.HasPrefix(v.Text(), "3 claims found") {
+		t.Errorf("%q", v.Text())
+	}
+}
+
+// The agent can start no reader either, and marks the request done.
+func TestClaims_AgentGivesUp(t *testing.T) {
+	c, st, _ := claimsReview(t)
+	c.Reader = nil
+	if v := remount(t, c, st).ClaimsPanel(); strings.Contains(v.Text(), "your Claude Code account") {
+		t.Errorf("%q", v.Text())
+	}
+	st, err := c.ListClaims(st, regionCtx("x", nil))
+	if err != nil || !st.ClaimsPanel().Asked {
+		t.Fatalf("the agent is not asked: %v", err)
+	}
+	agentDone(t, c, st) // on the disk only: this page is not told
+	if st, err = c.LLMStatusChanged(st, nil); err != nil || st.ClaimsPanel().Asked || !st.ClaimsPanel().CanList() {
+		t.Errorf("the page waits for ever: %v, %q", err, st.ClaimsPanel().Text())
+	}
+}
+
+func TestClaims_PageIsOlderThanTheList(t *testing.T) {
+	c, st, _ := claimsReview(t)
+	st = list(t, c, st)
+	old := st
+	edited(t, c, st, strings.Replace(claimsDoc, "500 mails", "600 mails", 1))
+	c.reapplyChecks(&old)
+	if v := old.ClaimsPanel(); !strings.Contains(v.Text(), "refresh to see it") || v.CanList() {
+		t.Errorf("%q", v.Text())
+	}
+}
+
+func TestClaims_StopBeforeItsTurn(t *testing.T) {
+	c, st, r := claimsReview(t)
+	st, err := c.ListClaims(st, regionCtx("x", nil))
+	if err == nil {
+		_, err = c.StopClaims(st, regionCtx("x", nil))
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.readers.quiet.Store(true)
+	if err := c.readClaims(context.Background(), "plan.md", c.readers.asked(claimsKey("plan.md"))); err != nil || len(r.asked()) != 0 {
+		t.Errorf("%d readings after Stop, %v", len(r.asked()), err)
+	}
+}
+
+func TestClaims_NumbersNobodyLookedAt(t *testing.T) {
+	c, st, _ := claimsReview(t)
+	writePlan(t, c, claimsDoc+"\nIt has 7 parts.\n")
+	st = list(t, c, remount(t, c, st))
+	if v := st.ClaimsPanel(); !strings.Contains(v.Text(), "It said nothing about the numbers in line 14.") {
+		t.Errorf("%q", v.Text())
+	}
+	if got := lineList([]int{1, 2, 3, 4, 5, 6, 7}); got != "lines 1, 2, 3, 4, 5 and 2 more" {
+		t.Error(got)
+	}
+}
+
+// The box is for a claim: not for words that were selected in another view, and not
+// for a comment that is edited from the list of annotations.
+func TestClaims_BoxIsForAClaim(t *testing.T) {
+	c, st, _ := claimsReview(t)
+	st = list(t, c, st)
+	other := st
+	startTextComment(&other, 3, 3, "new", 0, 5, "The q")
+	if other.ClaimComposing() {
+		t.Error("a selection of another view opens the box")
+	}
+	other.Comments = []Comment{{ID: "c1", File: "plan.md", FromLine: 3, ToLine: 3, Side: "new", Body: "x"}}
+	if got, err := c.EditComment(other, regionCtx("x", map[string]any{"id": "c1"})); err != nil || got.ShowClaims() || got.EditingCommentID != "c1" {
+		t.Errorf("an edit has no box: %v", err)
+	}
+	// The findings of a check show the source; the button leaves them.
+	st.SelectedCheck = ClaimsCheckID
+	if st.ShowClaims() {
+		t.Skip("the check does not show the source")
+	}
+	if st, _ = c.SetMarkdownView(st, regionCtx("x", map[string]any{"view": "claims"})); !st.ShowClaims() {
+		t.Error("the button does nothing while the check is open")
 	}
 }

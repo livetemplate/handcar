@@ -3946,6 +3946,7 @@ main.viewer > .quiz { min-height: 100%; display: flex; flex-direction: column; }
 .claim-why { font-size: .9rem; }
 .claim-other { padding-left: .6rem; border-left: 3px solid var(--pr-del); font-size: .9rem; }
 .claim-facts { display: flex; flex-wrap: wrap; gap: 0 .9rem; color: var(--text-muted); }
+.claim :is(p, small, q) { min-width: 0; overflow-wrap: anywhere; }
 .claim-buttons { display: flex; flex-wrap: wrap; gap: .35rem; margin-top: .4rem; }
 .claim-buttons button:not(#_) { width: auto; min-height: 0; margin: 0; padding: .25rem .7rem; font-size: .82rem; }
 @media (max-width: 899px) {

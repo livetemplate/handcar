@@ -34,7 +34,7 @@ var guestActions = strings.Fields(`
 	AnswerPick AnswerQuestion AnswerQuestionOther AnswerSend AnswerSkip AnswerSummaryOpen
 	ApproveAndEnd BenchmarksUpdated CancelNextStep CancelReply CancelUnlock ChangeQuestionAnswers
 	ChecksUpdated ClearFlash ClearSelection ClearSuggestionDecision CloseFiles CloseMoreMenu
-	ClosePreviewCard CloseQuestionOther CloseSearch CloseShare CloseTOC CommentOnClaim ReadClaim CommentsChanged CursorDown
+	ClosePreviewCard CloseQuestionOther CloseSearch CloseShare CloseTOC CommentOnClaim IgnoreClaim QueueClaim ReadClaim CommentsChanged CursorDown
 	CursorUp CycleScheme CycleTheme DeleteComment DiffSinceLook DiffVersion DismissAllFindings
 	DismissFinding DismissNav DismissResolveUndo DismissSinceLook DismissSiteRun DismissUndo
 	EditComment EndSession EndWalkthrough EnqueueComment EscapeKey ExitVersionView ExpandCheck

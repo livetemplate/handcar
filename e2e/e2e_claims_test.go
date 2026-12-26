@@ -32,7 +32,7 @@ func TestE2E_Claims(t *testing.T) {
 			doc := filepath.Join(dir, "plan.md")
 			write := func(cost string) {
 				t.Helper()
-				if err := os.WriteFile(doc, []byte("# Plan\n\nEmail goes to a queue.\n\n## Numbers\n\nThere are 60 in all.\n\n| What | How long |\n|---|---|\n| A MEASURED send | 2 seconds |\n\nA LONELY 7 of them fail.\n\n## Costs\n\n"+cost+"\n\n- DISAGREES: 50 in all.\n"), 0o644); err != nil {
+				if err := os.WriteFile(doc, []byte("# Plan\n\nEmail goes to a queue.\n\n## Numbers\n\nThere are 60 in all.\n\n| What | How long |\n|---|---|\n| A MEASURED send | 2 seconds |\n\nA LONELY 7 of them fail, see https://example.com/a/very/long/address/that/has/no/place/to/break/at/all/on/a/phone.html\n\n## Costs\n\n"+cost+"\n\n- DISAGREES: 50 in all.\n"), 0o644); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -120,7 +120,7 @@ func TestE2E_Claims(t *testing.T) {
 			wait("the other is folded", "document.querySelector('.claims-rest summary')?.textContent === 'The others · 1' && !document.querySelector('.claims-rest').open")
 			wait("both places", row("DISAGREES")+".querySelector('.claim-other q').textContent === 'There are 60 in all.'")
 			wait("what it says", "document.querySelector('.claims .outline-bar-text').textContent === '4 claims found, 3 with a problem. The reader can miss some.'")
-			wait("the page as wide as the screen", "document.documentElement.scrollWidth <= innerWidth")
+			wait("the page as wide as the screen", "[document.documentElement, document.querySelector('.viewer')].every(e => e.scrollWidth <= e.clientWidth)")
 			captureShot(t, p.ctx, "claims-"+tc.name)
 			open(0) // the list sends the agent nothing
 

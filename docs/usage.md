@@ -137,17 +137,19 @@ compared with, and the date of its data. The rows with a problem come first:
 - **Show in the document** opens the Preview at the claim. **Comment** puts your comment on
   its words.
 - **Queue** sends the problem to your agent. **Ignore** hides it until its sentence changes.
-  A problem also fails the check **Claims** under **Checks**.
+  A problem also fails the check **Claims** under **Checks**. A claim is marked
+  *changed since* when its sentence is another one than the reader read.
 - After each batch of your agent's edits that changes the text, the reader makes the list
   again. **Stop** ends that and keeps the list. When the text is newer than the list, the
   view says so.
 
-handcar finds the numbers itself, and the reader must go through all of them. The reader can
-still miss a problem, so a list with none does not mean that the document is right. The reader
+handcar finds the numbers itself and gives them to the reader. The view names the lines that
+the reader said nothing about. The reader can also miss a problem, so a list with none does not mean that the document is right. The reader
 does not open a source and does not look anything up.
 
 The reader uses your Claude Code account. Without Claude Code nothing runs by itself, and
-each press asks your agent to start a reader.
+each press asks your agent to start a reader. The list needs a review with an agent. A person
+with a share link sees it, but cannot start or stop it.
 
 **The file's header holds its view controls.** On a desktop they share one row
 with the file's actions, and the row shows only the controls that work on that kind
