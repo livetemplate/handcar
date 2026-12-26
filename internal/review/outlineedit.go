@@ -1347,24 +1347,22 @@ func (c *HandcarController) SendOutline(state HandcarState, ctx *livetemplate.Co
 	if !state.mayOutline() || state.outlinePending() || state.OutlineBehind {
 		return state, nil
 	}
+	// Two tabs can send at once: the second one finds the first one's request.
+	c.outlineSend.Lock()
+	defer c.outlineSend.Unlock()
+	if c.applyOutlineEdit(&state); state.OutlineQueued {
+		return state, nil
+	}
 	request := fileComment(state, csv.RequestRestructure, "")
-	var before OutlineEdit
+	var text uint32 // of the document, when it is sent for the first time
 	err := c.saveOutline(&state, func(e *OutlineEdit, doc outlineDoc) bool {
 		typed := e.SentAt == "" && state.takeFields(e, ctx)
-		before = *e
 		if e.SentAt == "" {
-			if request.Body = restructureBody(state, e.Items); request.Body != "" {
-				e.Body, e.Text = request.Body, doc.hash()
-				e.keepLines(true)
-			}
+			request.Body, text = restructureBody(state, e.Items), doc.hash()
 		} else if notes := matchOutline(e, doc).notes; len(notes) > 0 {
 			request.Body = c.againBody(e.Body, notes)
 		}
-		if request.Body == "" {
-			return typed
-		}
-		e.SentAt, e.Request, e.Matched = time.Now().UTC().Format(time.RFC3339), request.ID, 0
-		return true
+		return typed
 	})
 	if err != nil {
 		return state, err
@@ -1373,14 +1371,21 @@ func (c *HandcarController) SendOutline(state HandcarState, ctx *livetemplate.Co
 		state.Flash = "The outline has no changes to send"
 		return state, nil
 	}
+	// The request is written first. An outline that is sent and has no request is one
+	// that was taken back, and another tab would undo it at once.
 	if state, err = c.appendQueued(state, request); err != nil {
-		return state, errors.Join(err, c.saveOutline(&state, func(e *OutlineEdit, _ outlineDoc) bool {
-			e.SentAt, e.Request, e.Body, e.Text, e.Matched = before.SentAt, before.Request, before.Body, before.Text, before.Matched
-			if e.SentAt == "" {
-				e.takeBack()
-			}
-			return true
-		}))
+		return state, err
+	}
+	err = c.saveOutline(&state, func(e *OutlineEdit, _ outlineDoc) bool {
+		if e.SentAt == "" {
+			e.Body, e.Text = request.Body, text
+			e.keepLines(true)
+		}
+		e.SentAt, e.Request, e.Matched = time.Now().UTC().Format(time.RFC3339), request.ID, 0
+		return true
+	})
+	if err != nil {
+		return state, err
 	}
 	state.OutlineEditing = false
 	c.reapplyChecks(&state)

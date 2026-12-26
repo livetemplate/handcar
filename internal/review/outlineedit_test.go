@@ -823,6 +823,38 @@ func TestOutlineEdit_AfterSending(t *testing.T) {
 	})
 }
 
+// Another tab hears of the outline while it is sent. It must not find one that has
+// no request, and take it back.
+func TestSendOutline_AnotherTabLooks(t *testing.T) {
+	for range 25 {
+		c, st := outlineEditReview(t)
+		other := remount(t, c, st)
+		st = act(t, st, c.CutOutlineItem, "Costs", nil)
+		stop, done := make(chan struct{}), make(chan struct{})
+		go func() {
+			defer close(done)
+			for {
+				select {
+				case <-stop:
+					return
+				default:
+					other, _ = c.LLMStatusChanged(other, nil)
+				}
+			}
+		}()
+		_, err := c.SendOutline(st, regionCtx("x", nil))
+		close(stop)
+		<-done
+		if e := loadOutlineEdits(c.CSVPath)["plan.md"]; err != nil || e.SentAt == "" {
+			t.Fatalf("the other tab took the outline back, %v", err)
+		}
+		// The other tab cannot send it a second time.
+		if other, err = c.SendOutline(other, regionCtx("x", nil)); err != nil || len(c.loadCommentsFromDisk()) != 1 {
+			t.Fatalf("%d requests, %v", len(c.loadCommentsFromDisk()), err)
+		}
+	}
+}
+
 // A field that is saved after the reviewer opened another document is saved in its
 // own.
 func TestOutlineEdit_FieldOfAnotherDocument(t *testing.T) {
