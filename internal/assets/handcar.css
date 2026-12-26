@@ -3889,6 +3889,21 @@ main.viewer > .quiz { min-height: 100%; display: flex; flex-direction: column; }
 .since-look > span { flex: 1 1 12rem; }
 .since-look button { margin: 0; padding: 0.2rem 0.6rem; font-size: 0.8rem; min-height: 0; width: auto; }
 @media (pointer: coarse) { .since-look button { min-height: 40px; } }
+/* In the Preview: the bar is on the right edge there too, a moved or renamed
+   section says so above its heading, and the contents list has a word for each. */
+.md-block.md-since > .md-rendered { box-shadow: inset -3px 0 0 color-mix(in srgb, var(--mark) 70%, transparent); }
+.md-block.md-since:is(.md-added, .md-changed) > .md-rendered {
+  box-shadow: inset 3px 0 0 var(--pr-add), inset -3px 0 0 color-mix(in srgb, var(--mark) 70%, transparent);
+}
+/* Its words are not text of the page: a phrase selected across it is quoted to
+   the agent, and must hold only what the document says. */
+.since-note::before { content: attr(data-note); }
+.since-note { display: block; margin: .6rem .45rem 0; font-size: .78rem; color: var(--text-muted); }
+.toc-since {
+  flex: none; align-self: center; padding: 0 .4rem; font-size: .7rem; color: var(--text-muted);
+  border: 1px solid color-mix(in srgb, var(--mark) 45%, transparent); border-radius: 999px;
+  background: color-mix(in srgb, var(--mark) 10%, transparent);
+}
 .code .since-flag { display: none; }
 .code .line-row:has(> .since-flag) .gutter { box-shadow: inset -3px 0 0 color-mix(in srgb, var(--mark) 70%, transparent); }
 .code .line-row:has(> .moved-flag):has(> .since-flag) .gutter {

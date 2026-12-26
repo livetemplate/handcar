@@ -21,6 +21,7 @@
         (ge $.SelectionEndMax $bs)
         (le $.SelectionEndMax $be)}} selected{{end -}}
     {{- if and (ne $.SectionTo 0) (ge $bs $.SectionFrom) (le $bs $.SectionTo)}} in-section{{end -}}
+    {{- if index $.SinceBlocks $mbkey}} md-since{{end -}}
     {{- if $mbstatus}} md-{{$mbstatus}}{{end -}}
     {{- if index $.RowToggled $mbkey}} row-toggled{{end -}}
     "
@@ -46,6 +47,7 @@
         <span class="line-mark{{if $ba.Open}} is-open{{else if $ba.Accepted}} is-accepted{{else}} is-done{{end}}" aria-hidden="true">{{$ba.Total}}</span>
       </button>
       {{- end -}}
+      {{- with index $.SinceNotes $mbkey}}<small class="since-note" role="note" aria-label="{{.}}" data-note="{{.}}"></small>{{end -}}
       {{- /* rendered markdown — clicking (or Enter when focused) selects the
              block's source line span. tabindex makes it keyboard-focusable and
              the keydown makes Enter activate it; it deliberately has NO

@@ -1332,9 +1332,9 @@
   <button type="submit" name="toggleLiveView" class="surface-toggle live-toggle {{if .LiveShowing}}contrast{{else}}outline contrast{{end}}" aria-pressed="{{if .LiveShowing}}true{{else}}false{{end}}" title="{{if .LiveShowing}}Back to the files{{else}}Show the live site{{end}}{{with index $.KeyHint "toggleLiveView"}} ({{.}}){{end}}">Live</button>
 </form>
 === markdownView ===
-{{with $.CurrentDiff}}  <div class="md-view" data-key="md-{{.Path}}" lvt-spy="h1, h2, h3" lvt-fx:text-select="selectText" data-surface="block" lvt-x:diagram="selectDiagramPart">{{range $.RenderedMarkdown}}{{$bs := .StartLine}}{{$be := .EndLine}}{{$mbkey := printf "MB-%d-%d" $bs $be}}{{$mbstatus := index $.BlockDiffStatus $mbkey}}<div class="md-block{{if and (ne $.SelectionEndMax 0) (ge $.SelectionEndMax $bs) (le $.SelectionEndMax $be)}} selected{{end}}{{if and (ne $.SectionTo 0) (ge $bs $.SectionFrom) (le $bs $.SectionTo)}} in-section{{end}}{{if $mbstatus}} md-{{$mbstatus}}{{end}}{{if index $.RowToggled $mbkey}} row-toggled{{end}}" data-key="{{$mbkey}}"{{with index $.DiagramMarks $mbkey}} data-diagram-marks="{{.}}" data-diagram-picked="{{if eq $mbkey $.DiagramPickedIn}}{{$.DiagramPicked}}{{end}}"{{end}}{{if or (eq $.ScrollHeadingBlockKey $mbkey) (eq $.ScrollToReadKey $mbkey)}} lvt-fx:scroll="into-view"{{end}}>{{$ba := index $.BlockAnnotations $mbkey}}{{if gt $ba.Total 0}}<button type="button" class="md-block-marks" lvt-on:click="toggleRow" data-row="{{$mbkey}}" aria-label="Show or hide the annotations in this block" title="Show/hide this block's annotations">
+{{with $.CurrentDiff}}  <div class="md-view" data-key="md-{{.Path}}" lvt-spy="h1, h2, h3" lvt-fx:text-select="selectText" data-surface="block" lvt-x:diagram="selectDiagramPart">{{range $.RenderedMarkdown}}{{$bs := .StartLine}}{{$be := .EndLine}}{{$mbkey := printf "MB-%d-%d" $bs $be}}{{$mbstatus := index $.BlockDiffStatus $mbkey}}<div class="md-block{{if and (ne $.SelectionEndMax 0) (ge $.SelectionEndMax $bs) (le $.SelectionEndMax $be)}} selected{{end}}{{if and (ne $.SectionTo 0) (ge $bs $.SectionFrom) (le $bs $.SectionTo)}} in-section{{end}}{{if index $.SinceBlocks $mbkey}} md-since{{end}}{{if $mbstatus}} md-{{$mbstatus}}{{end}}{{if index $.RowToggled $mbkey}} row-toggled{{end}}" data-key="{{$mbkey}}"{{with index $.DiagramMarks $mbkey}} data-diagram-marks="{{.}}" data-diagram-picked="{{if eq $mbkey $.DiagramPickedIn}}{{$.DiagramPicked}}{{end}}"{{end}}{{if or (eq $.ScrollHeadingBlockKey $mbkey) (eq $.ScrollToReadKey $mbkey)}} lvt-fx:scroll="into-view"{{end}}>{{$ba := index $.BlockAnnotations $mbkey}}{{if gt $ba.Total 0}}<button type="button" class="md-block-marks" lvt-on:click="toggleRow" data-row="{{$mbkey}}" aria-label="Show or hide the annotations in this block" title="Show/hide this block's annotations">
         <span class="line-mark{{if $ba.Open}} is-open{{else}}{{if $ba.Accepted}} is-accepted{{else}} is-done{{end}}{{end}}" aria-hidden="true">{{$ba.Total}}</span>
-      </button>{{end}}<div class="md-rendered" tabindex="0" lvt-on:click="selectBlock" lvt-on:keydown="selectBlock" lvt-key="Enter" data-from="{{$bs}}" data-to="{{$be}}">{{.HTML}}</div>{{template "blockComments" .}}{{template "blockSuggestions" .}}</div>{{end}}</div>{{end}}
+      </button>{{end}}{{with index $.SinceNotes $mbkey}}<small class="since-note" role="note" aria-label="{{.}}" data-note="{{.}}"></small>{{end}}<div class="md-rendered" tabindex="0" lvt-on:click="selectBlock" lvt-on:keydown="selectBlock" lvt-key="Enter" data-from="{{$bs}}" data-to="{{$be}}">{{.HTML}}</div>{{template "blockComments" .}}{{template "blockSuggestions" .}}</div>{{end}}</div>{{end}}
 === moreMenu ===
 <div class="more-menu-backdrop{{if .MoreMenuOpen}} is-open{{end}}" lvt-on:click="closeMoreMenu" aria-hidden="true"></div>
 <div class="more-menu{{if .MoreMenuOpen}} is-open{{end}}" role="menu" aria-label="More options">
@@ -1885,7 +1885,7 @@
     <div class="thread-body">{{.Body}}</div>
   </div>
 === tocComment ===
-{{if .Section}}<button type="button" class="toc-comment{{if .Open}} has-open{{end}}" lvt-on:click="selectSection" data-section="{{.Section}}" aria-label="{{if .Open}}Open the comment on the section {{.Text}}{{else}}Comment on the section {{.Text}}{{end}}" title="{{if .Open}}Open the comment on this section{{else}}Comment on this whole section{{end}}">{{template "iconComments"}}{{if .Open}}<span class="toc-count">{{.Open}}</span>{{end}}</button>{{end}}
+{{with .Since}}<small class="toc-since is-{{.}}" title="{{if eq . "moved"}}It moved{{else}}{{if eq . "new"}}It is new{{else}}Its text changed{{end}}{{end}} since you last looked">{{.}}</small>{{end}}{{if .Section}}<button type="button" class="toc-comment{{if .Open}} has-open{{end}}" lvt-on:click="selectSection" data-section="{{.Section}}" aria-label="{{if .Open}}Open the comment on the section {{.Text}}{{else}}Comment on the section {{.Text}}{{end}}" title="{{if .Open}}Open the comment on this section{{else}}Comment on this whole section{{end}}">{{template "iconComments"}}{{if .Open}}<span class="toc-count">{{.Open}}</span>{{end}}</button>{{end}}
 === tocOverlay ===
 {{with .ContentsList}}
 <div class="toc-backdrop{{if $.TOCOpen}} is-open{{end}}" lvt-on:click="closeTOC" aria-hidden="true"></div>
@@ -1899,7 +1899,7 @@
     </form>
   </div>
   <nav class="toc-modal-list">
-    {{range .}}<div class="toc-row"><a href="#{{.ID}}" lvt-spy-link lvt-on:click="navigateToHeading" data-id="{{.ID}}" class="toc-link toc-l{{.Level}}">{{.Text}}</a>{{template "tocComment" .}}</div>
+    {{range .}}<div class="toc-row" data-key="toc-phone-{{.Key}}"><a href="#{{.ID}}" lvt-spy-link lvt-on:click="navigateToHeading" data-id="{{.ID}}" class="toc-link toc-l{{.Level}}">{{.Text}}</a>{{template "tocComment" .}}</div>
     {{end}}
   </nav>
 </div>
@@ -1915,7 +1915,7 @@
     <strong>On this page</strong>
   </div>
   <nav class="toc-list">
-    {{range .}}<div class="toc-row"><a href="#{{.ID}}" lvt-spy-link class="toc-link toc-l{{.Level}}">{{.Text}}</a>{{template "tocComment" .}}</div>
+    {{range .}}<div class="toc-row" data-key="toc-{{.Key}}"><a href="#{{.ID}}" lvt-spy-link class="toc-link toc-l{{.Level}}">{{.Text}}</a>{{template "tocComment" .}}</div>
     {{end}}
   </nav>
 </aside>

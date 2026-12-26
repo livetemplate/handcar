@@ -953,7 +953,7 @@
     <strong>On this page</strong>
   </div>
   <nav class="toc-list">
-    <div class="toc-row"><a href="#title" lvt-spy-link class="toc-link toc-l1">Title</a><button
+    <div class="toc-row" data-key="toc-1"><a href="#title" lvt-spy-link class="toc-link toc-l1">Title</a><button
       type="button"
       class="toc-comment"
       lvt-on:click="selectSection"
@@ -964,7 +964,7 @@
     d="M4 5h16a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H9l-4 4v-4H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1z"
     stroke="currentColor" stroke-width="1.6" fill="none" stroke-linejoin="round"
   /></svg></button></div>
-    <div class="toc-row"><a href="#sub" lvt-spy-link class="toc-link toc-l2">Sub</a></div>
+    <div class="toc-row" data-key="toc-2"><a href="#sub" lvt-spy-link class="toc-link toc-l2">Sub</a></div>
     
   </nav>
 </aside>
@@ -1003,7 +1003,7 @@
     </form>
   </div>
   <nav class="toc-modal-list">
-    <div class="toc-row"><a
+    <div class="toc-row" data-key="toc-phone-1"><a
       href="#title"
       lvt-spy-link
       lvt-on:click="navigateToHeading"
@@ -1020,7 +1020,7 @@
     d="M4 5h16a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H9l-4 4v-4H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1z"
     stroke="currentColor" stroke-width="1.6" fill="none" stroke-linejoin="round"
   /></svg></button></div>
-    <div class="toc-row"><a
+    <div class="toc-row" data-key="toc-phone-2"><a
       href="#sub"
       lvt-spy-link
       lvt-on:click="navigateToHeading"

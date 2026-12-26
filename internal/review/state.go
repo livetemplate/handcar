@@ -540,6 +540,11 @@ type HandcarState struct {
 	SinceLook        map[string]FileMark `json:"since_look" lvt:"persist"`
 	SinceLookAdded   []int               `json:"since_look_added"`
 	SinceLookRemoved int                 `json:"since_look_removed"`
+	// The same by section, for a Markdown file (sincesections.go).
+	SinceLookSections map[int]SinceSection `json:"since_look_sections"`
+	SinceLookMoved    []string             `json:"since_look_moved"`
+	SinceLookGone     []string             `json:"since_look_gone"`
+	SinceLookCut      bool                 `json:"since_look_cut"` // some text only lost lines
 
 	// Read progress (#128), keyed by file path. ReadThrough is the furthest
 	// new-side line number the reviewer has scrolled past (a high-water mark →

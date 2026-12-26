@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"html/template"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/livetemplate/handcar/csv"
@@ -542,13 +543,27 @@ func (s HandcarState) SinceLookNotice() *SinceLookView {
 	if y, m, d := at.Date(); time.Now().Year() != y || time.Now().Month() != m || time.Now().Day() != d {
 		when = at.Format("Jan 2, 15:04")
 	}
+	var news []string
 	switch n := len(s.SinceLookAdded); {
 	case n == 1:
-		return &SinceLookView{Label: "1 line changed since you last looked at " + when}
+		news = append(news, "1 line changed")
 	case n > 1:
-		return &SinceLookView{Label: fmt.Sprintf("%d lines changed since you last looked at %s", n, when)}
-	case s.SinceLookRemoved > 0:
-		return &SinceLookView{Label: "Lines were removed since you last looked at " + when}
+		news = append(news, fmt.Sprintf("%d lines changed", n))
 	}
-	return nil
+	if m := sectionNews(s.SinceLookMoved, "moved", "moved"); m != "" {
+		news = append(news, m)
+	}
+	if g := sectionNews(s.SinceLookGone, "removed", "removed"); g != "" {
+		news = append(news, g)
+	}
+	if s.SinceLookCut && len(news) > 0 {
+		news = append(news, "lines were removed")
+	}
+	if len(news) == 0 {
+		if s.SinceLookRemoved == 0 {
+			return nil
+		}
+		news = append(news, "Lines were removed")
+	}
+	return &SinceLookView{Label: strings.Join(news, ", ") + " since you last looked at " + when}
 }
