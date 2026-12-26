@@ -97,7 +97,7 @@ func TestE2E_OutlineEdit(t *testing.T) {
 				click(button(".file-head-view", "Outline"))
 			}
 			barSays("Your agent can write one line for each section.")
-			click(button(".outline-bar", "Ask your agent to write them"))
+			click(button(".outline-bar", "Ask your agent to write the lines"))
 			barSays("Your agent is writing one line for each section.")
 			id, body := request("outline")
 			if !strings.Contains(body, "- line 1: Plan") || !strings.Contains(body, "- line 19: Risks") {
@@ -188,7 +188,7 @@ func TestE2E_OutlineEdit(t *testing.T) {
 			}
 			barSays("Your agent is changing the document to match your outline.")
 			id, body = request("restructure")
-			for _, want := range []string{"Move “Risks” (line 19)", "Cut “Retries” (line 11)", "Join “Costs” (line 15) into “Design” (line 7)", "Rewrite “Design” (line 7) so that it says: A worker takes one job. Then it stops.", "Rewrite “Risks” (line 19) so that it says: Say what can go wrong."} {
+			for _, want := range []string{"Move “Risks” (line 19)", "Cut “Retries” (line 11)", "Join “Costs” (line 15) into “Design” (line 7)", "Rewrite “Design” (line 7) so that its point is: A worker takes one job. Then it stops.", "Rewrite “Risks” (line 19) so that its point is: Say what can go wrong."} {
 				if !strings.Contains(body, want) {
 					t.Errorf("the request does not say %q:\n%s", want, body)
 				}

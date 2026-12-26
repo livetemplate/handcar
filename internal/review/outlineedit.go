@@ -1020,9 +1020,9 @@ func (c *HandcarController) SetOutlineItem(state HandcarState, ctx *livetemplate
 		if err != nil {
 			return state, err
 		}
-		there := state
-		there.SelectedFile, there.CurrentDiff = file, diff
-		c.applyOutline(&there)
+		there := state // only to save in: this tab stays where it is
+		there.SelectedFile, there.ViewingVersion, there.Editing = file, false, false
+		c.showDiff(&there, diff)
 		_, err = c.changeOutline(there, ctx, func(*OutlineEdit) bool { return false })
 		return state, err
 	}
@@ -1179,7 +1179,7 @@ func restructureBody(state HandcarState, items []OutlineItem) string {
 		case it.Cut:
 			change("Cut %s%s from the document.", it.named(), parts)
 		case it.Joined != "":
-			change("Join %s%s into %s: one section with no headings inside for what came in, and with no text said twice.", it.named(), parts, items[itemAt(items, it.Joined)].named())
+			change("Join %s%s into %s: one section with no headings inside for what came in, and with nothing said twice.", it.named(), parts, items[itemAt(items, it.Joined)].named())
 		case roots[i] >= 0:
 		case it.Lost:
 			text := "with the text that it had"
@@ -1190,11 +1190,11 @@ func restructureBody(state HandcarState, items []OutlineItem) string {
 				text += fmt.Sprintf(", under the heading “%s”", it.Heading)
 			}
 			if it.Rewritten {
-				text += ", changed so that it says: " + it.Says
+				text += ", changed so that its point is: " + it.Says
 			}
 			change("Bring back %s, %s: it is not in the document any more. Take it %s", it.named(), where, text)
 		case it.Was == nil:
-			change("Add a section %s, %s. It must say: %s", it.named(), where, cmp.Or(it.Says, "what its heading says"))
+			change("Add a section %s, %s. What it says, in your words: %s", it.named(), where, cmp.Or(it.Says, "what its heading says"))
 		default:
 			if moved[i] {
 				change("Move %s%s so that it comes %s.", it.named(), parts, where)
@@ -1206,7 +1206,7 @@ func restructureBody(state HandcarState, items []OutlineItem) string {
 				change("Change the heading of %s to “%s”.", it.named(), it.Heading)
 			}
 			if it.Rewritten {
-				change("Rewrite %s so that it says: %s", it.named(), it.Says)
+				change("Rewrite %s so that its point is: %s", it.named(), it.Says)
 			}
 		}
 		if roots[i] < 0 {
@@ -1224,9 +1224,11 @@ func restructureBody(state HandcarState, items []OutlineItem) string {
 		"What to change:\n\n%s\nThe whole outline, in order, with what each section says:\n\n%s\n"+
 		"Rules:\n\n"+
 		"- Keep the headings as they are in the outline, at these levels and in this order. handcar compares them when you are done.\n"+
-		"- Move the text of a section with it. Do not change a section that is not in the list, except where a change makes a sentence or a link in it wrong.\n"+
+		"- Move the text of a section with it. Do not change a section that is not in the list, except where a change makes a sentence or a link in it wrong, or puts a term before the text that explains it.\n"+
+		"- A line of the outline is the point of a section, not its text. A rewritten section opens with that point, and its other facts stay under it.\n"+
+		"- If a heading does not fit its section any more, because of a join say, keep the heading and say so in your reply.\n"+
 		"- If the document holds a change already, leave it as it is.\n"+
-		"- Lose no fact that the reviewer did not cut. When a shorter section leaves one out, say so in your reply.\n"+
-		"- Then send the lines of the sections that changed with `handcar outline`, mark this request done and reply with what you did.\n",
+		"- Lose no fact that the reviewer did not cut. If one has no place any more, say so in your reply.\n"+
+		"- Then send a line with `handcar outline` for each section whose text changed. Where the reviewer wrote the line and it is true, send theirs. Then mark this request done and reply with what you did.\n",
 		state.SelectedFile, changes.String(), outline.String())
 }

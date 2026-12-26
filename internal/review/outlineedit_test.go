@@ -295,7 +295,7 @@ func TestRestructure_RequestSaysEachChange(t *testing.T) {
 		"- Join “Costs” (line 13) into “Design” (line 5): one section",
 		"- Move “Risks” (line 17) so that it comes after “Plan” (line 1).",
 		"- Change the heading of “Risks” (line 17) to “What can go wrong”.",
-		"- Rewrite “Risks” (line 17) so that it says: The queue fills up.",
+		"- Rewrite “Risks” (line 17) so that its point is: The queue fills up.",
 		"# Plan\n  We move email to a queue.\n## What can go wrong\n  The queue fills up.\n## Design\n  Workers take one job.\n\nRules",
 	} {
 		if !strings.Contains(body, want) {
@@ -522,7 +522,7 @@ func TestOutlineEdit_Findings(t *testing.T) {
 			}, send}, "", []string{"Change the heading of “Risks” (line 17) to “Costs and risks”."}, []string{"“Costs” (line 13) to"}},
 		"cut one, and add one with its name": {planDoc,
 			[]step{cut("Costs"), add, set("New section", map[string]any{"h": "Costs", "s": "Two servers."}), send}, "",
-			[]string{"- Cut “Costs” (line 13) from", "- Add a section “Costs”, after “Risks” (line 17). It must say: Two servers."}, nil},
+			[]string{"- Cut “Costs” (line 13) from", "- Add a section “Costs”, after “Risks” (line 17). What it says, in your words: Two servers."}, nil},
 		"the name of a part under another heading": {parts,
 			[]step{set("Checks", map[string]any{"h": "Tests"}), send}, "", []string{"Change the heading of “Checks” (line 15) to “Tests”."}, []string{"- Move “"}},
 		"the agent lost a section": {planDoc,
@@ -546,7 +546,7 @@ func TestOutlineEdit_Findings(t *testing.T) {
 				c.applyOutline(&st)
 				return st
 			}, edit, set("Risks", map[string]any{"s": "Say what can go wrong."}), send}, "",
-			[]string{"Rewrite “Risks” (line 17) so that it says: Say what can go wrong."}, nil},
+			[]string{"Rewrite “Risks” (line 17) so that its point is: Say what can go wrong."}, nil},
 		"three sections into one, from the last": {planDoc,
 			[]step{join("Risks"), join("Costs"), send}, "",
 			[]string{"- Join “Costs” (line 13) into “Design” (line 5)", "- Join “Risks” (line 17) into “Design” (line 5)"}, []string{"\n## Risks"}},
@@ -717,7 +717,7 @@ func TestOutlineEdit_AfterSending(t *testing.T) {
 ### Tests <Run them.> [joined to “One”]
 ## The link <Who gets it.> [not in the document now]`)
 		body := send(t, c, st).Comments[1].Body
-		for _, want := range []string{"- Join “Tests” (line 9) into “One” (line 5)", "- Bring back “Link”, after “One” (line 5): it is not in the document any more. Take it with the text that it had, and with the text of “Three”, under the heading “The link”, changed so that it says: Who gets it."} {
+		for _, want := range []string{"- Join “Tests” (line 9) into “One” (line 5)", "- Bring back “Link”, after “One” (line 5): it is not in the document any more. Take it with the text that it had, and with the text of “Three”, under the heading “The link”, changed so that its point is: Who gets it."} {
 			if !strings.Contains(body, want) {
 				t.Errorf("the request does not hold %q:\n%s", want, body)
 			}

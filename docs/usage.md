@@ -84,7 +84,7 @@ comments are inside it, and whether it is *new*, *moved* or *changed* since you 
 **Change the shape of a document from its outline.** With an agent in the review, a bar
 above the Outline offers two buttons:
 
-1. **Ask your agent to write them** gives you one line for each section: what it says. A
+1. **Ask your agent to write the lines** gives you one line for each section: what it says. A
    line reads *out of date* when the text of its section changed after it.
 2. **Edit the outline** turns the lines into text fields. Change them to what the document
    must say. You can also rewrite a heading, move a section up or down, join it to the one

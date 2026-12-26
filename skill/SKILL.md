@@ -852,15 +852,18 @@ document before you edit: the line numbers are those from before your first chan
 2. Use each heading exactly as the outline has it, in its order. handcar compares the
    headings when you are done and shows the reviewer what does not match.
 3. Move a section with its text and its parts. When you join two, say nothing twice.
-4. For "Rewrite", change the text until it says what the line says.
+4. A line is the point of a section, not its text. For "Rewrite", open the section with
+   that point in your own words, and keep its other facts under it.
 5. Then read the document from the start. Correct links to a heading that changed, and
-   sentences such as "as we saw above" that a move made wrong.
+   sentences such as "as we saw above" that a move made wrong. If a heading does not fit
+   its section any more, keep it and say so in your reply.
 6. Lose no fact that the reviewer did not cut. If one has no place any more, say so in
    your reply.
 7. A request that starts with "does not match the reviewer's outline yet" is the same
    request again, with what handcar found. Put that right, and leave what is done.
-8. Send new lines with `handcar outline` for the sections whose text changed. Then `done`
-   the request and `reply` with what you did.
+8. Send new lines with `handcar outline` for the sections whose text changed. Where the
+   reviewer wrote the line and it is true, send theirs. Then `done` the request and
+   `reply` with what you did.
 
 ## Walkthroughs (`handcar explain`, #115)
 

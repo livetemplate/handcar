@@ -7,7 +7,7 @@
 {{define "outlineBar"}}{{with $.OutlineBar}}<div class="outline-bar" role="status">
     <span class="outline-bar-text">{{.Text}}</span>
     {{- if .Notes}}<ul class="outline-notes">{{range .Notes}}<li>{{.}}</li>{{end}}</ul>{{end}}
-    {{- if .Write}}<button type="button" class="outline" lvt-on:click="requestOutline">Ask your agent to write {{if $.OutlineSaid}}them again{{else}}them{{end}}</button>{{end}}
+    {{- if .Write}}<button type="button" class="outline" lvt-on:click="requestOutline">Ask your agent to write the lines{{if $.OutlineSaid}} again{{end}}</button>{{end}}
     {{- if .Edit}}<button type="button" class="outline" lvt-on:click="editOutline">Edit the outline</button>{{end}}
     {{- if .Again}}<button type="button" class="outline" lvt-on:click="sendOutline">Ask again</button>{{end -}}
   </div>{{end}}{{end}}
