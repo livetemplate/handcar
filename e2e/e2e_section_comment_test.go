@@ -84,6 +84,9 @@ func TestE2E_SectionComment(t *testing.T) {
 			waitJSDiag(t, p, "document.querySelectorAll('.md-block.in-section').length === 4", "the marked blocks: two headings and two paragraphs", diag)
 			if phone {
 				waitJSDiag(t, p, "!document.querySelector('.toc-modal.is-open')", "the list to close", diag)
+				if got := evalStr(t, p, "getComputedStyle(document.querySelector('.toc-modal')).pointerEvents"); got != "none" {
+					t.Errorf("the list takes taps while it slides away (%s)%s", got, diag())
+				}
 			}
 			waitJSDiag(t, p, "(r => r.top >= 0 && r.bottom <= innerHeight)(document.querySelector('.composer').getBoundingClientRect())", "the box in view", diag)
 			waitJSDiag(t, p, "document.activeElement?.matches('.composer textarea')", "the cursor in the box", diag)
