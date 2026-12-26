@@ -1495,6 +1495,7 @@ func restructureBody(state HandcarState, items []OutlineItem) string {
 		"- Keep the headings as they are in the outline, at these levels and in this order. handcar compares them when you are done.\n"+
 		"- Move the text of a section with it. Do not change a section that is not in the list, except where a change makes a sentence or a link in it wrong, or puts a term before the text that explains it.\n"+
 		"- A line of the outline is the point of a section, not its text. A rewritten section opens with that point, and its other facts stay under it.\n"+
+		"- If a line is not true, do not write it. Write what comes closest and is true, and say so in your reply.\n"+
 		"- If a heading does not fit its section any more, because of a join say, keep the heading and say so in your reply.\n"+
 		"- If the document holds a change already, leave it as it is.\n"+
 		"- Lose no fact that the reviewer did not cut. If one has no place any more, say so in your reply.\n"+

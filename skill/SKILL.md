@@ -853,7 +853,9 @@ document before you edit: the line numbers are those from before your first chan
    headings when you are done and shows the reviewer what does not match.
 3. Move a section with its text and its parts. When you join two, say nothing twice.
 4. A line is the point of a section, not its text. For "Rewrite", open the section with
-   that point in your own words, and keep its other facts under it.
+   that point in your own words, and keep its other facts under it. If the line is not
+   true, do not write it. Write what comes closest and is true, and say so in your reply.
+   The check then marks the section, and the reviewer decides.
 5. Then read the document from the start. Correct links to a heading that changed, and
    sentences such as "as we saw above" that a move made wrong. If a heading does not fit
    its section any more, keep it and say so in your reply.

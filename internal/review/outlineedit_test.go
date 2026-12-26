@@ -287,6 +287,7 @@ func TestRestructure_RequestSaysEachChange(t *testing.T) {
 		"- Move “Risks” (line 17) so that it comes after “Plan” (line 1).",
 		"- Change the heading of “Risks” (line 17) to “What can go wrong”.",
 		"- Rewrite “Risks” (line 17) so that its point is: The queue fills up.",
+		"- If a line is not true, do not write it.",
 		"# Plan\n  We move email to a queue.\n## What can go wrong\n  The queue fills up.\n## Design\n  Workers take one job.\n\nRules",
 	} {
 		if !strings.Contains(body, want) {
