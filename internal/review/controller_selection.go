@@ -33,10 +33,12 @@ func (c *HandcarController) SelectLine(state HandcarState, ctx *livetemplate.Con
 		side = "new"
 	}
 
+	dropPhrase(&state)
 	// Only on a FRESH click (no range in progress). Mid-range the reviewer is deliberately
 	// extending a selection across lines, and one of those lines happening to carry a comment
 	// must not hijack it.
-	if state.SelectionAnchor == 0 {
+	// Nor when it is the new place of a comment that lost its own.
+	if state.SelectionAnchor == 0 && state.ReanchorCommentID == "" {
 		if opened, ok := openThreadOnLine(state, n, side); ok {
 			return opened, nil
 		}
@@ -66,6 +68,19 @@ func (c *HandcarController) SelectLine(state HandcarState, ctx *livetemplate.Con
 	}
 	dropDrawnBox(&state)
 	return state, nil
+}
+
+// dropPhrase forgets the phrase that a comment box was open for, when the
+// reviewer picks lines or a block instead: the next comment is not on it.
+func dropPhrase(state *HandcarState) {
+	// A comment that is being moved to a part of a diagram has the part's name and
+	// no mode of its own.
+	if state.CommentMode != commentKindText && (state.CommentMode != "" || state.SelectionText == "") {
+		return
+	}
+	state.CommentMode, state.SelectionText = "", ""
+	state.SelectionFromCol, state.SelectionToCol = 0, 0
+	state.SelectionAnchor, state.SelectionEnd, state.SelectionSide = 0, 0, ""
 }
 
 // dropDrawnBox forgets the box drawn on an HTML preview when the line selection
@@ -137,6 +152,7 @@ func openThreadOnLine(state HandcarState, line int, side string) (HandcarState, 
 //
 // No side gate: the rendered views have no diff sides (every block is "new").
 func openThreadOnBlock(state HandcarState, from, to int) (HandcarState, bool) {
+	diagram := state.inDiagram(from, to)
 	for _, cm := range state.FileComments() {
 		if cm.ToLine < from || cm.ToLine > to {
 			continue
@@ -144,18 +160,27 @@ func openThreadOnBlock(state HandcarState, from, to int) (HandcarState, bool) {
 		if cm.Resolved || cm.AnchorOutdated() {
 			continue
 		}
+		if diagram && cm.IsTextLevel() {
+			continue // on a part or a phrase of it; this tap is for the whole
+		}
 		// Un-collapse the block (#174's badge) so the thread is actually on screen.
 		delete(state.ToggledRows, markdownBlockKey(from, to))
-		state.ReplyingID = cm.ID
-		state.ReplyDraft = ""
-		// Clear the selection, or the NEW-comment composer renders inside the block on top
-		// of the thread the reviewer just asked to see.
-		state.SelectionAnchor = 0
-		state.SelectionEnd = 0
-		state.SelectionSide = ""
+		openThread(&state, cm.ID)
 		return state, true
 	}
 	return state, false
+}
+
+// openThread opens the reply box of comment id.
+func openThread(state *HandcarState, id string) {
+	dropPhrase(state)
+	state.ReplyingID = id
+	state.ReplyDraft = ""
+	// Clear the selection, or the NEW-comment composer renders inside the block on top
+	// of the thread the reviewer just asked to see.
+	state.SelectionAnchor = 0
+	state.SelectionEnd = 0
+	state.SelectionSide = ""
 }
 
 // SelectBlock selects a whole source block in one shot: a rendered-
@@ -189,12 +214,21 @@ func (c *HandcarController) SelectBlock(state HandcarState, ctx *livetemplate.Co
 		side = "new"
 	}
 
+	typed := "" // in the box of a part, before the reviewer chose the whole diagram
+	if o := state.DiagramOffer(); o != nil && o.From == from && o.To == to {
+		typed = state.DraftBody
+	}
+	dropPhrase(&state)
 	// Only a plain CLICK opens a thread. A region DRAWN over a preview reaches this same
 	// handler (lvt-fx:region-select), but drawing a box is an unambiguous "comment on THIS
 	// area" gesture, and the overlay that captures it only exists while armed — so an armed
 	// overlay is exactly the signal that the reviewer meant a new comment, not a read.
-	if !state.RegionSelectArmed {
+	// So is a comment that is being moved: the click is its new place.
+	if !state.RegionSelectArmed && state.ReanchorCommentID == "" {
 		if opened, ok := openThreadOnBlock(state, from, to); ok {
+			if typed != "" {
+				opened.ReplyDraft, opened.DraftBody = typed, ""
+			}
 			return opened, nil
 		}
 	}
@@ -235,7 +269,6 @@ func (c *HandcarController) SelectText(state HandcarState, ctx *livetemplate.Con
 	if fromLine <= 0 || toLine < fromLine {
 		return state, fmt.Errorf("selectText: invalid line range from=%d to=%d", fromLine, toLine)
 	}
-	state.ShowMoreShortcuts = false // a new or changed box starts with four chips (#275)
 	side := ctx.GetString("side")
 	if side != "old" {
 		side = "new"
@@ -244,11 +277,21 @@ func (c *HandcarController) SelectText(state HandcarState, ctx *livetemplate.Con
 	if text == "" {
 		return state, fmt.Errorf("selectText: empty selection")
 	}
-	state.SelectionAnchor = fromLine
-	state.SelectionEnd = toLine
+	startTextComment(&state, fromLine, toLine, side, ctx.GetInt("fromCol"), ctx.GetInt("toCol"), text)
+	return state, nil
+}
+
+// startTextComment opens the comment box for a phrase.
+func startTextComment(state *HandcarState, from, to int, side string, fromCol, toCol int, text string) {
+	if state.EditingCommentID != "" {
+		state.DraftBody = "" // the text of the comment being edited is not this one's
+	}
+	state.ShowMoreShortcuts = false // a new or changed box starts with four chips (#275)
+	state.SelectionAnchor = from
+	state.SelectionEnd = to
 	state.SelectionSide = side
-	state.SelectionFromCol = ctx.GetInt("fromCol")
-	state.SelectionToCol = ctx.GetInt("toCol")
+	state.SelectionFromCol = fromCol
+	state.SelectionToCol = toCol
 	state.SelectionText = text
 	state.CommentMode = commentKindText
 	// A fresh selection replaces any prior edit/re-anchor/reply intent. Reply matters since
@@ -259,7 +302,6 @@ func (c *HandcarController) SelectText(state HandcarState, ctx *livetemplate.Con
 	state.ReanchorCommentID = ""
 	state.ReplyingID = ""
 	state.ReplyDraft = ""
-	return state, nil
 }
 
 // selectInEditor is SelectText for the edit view. The editor sends its pending

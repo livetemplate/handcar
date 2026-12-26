@@ -31,6 +31,7 @@ import {
 } from "./directives";
 import { handleCopyDirectives } from "./copy";
 import { handleEditorDirectives, teardownEditorForRoot } from "./editor";
+import { diagramHandler } from "./diagram";
 import { mermaidHandler } from "./mermaid";
 import { handleResizeDirectives, teardownResizeForRoot } from "./resize";
 import { setupSpy, teardownSpy } from "./spy";
@@ -123,7 +124,7 @@ export const handlers: LowLevelHandler[] = [
   },
 ];
 
-export const declarativeHandlers: DeclarativeHandler[] = [mermaidHandler];
+export const declarativeHandlers: DeclarativeHandler[] = [mermaidHandler, diagramHandler];
 
 export function register(): void {
   (window.lvtAttributes ||= []).push(...handlers, ...declarativeHandlers);

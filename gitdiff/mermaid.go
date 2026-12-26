@@ -69,6 +69,9 @@ func NewMermaidKeys(scope string) *MermaidKeys {
 	return &MermaidKeys{scope: scope, seen: map[string]int{}}
 }
 
+// mermaidOpen starts the container of every diagram.
+const mermaidOpen = `<div class="md-mermaid"`
+
 // HTML wraps a diagram definition in the container the client renderer
 // turns into SVG. Three load-bearing pieces:
 //
@@ -94,6 +97,6 @@ func (k *MermaidKeys) HTML(raw []byte) string {
 	k.seen[def] = n + 1
 	h := fnv.New64a()
 	fmt.Fprintf(h, "%s\x00%d\x00%s", k.scope, n, def)
-	return fmt.Sprintf(`<div class="md-mermaid" data-key="mmd-%x" lvt-x:mermaid="svg" lvt-ignore><pre class="mermaid">`, h.Sum64()) +
+	return fmt.Sprintf(mermaidOpen+` data-key="mmd-%x" lvt-x:mermaid="svg" lvt-ignore><pre class="mermaid">`, h.Sum64()) +
 		html.EscapeString(def) + `</pre></div>`
 }

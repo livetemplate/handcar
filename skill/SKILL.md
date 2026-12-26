@@ -323,7 +323,8 @@ Each comment is an *input* to that plan, not a standalone instruction. Use
 `from_line`/`to_line`/`side` to locate each anchor; the *intent* comes from the `body`
 read in the context of the full set. Comment kinds (`line`/`text`/`file`/`area`/
 `region`), resolved handling, and re-anchoring are detailed in
-[reference.md → Comment data](./reference.md#comment-data).
+[reference.md → Comment data](./reference.md#comment-data). A comment on one box or arrow
+of a diagram is a `text` comment whose `text` names it: `Database`, `Web → Database`.
 
 ### Share the work out to subagents
 
@@ -802,6 +803,8 @@ for the document in the same folder: a configuration, a script, an example.
 2. Under it, one line for each part: the file it comes from.
 3. Each place where the document and the system differ.
 
+- Put the diagram at the top level of the file, not in a list. Give each box a short name that
+  no other box has: the reviewer can tap a box or an arrow, and the comment names it.
 - Add one file, not several. Add none when it shows only what the document says.
 - The file must be in `REPO` or below it. Tell the user in chat that you wrote it, so
   they can keep or delete it.

@@ -2319,6 +2319,11 @@ html { scroll-padding-top: calc(var(--pr-bar-h) + 0.5rem); }
   border-left-color: var(--pr-add);
   background: var(--pico-card-sectioning-background-color);
 }
+/* In a comment box: comment on all of what this is a part of. */
+.composer button.whole-offer:not(#_) {
+  display: inline-flex; align-items: center; align-self: flex-start; width: fit-content; min-height: 2rem; margin: .3rem 0; padding: .1rem .6rem; font-size: .75rem;
+  background: transparent; color: var(--accent); border: 1px solid var(--accent); border-radius: 999px;
+}
 /* Per-level indent kept visually distinct but tighter than before — the
    old 1rem / 1.75rem / 2.5rem cascade ate so much horizontal space
    that L3 titles in the 220px sidebar had ≤7 chars of text room. New
@@ -2562,6 +2567,17 @@ html { scroll-padding-top: calc(var(--pr-bar-h) + 0.5rem); }
 .md-mermaid { margin: 0.4em 0; text-align: center; overflow-x: auto; }
 .md-mermaid > pre.mermaid { display: none; }
 .md-mermaid svg { max-width: 100%; height: auto; }
+/* A diagram's parts take a tap each (handlers/src/diagram.ts). A finger needs
+   cursor: pointer too: iOS sends no click from other SVG elements. The colors
+   sit on the shapes, because a filter or an outline would blur the text. */
+[lvt-x\:diagram] .dg-part, [lvt-x\:diagram] .dg-hit { cursor: pointer; }
+.dg-hit { stroke: transparent; stroke-width: 18px; fill: none; pointer-events: none; }
+[lvt-x\:diagram] .dg-hit { pointer-events: stroke; }
+[lvt-x\:diagram] g.dg-part:is(:hover, .dg-commented, .dg-picked) :is(rect, polygon, circle, ellipse, path, line):not(.label *, .cluster-label *, .dg-hit) { stroke: var(--accent) !important; }
+[lvt-x\:diagram] g.dg-part:is(.dg-commented, .dg-picked) :is(rect, polygon, circle, ellipse, path, line):not(.label *, .cluster-label *, .dg-hit) { stroke-width: 3px !important; }
+[lvt-x\:diagram] :is(path, line).dg-part:is(.dg-commented, .dg-picked),
+[lvt-x\:diagram] :is(path, line).dg-part:has(+ .dg-hit:hover) { stroke: var(--accent) !important; stroke-width: 3px !important; }
+[lvt-x\:diagram] .dg-picked { stroke-dasharray: 6 3; }
 .md-mermaid-failed { text-align: left; }
 .md-mermaid-failed > pre.mermaid { display: block; background: var(--pico-card-sectioning-background-color); padding: 0.5rem 0.6rem; border-radius: 6px; overflow-x: auto; font-size: 0.85em; }
 .md-mermaid-error { display: flex; align-items: center; gap: 0.4em; margin-bottom: 0.4em; padding: 0.3rem 0.5rem; border-radius: 6px; font-size: 0.85em; color: #9a6700; background: #fff8c5; border: 1px solid #d4a72c66; }

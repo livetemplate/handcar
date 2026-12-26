@@ -46,7 +46,7 @@ var guestActions = strings.Fields(`
 	ReenqueueComment RefreshDiff RejectRipple RejectSuggestion ReportViewport RequestExplain
 	RequestQuiz RequestRevert ResolveAll RestoreAllDismissed RestoreDismissed ResumeAgent
 	RetakeQuiz RevealMechanical ReviewEnded RunJudges SaveDraft SaveReplyDraft SelectBlock
-	SelectCheck SelectFile SelectImageArea SelectLine SelectRegion SelectText SendQuestionAnswers
+	SelectCheck SelectDiagramPart SelectFile SelectImageArea SelectLine SelectRegion SelectText SendQuestionAnswers
 	SetAnnShow SetBase SetChecksFilter SetChecksKind SetChecksQuery SetChecksSource
 	SetCommentFilter SetFileFilter SetFileViewMode SetHTMLView SetLearnFilter SetLibraryTab
 	SetMarkdownView SetProxyURL SetSearchQuery SetURLHash SetUnderstandTab ShowHiddenFindings

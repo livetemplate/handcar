@@ -57,6 +57,13 @@ file's header switches to source; long documents get a table-of-contents sidebar
 page's YAML front matter shows as a small table above it, one row per key, so you
 can comment on its `title` or `description` like any other line.
 
+**Comment on one part of a diagram.** In a mermaid diagram, tap a box, an arrow, a group or
+a message. The comment names the part, such as "Web server → Database: reads", so your
+agent knows which one you mean. The part stays blue while its comment is open, and a
+second tap opens the conversation. To comment on the whole diagram, press **Whole diagram**
+in the comment box, or tap beside the parts.
+This works in flowcharts and in sequence, state, class and entity diagrams.
+
 **The file's header holds its view controls.** On a desktop they share one row
 with the file's actions, and the row shows only the controls that work on that kind
 of file:

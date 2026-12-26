@@ -11,7 +11,7 @@
          don't apply (rendered text != source), so it anchors line-level with the
          phrase quoted. */ -}}
   <div class="md-view" data-key="md-{{.Path}}" lvt-spy="h1, h2, h3"
-       lvt-fx:text-select="selectText" data-surface="block">
+       lvt-fx:text-select="selectText" data-surface="block" lvt-x:diagram="selectDiagramPart">
     {{- range $.RenderedMarkdown -}}
     {{$bs := .StartLine}}{{$be := .EndLine}}{{$mbkey := printf "MB-%d-%d" $bs $be -}}
     {{$mbstatus := index $.BlockDiffStatus $mbkey -}}
@@ -24,6 +24,7 @@
     {{- if index $.RowToggled $mbkey}} row-toggled{{end -}}
     "
          data-key="{{$mbkey}}"
+         {{- with index $.DiagramMarks $mbkey}} data-diagram-marks="{{.}}" data-diagram-picked="{{if eq $mbkey $.DiagramPickedIn}}{{$.DiagramPicked}}{{end}}"{{end}}
          {{- if or (eq $.ScrollHeadingBlockKey $mbkey) (eq $.ScrollToReadKey $mbkey)}} lvt-fx:scroll="into-view"{{end}}>
       {{- /* #165: the md-view has no gutter, so each block carries a state badge in its
              top-right — yellow if any open annotation, else green — counting the block's

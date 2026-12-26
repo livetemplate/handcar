@@ -1,6 +1,7 @@
 // Draws the diagrams gitdiff.MermaidKeys emits; its doc has the markup and
 // keying contract.
 import type { DeclarativeHandler, ElementContext } from "@livetemplate/client";
+import { noteDrawn } from "./diagram";
 
 interface Mermaid {
   initialize(config: Record<string, unknown>): void;
@@ -68,13 +69,15 @@ async function render(box: Element, ctx: ElementContext): Promise<void> {
   try {
     const mermaid = await loadMermaid();
     if (ctx.signal.aborted) return;
-    const { svg } = await mermaid.render(`mmd-svg-${idSeq++}`, pre.textContent ?? "");
+    const definition = pre.textContent ?? "";
+    const { svg } = await mermaid.render(`mmd-svg-${idSeq++}`, definition);
     if (ctx.signal.aborted) return;
     const host = document.createElement("div");
     host.className = "md-mermaid-svg";
     // Safe: mermaid sanitises its own output under securityLevel 'strict'.
     host.innerHTML = svg;
     pre.replaceWith(host);
+    noteDrawn(box, definition);
   } catch (err) {
     if (!ctx.signal.aborted) showFallback(box, err);
   }

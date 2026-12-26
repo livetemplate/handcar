@@ -492,6 +492,10 @@ mirrors the CSV columns minus the opaque `anchor` and `resolved`).
   `from_line`/`to_line`/`side`. Edit the named file at those lines per the body.
 - `text` — a character range **within** a line: `from_col`/`to_col` are 0-based rune
   offsets (half-open) into the raw line; `text` carries the exact selected substring.
+  On a mermaid diagram `text` names the part the reviewer tapped, as the drawing shows
+  it: a box or a group by its label (`Database`), an arrow or a message as
+  `Web server → Database: reads`. `from_line` is the line of the diagram's source that
+  draws it. When the range is the whole diagram, find the part by its name.
   Rendered-Markdown ("block") selections anchor at line level (`from_col==to_col==0`)
   with the phrase in `text`. Apply the body to that range/phrase.
 - `file` — applies to the whole file. `from_line`/`to_line` are `0` and `side`/`anchor`/
