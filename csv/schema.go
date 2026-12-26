@@ -90,6 +90,7 @@ const (
 	RequestOutline      = "outline"       // say in one line what each section says
 	RequestRestructure  = "restructure"   // make the document match the outline
 	RequestOutlineCheck = "outline-check" // start a reader that compares the lines
+	RequestClaims       = "claims"        // start a reader that lists a document's claims (#431)
 )
 
 // Header is the row written before any data. Position-stable: only ever

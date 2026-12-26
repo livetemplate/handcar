@@ -106,17 +106,17 @@
        has no hover. */}}
   {{- $previewable := or $.IsMarkdown $.IsHTML}}
   {{- $raw := or (and $.IsMarkdown $.RawMarkdown) (and $.IsHTML $.RawHTML)}}
-  {{- $outline := $.ShowOutline}}
+  {{- $outline := $.ShowOutline}}{{$claims := $.ShowClaims}}
   <form method="POST" title="{{if $previewable}}Show the rendered file{{else}}Only for Markdown and HTML files{{end}}"><input type="hidden" name="view" value="rendered">
     <button
       type="submit"
       name="{{if $.IsHTML}}setHTMLView{{else}}setMarkdownView{{end}}"
-      class="menu-item menu-file-view{{if and $previewable (not $raw) (not $outline)}} is-on{{end}}"
+      class="menu-item menu-file-view{{if and $previewable (not $raw) (not $outline) (not $claims)}} is-on{{end}}"
       role="menuitemcheckbox"
-      aria-checked="{{if and $previewable (not $raw) (not $outline)}}true{{else}}false{{end}}"
+      aria-checked="{{if and $previewable (not $raw) (not $outline) (not $claims)}}true{{else}}false{{end}}"
       {{if not $previewable}}disabled{{end}}
     >
-      <span class="menu-icon">{{if and $previewable (not $raw) (not $outline)}}{{template "iconCheck"}}{{else}}{{template "iconCircle16"}}{{end}}</span>
+      <span class="menu-icon">{{if and $previewable (not $raw) (not $outline) (not $claims)}}{{template "iconCheck"}}{{else}}{{template "iconCircle16"}}{{end}}</span>
       <span class="menu-label">Preview{{if not $previewable}}<small class="menu-why">Only for Markdown and HTML files</small>{{end}}</span>
     </button>
   </form>
@@ -132,6 +132,18 @@
     >
       <span class="menu-icon">{{if $outline}}{{template "iconCheck"}}{{else}}{{template "iconCircle16"}}{{end}}</span>
       <span class="menu-label">Outline{{if not $.CanOutline}}<small class="menu-why">Only for a document with two headings or more</small>{{end}}</span>
+    </button>
+  </form>
+  <form method="POST" title="List the numbers and facts of the document, those with no source first"><input type="hidden" name="view" value="claims">
+    <button
+      type="submit"
+      name="setMarkdownView"
+      class="menu-item menu-file-view{{if $claims}} is-on{{end}}"
+      role="menuitemcheckbox"
+      aria-checked="{{if $claims}}true{{else}}false{{end}}"
+    >
+      <span class="menu-icon">{{if $claims}}{{template "iconCheck"}}{{else}}{{template "iconCircle16"}}{{end}}</span>
+      <span class="menu-label">Claims</span>
     </button>
   </form>
   {{- end}}

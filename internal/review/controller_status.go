@@ -57,7 +57,8 @@ func signalFingerprint(statusFP string, c *HandcarController) string {
 		statusFingerprint(WithdrawnPath(c.CSVPath)) + "|" +
 		statusFingerprint(AddedPath(c.CSVPath)) + "|" +
 		c.outlineSeen() + "|" +
-		statusFingerprint(outlineChecksPath(c.CSVPath))
+		statusFingerprint(outlineChecksPath(c.CSVPath)) + "|" +
+		statusFingerprint(claimsPath(c.CSVPath))
 }
 
 // agentFileSeen is the fingerprint an agent item file is reloaded on: its own
@@ -351,8 +352,8 @@ func (c *HandcarController) LLMStatusChanged(state HandcarState, ctx *livetempla
 		c.applyOutlineEdit(&state) // also when the agent is done: the text can be new
 		c.settleOutline(&state)
 	}
-	// ...and when a reader compared the reviewer's lines with a document.
-	if statusFingerprint(outlineChecksPath(c.CSVPath)) != state.OutlineChecksSeen {
+	// ...and when a reader compared the reviewer's lines with a document, or listed its claims.
+	if statusFingerprint(outlineChecksPath(c.CSVPath)) != state.OutlineChecksSeen || statusFingerprint(claimsPath(c.CSVPath)) != state.ClaimsSeen {
 		c.reapplyChecks(&state)
 	}
 	// ...and on a judgments.jsonl change (M2): re-apply checks so a fresh judge

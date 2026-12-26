@@ -141,6 +141,7 @@ type OutlineSaid struct {
 func (c *HandcarController) applyOutline(state *HandcarState) {
 	c.applyOutlineLines(state)
 	c.applyOutlineEdit(state)
+	c.applyClaims(state)
 }
 
 // applyOutlineLines places the agent's lines, by the line of each heading.

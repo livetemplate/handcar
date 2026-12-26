@@ -316,8 +316,13 @@ func (c *HandcarController) ReadSection(state HandcarState, ctx *livetemplate.Co
 	if !ok {
 		return state, fmt.Errorf("readSection: nothing at line %d", line)
 	}
+	return c.readBlock(state, block), nil
+}
+
+// readBlock opens the Preview at a block.
+func (c *HandcarController) readBlock(state HandcarState, block gitdiff.MarkdownBlock) HandcarState {
 	state = c.setMarkdownView(state, "rendered")
 	clearScrollTargets(&state)
 	state.ScrollToReadKey = markdownBlockKey(block.StartLine, block.EndLine)
-	return state, nil
+	return state
 }

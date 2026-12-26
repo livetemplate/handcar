@@ -54,6 +54,8 @@ func readerQuestionPath(csvPath, hash string) string {
 	return filepath.Join(filepath.Dir(csvPath), "question-"+hash+".md")
 }
 
+func removeQuestion(csvPath, hash string) { _ = os.Remove(readerQuestionPath(csvPath, hash)) }
+
 // readerRuns is the one worker, and what it is doing. A key names a kind of question
 // about a document.
 type readerRuns struct {
@@ -153,6 +155,9 @@ func (c *HandcarController) RunReaders(ctx context.Context) {
 		}
 		for _, file := range sortedKeys(loadOutlineEdits(c.CSVPath)) {
 			c.readOne(ctx, "compare the document with the reviewer's lines", file, c.compareOutline, file)
+		}
+		for _, file := range sortedKeys(loadClaims(c.CSVPath)) {
+			c.readOne(ctx, "list the document's claims", file, c.readClaims, claimsKey(file))
 		}
 		if ctx.Err() != nil {
 			return
