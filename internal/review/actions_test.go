@@ -17,7 +17,7 @@ import (
 // ownerOnly, and a guest's page shows none of them.
 var ownerActions = strings.Fields(`
 	AddOutlineItem CutOutlineItem EditOutline JoinOutlineItem MoveOutlineItem RequestOutline ResetOutline
-	RestoreOutlineItem SendOutline SetOutlineItem
+	RestoreOutlineItem SendOutline SetOutlineItem CheckOutline
 	Edit ToggleEditing AskUnlock UnlockAndPause ToggleSuggestAsIWrite UseDiskText DismissClash RestoreVersion
 	AddBenchmarkCase CopyCheckToUserFolder CreateBenchmark RunBenchmark CreateSkill DismissLearned
 	DismissPastReviews ReadPastReviews OpenPastReviews ToggleBootStore DismissSkillNotice	DismissSkillScope ForgetImport HideShortcut ShowShortcut ImportSkill LabelJudgment

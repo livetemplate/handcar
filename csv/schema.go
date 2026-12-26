@@ -87,8 +87,9 @@ const (
 	RequestQuiz       = "quiz"       // write a comprehension quiz ("Quiz me")
 	RequestExplain    = "explain"    // write a walkthrough of the whole change (#115)
 	// The reviewer's outline of a document (#353).
-	RequestOutline     = "outline"     // say in one line what each section says
-	RequestRestructure = "restructure" // make the document match the outline
+	RequestOutline      = "outline"       // say in one line what each section says
+	RequestRestructure  = "restructure"   // make the document match the outline
+	RequestOutlineCheck = "outline-check" // start a reader that compares the lines
 )
 
 // Header is the row written before any data. Position-stable: only ever

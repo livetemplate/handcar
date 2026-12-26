@@ -138,6 +138,13 @@ type HandcarController struct {
 	// re-doing the work, not a stale read of stale data.
 	diffCache sync.Map // map[string]cachedDiff
 
+	// OutlineReader compares the reviewer's lines with a document (outlinecheck.go).
+	// nil when none can be started: then only the agent can start one.
+	OutlineReader OutlineReader
+	outlineRuns   outlineRuns
+	// outlineSend is held while an outline is sent: the request, then the outline.
+	outlineSend sync.Mutex
+
 	// changedIdx caches the #115 changed-line index (see changedIndex), shared
 	// across tabs like diffCache: it describes the files, not a user.
 	changedIdx changedIndexCache

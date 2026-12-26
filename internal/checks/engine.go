@@ -21,6 +21,9 @@ type Finding struct {
 	Message  string `json:"message"`
 	Severity string `json:"severity"`
 	Match    string `json:"match,omitempty"`
+	// Key tells what the finding is about when its words do not: ignoring it holds
+	// for this key, and Match is only its name.
+	Key string `json:"key,omitempty"`
 }
 
 // Result statuses.

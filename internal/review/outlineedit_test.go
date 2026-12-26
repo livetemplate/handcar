@@ -287,6 +287,7 @@ func TestRestructure_RequestSaysEachChange(t *testing.T) {
 		"- Move “Risks” (line 17) so that it comes after “Plan” (line 1).",
 		"- Change the heading of “Risks” (line 17) to “What can go wrong”.",
 		"- Rewrite “Risks” (line 17) so that its point is: The queue fills up.",
+		"- If a line is not true, do not write it.",
 		"# Plan\n  We move email to a queue.\n## What can go wrong\n  The queue fills up.\n## Design\n  Workers take one job.\n\nRules",
 	} {
 		if !strings.Contains(body, want) {
@@ -322,7 +323,7 @@ func TestRestructure_RequestSaysEachChange(t *testing.T) {
 	// All done. The next edit starts from the document.
 	writePlan(t, c, "# Plan\n\nWe move email to a queue.\n\n## What can go wrong\n\nThe queue fills up.\n\n## Design\n\nWorkers take one job. One server.\n")
 	st = agentDone(t, c, st)
-	if b := st.OutlineBar(); b == nil || b.Again || b.Text != "The headings match your outline." {
+	if b := st.OutlineBar(); b == nil || b.Again || !b.Check || b.Text != "The headings match your outline. 1 of your lines is not compared with this text." {
 		t.Errorf("when it matches: %+v", b)
 	}
 	st, err = c.EditOutline(st, nil)
@@ -621,6 +622,7 @@ func TestOutlineEdit_AfterSending(t *testing.T) {
 		return st
 	}
 	const matches = "The headings match your outline."
+	const oneLine = matches + " 1 of your lines is not compared with this text."
 
 	t.Run("numbered again", func(t *testing.T) {
 		c, st := start(t, "# P\n\n## Phase 1\n\n### Audit\n\na\n\n## Phase 2\n\n### Build\n\nb\n\n## Phase 3\n\n### Ship\n\ns\n")
@@ -639,7 +641,7 @@ func TestOutlineEdit_AfterSending(t *testing.T) {
 		}
 		st = act(t, st, c.SetOutlineItem, "New section", map[string]any{"h": "Keys", "s": "All keys."})
 		st = does(t, c, send(t, c, st), "# P\n\n## Editing\n\ne\n\n### Keys\n\nOld keys. And one more.\n\n## Costs\n\nc\n\n## Keys\n\nAll keys.\n")
-		bar(t, st, matches)
+		bar(t, st, oneLine)
 	})
 	t.Run("headings with reference links", func(t *testing.T) {
 		const log = "# Changes\n\n## [Unreleased]\n\nu\n\n## [1.2.0] - 2026-01-01\n\nx\n\n[1.2.0]: http://a.example/2\n[Unreleased]: http://a.example/u\n"
@@ -743,7 +745,7 @@ func TestOutlineEdit_AfterSending(t *testing.T) {
 		if st, err = c.selectFile(st, "plan.md"); err != nil {
 			t.Fatal(err)
 		}
-		bar(t, st, matches)
+		bar(t, st, oneLine)
 		if n := edit(t, c, st).OutlineEditView().Changed; n != 0 {
 			t.Errorf("%d changes are left", n)
 		}
@@ -819,6 +821,38 @@ func TestOutlineEdit_AfterSending(t *testing.T) {
 			}
 		}
 	})
+}
+
+// Another tab hears of the outline while it is sent. It must not find one that has
+// no request, and take it back.
+func TestSendOutline_AnotherTabLooks(t *testing.T) {
+	for range 25 {
+		c, st := outlineEditReview(t)
+		other := remount(t, c, st)
+		st = act(t, st, c.CutOutlineItem, "Costs", nil)
+		stop, done := make(chan struct{}), make(chan struct{})
+		go func() {
+			defer close(done)
+			for {
+				select {
+				case <-stop:
+					return
+				default:
+					other, _ = c.LLMStatusChanged(other, nil)
+				}
+			}
+		}()
+		_, err := c.SendOutline(st, regionCtx("x", nil))
+		close(stop)
+		<-done
+		if e := loadOutlineEdits(c.CSVPath)["plan.md"]; err != nil || e.SentAt == "" {
+			t.Fatalf("the other tab took the outline back, %v", err)
+		}
+		// The other tab cannot send it a second time.
+		if other, err = c.SendOutline(other, regionCtx("x", nil)); err != nil || len(c.loadCommentsFromDisk()) != 1 {
+			t.Fatalf("%d requests, %v", len(c.loadCommentsFromDisk()), err)
+		}
+	}
 }
 
 // A field that is saved after the reviewer opened another document is saved in its
@@ -968,6 +1002,9 @@ func FuzzOutlineEdit(f *testing.F) {
 				items[i].Cut, items[i].Joined = false, ""
 			case 5:
 				items[i].Says, items[i].Rewritten = "x", items[i].Was != nil
+				if items[i].Was != nil { // one that is only added is not compared
+					items[i].Wants = "line of " + items[i].ID
+				}
 			case 6:
 				items[i].Heading = "New"
 			case 7:
@@ -977,6 +1014,19 @@ func FuzzOutlineEdit(f *testing.F) {
 		once("after the edits", items, doc)
 		doc = newOutlineDoc(textDiff(after))
 		once("in the changed document", syncItems(items, doc, false), doc)
+		// Each line that was sent is still there, once, also when its section is not.
+		e := OutlineEdit{Items: items}
+		e.sync(doc, false)
+		e.sync(newOutlineDoc(textDiff(before)), false)
+		lines := map[string]int{}
+		for _, it := range append(slices.Clone(e.Items), e.Gone...) {
+			lines[it.Wants]++
+		}
+		for i, r := range outRoots(items) {
+			if w := items[i].Wants; w != "" && r < 0 && lines[w] != 1 {
+				t.Fatalf("%q is there %d times", w, lines[w])
+			}
+		}
 		done := syncItems(items, doc, true)
 		once("after the agent", done, doc)
 		// An outline that the document matches has no change left in it.

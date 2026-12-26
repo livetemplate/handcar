@@ -216,6 +216,7 @@ func (c *HandcarController) ChecksUpdated(state HandcarState, ctx *livetemplate.
 // Vale setup changed: the open file's and (while it's open) the Checks page's.
 func (c *HandcarController) reapplyChecks(state *HandcarState) {
 	c.applyChecks(state)
+	c.applyOutlineCheck(state)
 	c.applyReviewChecks(state)
 }
 
@@ -398,7 +399,8 @@ func (c *HandcarController) applyChecks(state *HandcarState) {
 	}
 	cs := c.checkSetup(state.TrustedVale)
 	rules, judges := cs.rulesFor(d.Path)
-	if len(rules) == 0 && len(judges) == 0 && cs.mode == valeOff && !c.checksDocument(d.Path) {
+	outline, _, hasOutline := c.outlineResult(d.Path, newOutlineDoc(d))
+	if len(rules) == 0 && len(judges) == 0 && cs.mode == valeOff && !c.checksDocument(d.Path) && !hasOutline {
 		return
 	}
 	if len(judges) > 0 {
@@ -425,6 +427,9 @@ func (c *HandcarController) applyChecks(state *HandcarState) {
 	if c.checksDocument(d.Path) {
 		res = append(res, c.DocumentChecks.of(key, lines)...)
 	}
+	if hasOutline {
+		res = append(slices.Clone(res), outline)
+	}
 	dismissed := c.dismissals()
 	res = withoutDismissed(res, d.Path, func() []string { return lines }, dismissed)
 	if len(judges) > 0 {
@@ -450,6 +455,7 @@ func (c *HandcarController) applyReviewChecks(state *HandcarState) {
 	cs := c.checkSetup(state.TrustedVale)
 	targets := checkTargets(state.Files)
 	verdicts, calibrated, dismissed := c.verdicts(), c.calibrated(), c.dismissals()
+	outlined := loadOutlineEdits(c.CSVPath)
 	rc := &ReviewChecks{Total: len(targets), ValeNotice: valeNotice(cs.mode), ValeTrust: cs.mode == valeUntrusted}
 	if len(targets) > maxCheckFiles {
 		targets = targets[:maxCheckFiles]
@@ -459,7 +465,8 @@ func (c *HandcarController) applyReviewChecks(state *HandcarState) {
 			continue
 		}
 		rules, judges := cs.rulesFor(f.Path)
-		if len(rules) == 0 && len(judges) == 0 && cs.mode == valeOff {
+		hasOutline := outlined[f.Path] != nil
+		if len(rules) == 0 && len(judges) == 0 && cs.mode == valeOff && !hasOutline {
 			continue
 		}
 		key, lines, ok := c.diskKey(f.Path, cs.lib.Hash)
@@ -473,6 +480,11 @@ func (c *HandcarController) applyReviewChecks(state *HandcarState) {
 			return lines
 		}
 		if res, ok := c.results(cs, f.Path, key, rules, load); ok {
+			if hasOutline {
+				if outline, _, ok := c.outlineResult(f.Path, newOutlineDoc(textDiff(strings.Join(load(), "\n")))); ok {
+					res = append(slices.Clone(res), outline)
+				}
+			}
 			res = withoutDismissed(res, f.Path, load, dismissed)
 			res = judgeResults(res, f.Path, judges, verdicts, calibrated, dismissed, keyContentHash(key), load)
 			rc.Files = append(rc.Files, PathChecks{Path: f.Path, Results: res})
@@ -874,6 +886,7 @@ func (c *HandcarController) findingComment(state HandcarState, path string, res 
 	if anchor.Snippet == "" {
 		anchor.Snippet = f.Message // a zero-width span still needs a snippet
 	}
+	anchor.Finding = f.Key
 	kind := "check"
 	if res.Type == checks.TypeJudge {
 		kind = "judge"

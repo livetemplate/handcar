@@ -94,8 +94,28 @@ The document does not change while you edit, and your edits are saved as you typ
 **Ask your agent to make the document match** to send them as one request. When the agent is
 done, refresh the page. handcar compares the headings, their levels and their order with
 your outline and lists what does not match. **Ask again** sends the same request with that
-list. Once all of it matches, later changes are not compared any more. handcar cannot tell whether a rewritten section says what you asked, so read those: they are marked
-*changed*. To take it all back, restore the version before it from **Versions**.
+list. Once all of it matches, later changes to the headings are not compared any more. To take
+it all back, restore the version before it from **Versions**.
+
+**Check that each section still says your line.** The lines that you send stay. After each
+batch of your agent's edits, a new reader compares them with the document. This is an agent
+that has not seen your request or the edits. It reads a section again only when its text or
+your line changed.
+
+- In the Outline a section is marked *says this* or *does not say this*, with the reason.
+- A section that does not say your line fails the check **Your outline** under **Checks**.
+  **Queue** sends it to your agent, and **Ignore** keeps the text as it is until the section
+  or your line changes. Nothing goes to your agent by itself.
+- A line covers its section with all its parts. The line of the title is about the whole
+  document, so with one each batch starts a reader.
+- If a later batch removes a section that has your line, the check says that it is gone.
+- **Check now**, in the Outline and in its edit list, compares the lines at once, also those
+  that you typed and did not send. One press is one reading.
+
+The reader runs with Claude Code, on the account it is signed in with. Without Claude Code
+nothing runs by itself, and **Check now** asks your agent to start a reader. To stop the
+check, turn off **Your outline** in Checks. To stop it for one section, empty its line.
+**Start over** forgets your other edits and keeps the lines.
 
 Your outline stays with the review. It is not part of the library, and a person with a share
 link can read the Outline but not edit it.

@@ -1,6 +1,7 @@
 package review
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"path/filepath"
@@ -22,7 +23,8 @@ import (
 //
 // A judge's failing verdict is ignored the same way, keyed by the file, the
 // judge and the hashes of the text and rubric it judged: it stays ignored
-// across re-runs until either changes. It reads as a pass, which leaves
+// across re-runs until either changes. A finding with a Key is ignored by that key
+// (the reviewer's outline: the section and the line). It reads as a pass, which leaves
 // calibration alone (labels record the verdict itself).
 
 // CheckDismissalsFileName is the review store's dismissal log.
@@ -48,6 +50,9 @@ func (d Dismissal) key() string {
 
 // dismissalFor identifies a finding on its line.
 func dismissalFor(file, check string, f checks.Finding, lines []string) Dismissal {
+	if f.Key != "" {
+		return Dismissal{File: file, Check: check, Content: f.Key}
+	}
 	d := Dismissal{File: file, Check: check, Match: f.Match}
 	if d.Match == "" {
 		d.Match = f.Message
@@ -160,7 +165,7 @@ func (c *HandcarController) DismissFinding(state HandcarState, ctx *livetemplate
 		return state, err
 	}
 	c.reapplyChecks(&state)
-	state.Flash = "Ignored: " + d.Match
+	state.Flash = "Ignored: " + cmp.Or(d.Match, f.Match)
 	go c.broadcast("ChecksUpdated") // other tabs
 	return state, nil
 }

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -20,6 +21,7 @@ import (
 	"github.com/livetemplate/handcar/internal/library"
 	"github.com/livetemplate/handcar/internal/names"
 	"github.com/livetemplate/handcar/internal/plain"
+	"github.com/livetemplate/handcar/internal/review"
 )
 
 // A document an agent opens for review (`handcar --agent <file>`) is checked as
@@ -455,6 +457,12 @@ func judgeQuestions(name string) []string {
 
 // claudeReader starts the reader with the Claude Code that `handcar exec` runs.
 func claudeReader() execrun.Reader { return execrun.ClaudeReader{Bin: names.Env("EXEC_CLAUDE")} }
+
+// outlineReader is the same reader for the reviewer's outline, when it can start.
+func outlineReader() (review.OutlineReader, bool) {
+	_, err := exec.LookPath(cmp.Or(names.Env("EXEC_CLAUDE"), "claude"))
+	return claudeReader(), err == nil
+}
 
 func indent(s string) string {
 	return "       " + strings.ReplaceAll(strings.TrimSpace(s), "\n", "\n       ")

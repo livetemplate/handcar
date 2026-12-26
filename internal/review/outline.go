@@ -21,12 +21,13 @@ import (
 
 // OutlineRow is what the Outline says under a heading.
 type OutlineRow struct {
-	Line    int    // the heading's
-	Lead    string // what the agent says it says, else the first sentence of its own text
-	Stale   bool   // the text is another one than the agent read
-	Without string // when it has no sentence: what the section starts with
-	Size    string // "120 words · 14% · 2 comments"
-	Since   string // what happened to it since the last look: new, moved, changed or ""
+	Line    int         // the heading's
+	Lead    string      // what the agent says it says, else the first sentence of its own text
+	Stale   bool        // the text is another one than the agent read
+	Without string      // when it has no sentence: what the section starts with
+	Size    string      // "120 words · 14% · 2 comments"
+	Since   string      // what happened to it since the last look: new, moved, changed or ""
+	Mark    OutlineMark // whether it says the reviewer's line
 }
 
 // CanOutline reports whether the open file has the headings for an Outline.
@@ -133,6 +134,14 @@ func (s HandcarState) outlineRows(said bool) map[string]OutlineRow {
 		row := OutlineRow{Line: line, Lead: u.lead, Without: u.without, Size: strings.Join(size, " · ")}
 		if l, ok := s.OutlineSaid[line]; ok && said {
 			row.Lead, row.Without, row.Stale = l.Says, "", l.Stale
+		}
+		if k := s.OutlineCheck; k != nil && said {
+			if m, ok := k.Marks[line]; ok {
+				row.Lead, row.Without, row.Stale = m.Wants, "", false
+				if s.outlineLines() != nil {
+					row.Mark = m
+				}
+			}
 		}
 		if news {
 			row.Since = s.SinceLookSections[line].State

@@ -78,6 +78,8 @@ type CommentAnchor struct {
 	// Section is set on a comment on a whole section (section.go), whose lines
 	// are the heading's.
 	Section *SectionRef `json:"section,omitempty"`
+	// Finding is the Key of the check's finding that the comment was queued from.
+	Finding string `json:"finding,omitempty"`
 }
 
 // Empty reports whether there is nothing to re-locate against (legacy
@@ -87,7 +89,7 @@ func (a CommentAnchor) Empty() bool { return a.Text == "" }
 // JSON serializes the anchor for the opaque `anchor` CSV column.
 // Empty anchor → "" (keeps legacy/zero rows clean).
 func (a CommentAnchor) JSON() string {
-	if a.Empty() && a.Box.Empty() {
+	if a.Empty() && a.Box.Empty() && a.Finding == "" {
 		return ""
 	}
 	b, err := json.Marshal(a)

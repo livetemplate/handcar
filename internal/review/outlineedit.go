@@ -37,6 +37,10 @@ const OutlineEditsFileName = "outline-edits.json"
 // OutlineEdit is the reviewer's outline of one document.
 type OutlineEdit struct {
 	Items []OutlineItem `json:"items"`
+	// Gone is the sections that had a line of the reviewer's and are not in the
+	// document any more, though nobody asked for that in the outline. They are no
+	// edit: the check of the lines says that they are gone (outlinecheck.go).
+	Gone []OutlineItem `json:"gone,omitempty"`
 	// Known is the items' SectionRef.Known, once.
 	Known []uint32 `json:"known,omitempty"`
 	// SentAt is when the agent was asked to make the document match, or "".
@@ -65,6 +69,15 @@ type OutlineItem struct {
 	Heading string `json:"heading"` // as it is written, with its Markdown
 	Level   int    `json:"level"`
 	Says    string `json:"says,omitempty"` // "" for no line of the reviewer's
+	// Wants is the line that the reviewer last sent. It stays when the document
+	// matches, and each later text of the section is compared with it
+	// (outlinecheck.go).
+	Wants string `json:"wants,omitempty"`
+	// Tried is a line that Check now compared and that was not sent: it is the one to
+	// compare until it is sent or changed.
+	Tried string `json:"tried,omitempty"`
+	// Prior is Wants from before the outline was sent, for when that is taken back.
+	Prior string `json:"prior,omitempty"`
 	// Rewritten: the line is a change that the document does not hold yet.
 	Rewritten bool   `json:"rewritten,omitempty"`
 	Cut       bool   `json:"cut,omitempty"`
@@ -152,9 +165,11 @@ func (e *OutlineEdit) spreadKnown() {
 	if e == nil {
 		return
 	}
-	for _, it := range e.Items {
-		if it.Was != nil {
-			it.Was.Known = e.Known
+	for _, list := range [][]OutlineItem{e.Items, e.Gone} {
+		for _, it := range list {
+			if it.Was != nil {
+				it.Was.Known = e.Known
+			}
 		}
 	}
 }
@@ -162,17 +177,20 @@ func (e *OutlineEdit) spreadKnown() {
 // packKnown writes Known once, not with each item.
 func (e *OutlineEdit) packKnown() {
 	e.Known = nil
-	for i, it := range e.Items {
-		if it.Was != nil {
-			ref := *it.Was
-			e.Known, ref.Known = ref.Known, nil
-			e.Items[i].Was = &ref
+	for _, list := range [][]OutlineItem{e.Gone, e.Items} { // the newest last
+		for i, it := range list {
+			if it.Was != nil {
+				ref := *it.Was
+				e.Known, ref.Known = ref.Known, nil
+				list[i].Was = &ref
+			}
 		}
 	}
 }
 
 // applyOutlineEdit reads the reviewer's outline of the open document.
 func (c *HandcarController) applyOutlineEdit(state *HandcarState) {
+	defer c.applyOutlineCheck(state)
 	state.OutlineEditSeen = statusFingerprint(outlineEditsPath(c.CSVPath))
 	state.OutlineEdit, state.OutlineBehind = nil, false
 	state.OutlineQueued, state.OutlineDone = false, false
@@ -213,7 +231,7 @@ func (c *HandcarController) saveOutline(state *HandcarState, fn func(e *OutlineE
 		}
 		e.spreadKnown()
 		if e.SentAt == "" {
-			e.Items = syncItems(e.Items, doc, false)
+			e.sync(doc, false)
 		}
 		if !fn(e, doc) {
 			return false, nil
@@ -532,6 +550,49 @@ func syncItems(items []OutlineItem, doc outlineDoc, sent bool) []OutlineItem {
 	return out
 }
 
+// sync brings the outline up to the document (syncItems), and keeps the reviewer's
+// lines of the sections that left it.
+func (e *OutlineEdit) sync(doc outlineDoc, sent bool) {
+	before, roots := e.Items, outRoots(e.Items)
+	e.Items = syncItems(before, doc, sent)
+	for i, it := range before {
+		// What a sent outline cuts is meant to go. A cut that is not sent is only a plan,
+		// and can come to stand above a section that it was not made for.
+		meant := it.Cut || it.Joined != "" || (sent && roots[i] >= 0)
+		if it.Wants != "" && it.Was != nil && !meant && itemAt(e.Items, it.ID) < 0 {
+			e.Gone = append(slices.Clone(e.Gone), it)
+		}
+	}
+	if len(e.Gone) == 0 {
+		return
+	}
+	// One that is back gets its line again, or has a new one from the reviewer who
+	// added it.
+	var fresh []int
+	var now []*SectionRef
+	for i, it := range e.Items {
+		if was := itemAt(before, it.ID); it.inDoc() && (was < 0 || !before[was].inDoc()) {
+			fresh, now = append(fresh, i), append(now, it.Was)
+		}
+	}
+	was := make([]*SectionRef, len(e.Gone))
+	for i, it := range e.Gone {
+		was[i] = it.Was
+	}
+	to, _ := pairSections(was, now)
+	var gone []OutlineItem
+	for i, it := range e.Gone {
+		if to[i] < 0 {
+			gone = append(gone, it)
+			continue
+		}
+		if back := &e.Items[fresh[to[i]]]; back.Wants == "" {
+			back.Says, back.Wants = cmp.Or(back.Says, it.Wants), it.Wants
+		}
+	}
+	e.Gone = gone
+}
+
 // itemEnd is the place after an item and all its parts.
 func itemEnd(items []OutlineItem, i int) int {
 	end := i + 1
@@ -736,27 +797,34 @@ func (s HandcarState) outlinePending() bool {
 	return s.OutlineQueued
 }
 
-// readOutlineRequest reads what became of the request that has the outline. The
-// file is asked, not the tab: a tab does not get a comment that another one added
-// until it loads again.
+// readOutlineRequest reads what became of the request that has the outline.
 func (c *HandcarController) readOutlineRequest(state *HandcarState) {
+	state.OutlineDone, state.OutlineQueued = c.outlineRequest(state.OutlineEdit.Request)
+}
+
+// outlineRequest reports whether the agent marked a request done, and whether it
+// still has it. The file is asked, not a tab: a tab does not get a comment that
+// another one added until it loads again.
+func (c *HandcarController) outlineRequest(id string) (done, queued bool) {
 	all := c.loadCommentsFromDisk()
-	i := slices.IndexFunc(all, func(cm Comment) bool { return cm.ID == state.OutlineEdit.Request })
+	i := slices.IndexFunc(all, func(cm Comment) bool { return cm.ID == id })
 	if i < 0 {
-		return
+		return false, false
 	}
 	one := all[i : i+1]
 	applyProcessedMarks(one, c.CSVPath)
-	state.OutlineDone = one[0].Processed
-	state.OutlineQueued = !one[0].Processed && !one[0].Resolved
+	return one[0].Processed, !one[0].Processed && !one[0].Resolved
 }
 
-// shownLine is the line of an item: the reviewer's when it is a change, else
-// what the agent says now, else the reviewer's earlier one, else the first
+// shownLine is the line of an item: the reviewer's when it is a change or was sent,
+// else what the agent says now, else the reviewer's earlier one, else the first
 // sentence.
 func (s HandcarState) shownLine(it OutlineItem, leads map[int]string) (line string, stale bool) {
 	if it.Rewritten || !it.inDoc() {
-		return it.Says, false
+		return cmp.Or(it.Says, it.Wants), false
+	}
+	if it.Wants != "" {
+		return it.Wants, false
 	}
 	said, ok := s.OutlineSaid[it.Was.from]
 	if ok && !said.Stale {
@@ -798,12 +866,12 @@ func (s HandcarState) OutlineEditView() *OutlineEditView {
 	if !s.ShowOutlineEdit() {
 		return nil
 	}
-	var items []OutlineItem
-	gen := 0
+	var now OutlineEdit
 	if s.OutlineEdit != nil {
-		items, gen = s.OutlineEdit.Items, s.OutlineEdit.Gen
+		now = *s.OutlineEdit
 	}
-	items = syncItems(items, newOutlineDoc(s.CurrentDiff), false)
+	now.sync(newOutlineDoc(s.CurrentDiff), false)
+	items, gen := now.Items, now.Gen
 	leads, moved, roots := s.outlineLeads(), itemsMoved(items), outRoots(items)
 	v := &OutlineEditView{Tag: fileTag(s.CurrentDiff.Path), Rows: make([]OutlineRowEdit, len(items))}
 	for i, it := range items {
@@ -830,6 +898,7 @@ type OutlineBar struct {
 	Write bool     // offer to ask for the lines
 	Edit  bool
 	Again bool // offer to send the outline again
+	Check bool // offer to have the lines compared now
 }
 
 // maxOutlineNotes bounds what the bar lists of a document that does not match.
@@ -843,7 +912,8 @@ func (s HandcarState) OutlineBar() *OutlineBar {
 	if !s.mayOutline() || !s.ShowRenderedMarkdown() || s.ShowEdit() || s.ShowOutlineEdit() || (!s.ShowOutline() && (!sent || s.CanOutline())) {
 		return nil
 	}
-	b := &OutlineBar{Edit: s.CanOutline()}
+	lines := s.outlineLines()
+	b := &OutlineBar{Edit: s.CanOutline(), Check: lines != nil && lines.canRun()}
 	if sent {
 		if s.outlinePending() {
 			return &OutlineBar{Text: "Your agent is changing the document to match your outline."}
@@ -867,6 +937,11 @@ func (s HandcarState) OutlineBar() *OutlineBar {
 	switch {
 	case s.OutlineEdit != nil && s.OutlineEdit.Matched != 0 && s.OutlineEdit.Matched == newOutlineDoc(s.CurrentDiff).hash():
 		b.Text = "The headings match your outline."
+		if lines != nil && lines.text() != "" {
+			b.Text += " " + lines.text()
+		}
+	case lines != nil && lines.text() != "":
+		b.Text = lines.text()
 	case need == 0:
 		b.Text = "Edit the outline, and your agent changes the document to match."
 	case len(s.OutlineSaid) == 0:
@@ -1005,10 +1080,11 @@ func (c *HandcarController) settleOutline(state *HandcarState) {
 			return false // another tab was first
 		}
 		if back {
+			e.takeBack()
 			e.unsend()
 			return true
 		}
-		e.Items = syncItems(e.Items, doc, true)
+		e.sync(doc, true)
 		for i := range e.Items {
 			e.Items[i].Rewritten, e.Items[i].Pushed = false, false
 		}
@@ -1029,6 +1105,9 @@ func (e *OutlineEdit) unchanged(doc outlineDoc) bool { return e.Text != 0 && e.T
 func (e *OutlineEdit) unsend() {
 	e.SentAt, e.Request, e.Body, e.Text = "", "", "", 0
 	e.Gen++
+	for i := range e.Items {
+		e.Items[i].Prior = ""
+	}
 }
 
 // EditOutline opens the edit list. When the agent is done and something does not
@@ -1044,7 +1123,10 @@ func (c *HandcarController) EditOutline(state HandcarState, ctx *livetemplate.Co
 		if e.SentAt == "" {
 			return false
 		}
-		e.Items = syncItems(e.Items, doc, !e.unchanged(doc))
+		if e.unchanged(doc) && !state.OutlineDone {
+			e.takeBack()
+		}
+		e.sync(doc, !e.unchanged(doc))
 		e.unsend()
 		return true
 	})
@@ -1059,10 +1141,21 @@ func (c *HandcarController) StopOutline(state HandcarState, ctx *livetemplate.Co
 	return state, err
 }
 
-// ResetOutline forgets every change of the outline.
+// ResetOutline forgets every change of the outline. The lines that were sent stay.
 func (c *HandcarController) ResetOutline(state HandcarState, ctx *livetemplate.Context) (HandcarState, error) {
 	return c.changeOutline(state, ctx, func(e *OutlineEdit) bool {
-		e.Items = nil
+		before := e.Items
+		e.Items = syncItems(nil, newOutlineDoc(state.CurrentDiff), false)
+		for _, it := range before {
+			switch {
+			case it.Wants == "" || it.Was == nil:
+			case it.Lost:
+				it.Rewritten, it.Tried = false, ""
+				e.Gone = append(slices.Clone(e.Gone), it)
+			case it.At < len(e.Items): // the outline is up to the document, so this is its section
+				e.Items[it.At].Says, e.Items[it.At].Wants = it.Wants, it.Wants
+			}
+		}
 		e.Gen++
 		return true
 	})
@@ -1131,19 +1224,24 @@ func (s HandcarState) takeFields(e *OutlineEdit, ctx *livetemplate.Context) bool
 		if line, ok := typedField(ctx, "s-"+tag+it.ID, 2*maxSays); ok {
 			shown, _ := s.shownLine(*it, leads)
 			plain := *it
-			plain.Says, plain.Rewritten = "", false
+			plain.Says, plain.Rewritten, plain.Wants = "", false, ""
 			now, _ := s.shownLine(plain, leads)
 			switch {
 			case line == normLine(shown): // as the page has it
 			case !it.inDoc():
 				it.Says, it.Rewritten = line, it.Lost && line != ""
+				if line == "" {
+					it.Wants = ""
+				}
+			case line != "" && line == it.Wants:
+				it.Says, it.Rewritten, it.Tried = line, false, ""
 			case line == "" || line == normLine(now):
-				it.Says, it.Rewritten = "", false
+				it.Says, it.Rewritten, it.Wants, it.Tried = "", false, "", ""
 			default:
 				it.Says, it.Rewritten = line, true
 			}
 		}
-		changed = changed || it.Heading != before.Heading || it.Says != before.Says || it.Rewritten != before.Rewritten
+		changed = changed || it.Heading != before.Heading || it.Says != before.Says || it.Rewritten != before.Rewritten || it.Wants != before.Wants
 	}
 	return changed
 }
@@ -1249,23 +1347,22 @@ func (c *HandcarController) SendOutline(state HandcarState, ctx *livetemplate.Co
 	if !state.mayOutline() || state.outlinePending() || state.OutlineBehind {
 		return state, nil
 	}
+	// Two tabs can send at once: the second one finds the first one's request.
+	c.outlineSend.Lock()
+	defer c.outlineSend.Unlock()
+	if c.applyOutlineEdit(&state); state.OutlineQueued {
+		return state, nil
+	}
 	request := fileComment(state, csv.RequestRestructure, "")
-	var before OutlineEdit
+	var text uint32 // of the document, when it is sent for the first time
 	err := c.saveOutline(&state, func(e *OutlineEdit, doc outlineDoc) bool {
 		typed := e.SentAt == "" && state.takeFields(e, ctx)
-		before = *e
 		if e.SentAt == "" {
-			if request.Body = restructureBody(state, e.Items); request.Body != "" {
-				e.Body, e.Text = request.Body, doc.hash()
-			}
+			request.Body, text = restructureBody(state, e.Items), doc.hash()
 		} else if notes := matchOutline(e, doc).notes; len(notes) > 0 {
 			request.Body = c.againBody(e.Body, notes)
 		}
-		if request.Body == "" {
-			return typed
-		}
-		e.SentAt, e.Request, e.Matched = time.Now().UTC().Format(time.RFC3339), request.ID, 0
-		return true
+		return typed
 	})
 	if err != nil {
 		return state, err
@@ -1274,14 +1371,50 @@ func (c *HandcarController) SendOutline(state HandcarState, ctx *livetemplate.Co
 		state.Flash = "The outline has no changes to send"
 		return state, nil
 	}
+	// The request is written first. An outline that is sent and has no request is one
+	// that was taken back, and another tab would undo it at once.
 	if state, err = c.appendQueued(state, request); err != nil {
-		return state, errors.Join(err, c.saveOutline(&state, func(e *OutlineEdit, _ outlineDoc) bool {
-			e.SentAt, e.Request, e.Body, e.Text, e.Matched = before.SentAt, before.Request, before.Body, before.Text, before.Matched
-			return true
-		}))
+		return state, err
+	}
+	err = c.saveOutline(&state, func(e *OutlineEdit, _ outlineDoc) bool {
+		if e.SentAt == "" {
+			e.Body, e.Text = request.Body, text
+			e.keepLines(true)
+		}
+		e.SentAt, e.Request, e.Matched = time.Now().UTC().Format(time.RFC3339), request.ID, 0
+		return true
+	})
+	if err != nil {
+		return state, err
 	}
 	state.OutlineEditing = false
+	c.reapplyChecks(&state)
 	return state, nil
+}
+
+// keepLines makes the lines that the reviewer wrote those to check. sent: the agent
+// gets them now, also those of the sections that are to be added.
+func (e *OutlineEdit) keepLines(sent bool) {
+	roots := outRoots(e.Items)
+	for i := range e.Items {
+		it := &e.Items[i]
+		if sent {
+			it.Prior = it.Wants
+		}
+		if roots[i] < 0 && it.Says != "" && (it.Rewritten || (sent && it.Was == nil)) {
+			if it.Tried = it.Says; sent {
+				it.Wants, it.Tried = it.Says, ""
+			}
+		}
+	}
+}
+
+// takeBack undoes what sending the outline made of the lines: the agent did nothing
+// for them.
+func (e *OutlineEdit) takeBack() {
+	for i := range e.Items {
+		e.Items[i].Wants = e.Items[i].Prior
+	}
 }
 
 // againBody is a request that was not done in full.
@@ -1367,6 +1500,7 @@ func restructureBody(state HandcarState, items []OutlineItem) string {
 		"- Keep the headings as they are in the outline, at these levels and in this order. handcar compares them when you are done.\n"+
 		"- Move the text of a section with it. Do not change a section that is not in the list, except where a change makes a sentence or a link in it wrong, or puts a term before the text that explains it.\n"+
 		"- A line of the outline is the point of a section, not its text. A rewritten section opens with that point, and its other facts stay under it.\n"+
+		"- If a line is not true, do not write it. Write what comes closest and is true, and say so in your reply.\n"+
 		"- If a heading does not fit its section any more, because of a join say, keep the heading and say so in your reply.\n"+
 		"- If the document holds a change already, leave it as it is.\n"+
 		"- Lose no fact that the reviewer did not cut. If one has no place any more, say so in your reply.\n"+
