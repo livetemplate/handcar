@@ -283,6 +283,9 @@ handcar import    [--out <dir>] [--file <payload.json>]
   snapshot's shape). For agents that poll instead of using `watch`.
 - `handcar quiz` - submit a comprehension quiz about the change for the
   reviewer to answer; writes `.handcar/quiz.jsonl`.
+- `handcar outline` - say in one line what each section of a Markdown document says,
+  for the Outline view; writes `.handcar/outline.jsonl`. The payload is in
+  [skill/reference.md](../skill/reference.md#agent-subcommands).
 - `handcar explain` - submit a walkthrough of the whole change: steps in reading
   order, each citing the lines it explains, which the reviewer follows on the
   Understand page; writes `.handcar/explain.jsonl`. handcar checks every cited
@@ -1655,6 +1658,8 @@ Alongside `comments.csv`, `.handcar/` holds a set of sidecar files. Those the
 | `reverted.jsonl` | **agent** (`handcar reverted`) | applied-suggestion revert acks (durable) |
 | `withdrawn.jsonl` | **agent** (`handcar withdraw`) | items the agent took back, with the reason and the content they were withdrawn at (durable) |
 | `explain.jsonl` | **agent** (`handcar explain`) | walkthroughs of the change, shown on the Understand page (durable) |
+| `outline.jsonl` | **agent** (`handcar outline`) | what each section of a document says, in one line; the later line for a section wins (durable, append-only) |
+| `outline-edits.json` | server | your outline of each document: the sections in your order, with your headings and lines, and when you sent it (durable) |
 | `first-seen.json` | server | the diff each walkthrough was first seen against, so the page can say it predates the latest edit (durable) |
 | `questions.jsonl` | **agent** (`handcar ask`) | question sets with options, deduped by set id, last write wins (durable, append-only) |
 | `question-answers.jsonl` | server | the reviewer's picks per question set (durable) |

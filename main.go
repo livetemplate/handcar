@@ -104,7 +104,7 @@ var templateOrder = []string{
 	"toc.tmpl", "banners.tmpl", "runheader.tmpl", "external.tmpl", "livestage.tmpl", "moremenu.tmpl",
 	"filedrawer.tmpl", "filetree.tmpl", "allcomments.tmpl", "understand.tmpl", "checks.tmpl", "library.tmpl",
 	// the {{with .CurrentDiff}} file-view sub-views
-	"fileheader.tmpl", "binaryview.tmpl", "htmlview.tmpl", "markdownview.tmpl", "diffview.tmpl", "editview.tmpl", "answerview.tmpl",
+	"fileheader.tmpl", "binaryview.tmpl", "htmlview.tmpl", "markdownview.tmpl", "diffview.tmpl", "editview.tmpl", "answerview.tmpl", "outlineedit.tmpl",
 	// shared comment/region partials + SVG icons
 	"partials.tmpl", "icons.tmpl",
 }
@@ -213,6 +213,16 @@ func main() {
 	if len(os.Args) > 1 && os.Args[1] == "explain" {
 		if err := runExplain(os.Args[2:]); err != nil {
 			fmt.Fprintln(os.Stderr, "handcar explain:", err)
+			os.Exit(1)
+		}
+		return
+	}
+
+	// `handcar outline [--out <dir>] [--file <f>]` — the coding agent says in one
+	// line what each section of a document says (#353), for the Outline view.
+	if len(os.Args) > 1 && os.Args[1] == "outline" {
+		if err := runOutline(os.Args[2:]); err != nil {
+			fmt.Fprintln(os.Stderr, "handcar outline:", err)
 			os.Exit(1)
 		}
 		return

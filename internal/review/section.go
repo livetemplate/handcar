@@ -373,7 +373,7 @@ type ContentsEntry struct {
 // ContentsList is RenderedHeadings with what each entry's comment button needs.
 func (s HandcarState) ContentsList() []ContentsEntry {
 	heads := s.RenderedHeadings()
-	if len(heads) == 0 {
+	if len(heads) == 0 || s.ShowOutline() { // the Outline has the same headings, with more
 		return nil
 	}
 	free := map[int]bool{} // lines of sections that no entry has taken

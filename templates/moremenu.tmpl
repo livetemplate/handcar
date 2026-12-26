@@ -81,7 +81,7 @@
   {{if .FileShowing}}
   {{/* "Comment on file" now lives in the sticky file header (.file-head),
        reachable on mobile too — so it's no longer mirrored in this menu. */}}
-  {{with .RenderedHeadings}}
+  {{with .ContentsList}}
   {{/* Mobile-only entry — desktop renders the TOC as a permanent right
        sidebar, so this is `display: none` ≥900px via the media query.
        OpenTOC closes the more-menu in the same action so the dropdown

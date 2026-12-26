@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/livetemplate/handcar/csv"
 	"github.com/livetemplate/handcar/gitdiff"
 )
 
@@ -1210,6 +1211,14 @@ func (s HandcarState) FileLevelComments() []Comment {
 		}
 		if s.commentHiddenFromView(c) {
 			continue
+		}
+		if c.Request == csv.RequestOutline && !slices.ContainsFunc(s.ThreadEntries, func(e ThreadEntry) bool { return e.TargetID == c.ID }) {
+			continue // the bar above the Outline says it, and the lines are the answer
+		}
+		if c.Request == csv.RequestRestructure && slices.ContainsFunc(s.Comments, func(o Comment) bool {
+			return o.Request == c.Request && o.File == c.File && o.Created.After(c.Created)
+		}) {
+			continue // the outline was sent again
 		}
 		out = append(out, c)
 	}

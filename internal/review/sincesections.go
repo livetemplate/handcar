@@ -69,20 +69,14 @@ func parents(all []*SectionRef) []int {
 	return out
 }
 
-// compareSections says what happened to a document, or returns nil when it has
-// no sections to compare.
-func compareSections(before, after string) *sinceSections {
-	oldLines, newLines := splitLines(before), splitLines(after)
-	was, now := sectionsOf(textDiff(before)), sectionsOf(textDiff(after))
-	if len(was) == 0 || len(now) == 0 {
-		return nil
-	}
+// pairSections finds each section of a document in a later text of it. to[i] is
+// the place in now of was[i], from[k] the place in was of now[k], and -1 is none.
+func pairSections(was, now []*SectionRef) (to, from []int) {
 	at := make(map[*SectionRef]int, len(now))
 	for i, s := range now {
 		at[s] = i
 	}
-	to := make([]int, len(was))   // old → new, or -1
-	from := make([]int, len(now)) // new → old, or -1
+	to, from = make([]int, len(was)), make([]int, len(now))
 	for i := range from {
 		from[i] = -1
 	}
@@ -147,6 +141,19 @@ func compareSections(before, after string) *sinceSections {
 			to[i], from[at[n]] = at[n], i
 		}
 	}
+	return to, from
+}
+
+// compareSections says what happened to a document, or returns nil when it has
+// no sections to compare.
+func compareSections(before, after string) *sinceSections {
+	oldLines, newLines := splitLines(before), splitLines(after)
+	was, now := sectionsOf(textDiff(before)), sectionsOf(textDiff(after))
+	if len(was) == 0 || len(now) == 0 {
+		return nil
+	}
+	to, from := pairSections(was, now)
+	oldUp, newUp := parents(was), parents(now)
 
 	out := &sinceSections{sections: map[int]SinceSection{}}
 	// Between the headings: the text before the first one, then each section's own.

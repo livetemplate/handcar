@@ -55,7 +55,8 @@ func signalFingerprint(statusFP string, c *HandcarController) string {
 		statusFingerprint(ExplainPath(c.CSVPath)) + "|" +
 		statusFingerprint(JudgmentsPath(c.CSVPath)) + "|" +
 		statusFingerprint(WithdrawnPath(c.CSVPath)) + "|" +
-		statusFingerprint(AddedPath(c.CSVPath))
+		statusFingerprint(AddedPath(c.CSVPath)) + "|" +
+		c.outlineSeen()
 }
 
 // agentFileSeen is the fingerprint an agent item file is reloaded on: its own
@@ -340,6 +341,10 @@ func (c *HandcarController) LLMStatusChanged(state HandcarState, ctx *livetempla
 	// (Edits to the reviewed files reach it through RefreshDiff → Mount.)
 	if c.agentFileSeen(ExplainPath(c.CSVPath)) != state.ExplainSeen {
 		c.applyExplain(&state)
+	}
+	// ...and when the agent wrote lines for an outline, or another tab edited one.
+	if c.outlineSeen() != state.OutlineSeen {
+		c.applyOutline(&state)
 	}
 	// ...and on a judgments.jsonl change (M2): re-apply checks so a fresh judge
 	// verdict replaces "not run" / the waiting state with no reload. Gated on that

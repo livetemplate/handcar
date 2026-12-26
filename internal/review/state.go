@@ -824,6 +824,14 @@ type HandcarState struct {
 	// (outline.go). It is for this visit, not a preference: a document opens to be
 	// read.
 	Outline bool `json:"outline" lvt:"persist"`
+	// OutlineEditing: the outline shows as a list to edit (outlineedit.go).
+	OutlineEditing bool `json:"outline_editing" lvt:"persist"`
+	// OutlineSaid is the agent's line for each section of the open document, by
+	// the line of its heading, and OutlineEdit the reviewer's outline of it. Both
+	// are read from the store (applyOutline); OutlineSeen is their files' fingerprint.
+	OutlineSaid map[int]OutlineSaid `json:"outline_said"`
+	OutlineEdit *OutlineEdit        `json:"outline_edit"`
+	OutlineSeen string              `json:"outline_seen"`
 
 	// RawHTML is the .html/.htm equivalent of RawMarkdown: when true the
 	// viewer shows the syntax-highlighted source instead of the

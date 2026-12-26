@@ -262,8 +262,10 @@
 {{template "editView" $}}
   {{else if $.ShowRenderedHTML}}
 {{template "htmlView" $}}
+  {{else if $.ShowOutlineEdit}}
+{{template "outlineEdit" $}}
   {{else if $.ShowRenderedMarkdown}}
-{{template "markdownView" $}}
+{{template "outlineBar" $}}{{template "markdownView" $}}
   {{else if .Lines}}
 {{template "diffView" $}}
   {{else}}

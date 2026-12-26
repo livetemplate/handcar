@@ -240,6 +240,7 @@ func (c *HandcarController) showDiff(state *HandcarState, diff *gitdiff.FileDiff
 	state.CurrentDiff = diff
 	c.syncEditing(state)
 	c.applyChecks(state)
+	c.applyOutline(state)
 }
 
 // showHistoricalDiff shows a read-only past version. Checks don't run there: the
