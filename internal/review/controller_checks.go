@@ -886,6 +886,7 @@ func (c *HandcarController) findingComment(state HandcarState, path string, res 
 	if anchor.Snippet == "" {
 		anchor.Snippet = f.Message // a zero-width span still needs a snippet
 	}
+	anchor.Finding = f.Key
 	kind := "check"
 	if res.Type == checks.TypeJudge {
 		kind = "judge"

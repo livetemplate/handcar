@@ -969,6 +969,9 @@ func FuzzOutlineEdit(f *testing.F) {
 				items[i].Cut, items[i].Joined = false, ""
 			case 5:
 				items[i].Says, items[i].Rewritten = "x", items[i].Was != nil
+				if items[i].Was != nil { // one that is only added is not compared
+					items[i].Wants = "line of " + items[i].ID
+				}
 			case 6:
 				items[i].Heading = "New"
 			case 7:
@@ -978,6 +981,19 @@ func FuzzOutlineEdit(f *testing.F) {
 		once("after the edits", items, doc)
 		doc = newOutlineDoc(textDiff(after))
 		once("in the changed document", syncItems(items, doc, false), doc)
+		// Each line that was sent is still there, once, also when its section is not.
+		e := OutlineEdit{Items: items}
+		e.sync(doc, false)
+		e.sync(newOutlineDoc(textDiff(before)), false)
+		lines := map[string]int{}
+		for _, it := range append(slices.Clone(e.Items), e.Gone...) {
+			lines[it.Wants]++
+		}
+		for i, r := range outRoots(items) {
+			if w := items[i].Wants; w != "" && r < 0 && lines[w] != 1 {
+				t.Fatalf("%q is there %d times", w, lines[w])
+			}
+		}
 		done := syncItems(items, doc, true)
 		once("after the agent", done, doc)
 		// An outline that the document matches has no change left in it.

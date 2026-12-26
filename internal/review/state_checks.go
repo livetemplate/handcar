@@ -180,7 +180,9 @@ func (s HandcarState) queuedFindings() map[string]bool {
 	out := map[string]bool{}
 	for _, c := range s.Comments {
 		if c.queuedFromCheck() {
-			out[findingKey(c.File, checks.Finding{Line: c.FromLine, EndLine: c.ToLine, FromCol: c.FromCol, ToCol: c.ToCol}, c.Check)] = true
+			f := checks.Finding{Line: c.FromLine, EndLine: c.ToLine, FromCol: c.FromCol, ToCol: c.ToCol}
+			f.Key = c.Anchor.Finding
+			out[findingKey(c.File, f, c.Check)] = true
 		}
 	}
 	return out
@@ -195,8 +197,12 @@ func (c Comment) queuedFromCheck() bool {
 	return c.Check != "" && !c.Resolved && !(c.Check == OutlineCheckID && c.Processed)
 }
 
-// findingKey identifies a finding by file, span and check ID.
+// findingKey identifies a finding by file, span and check ID. One with a Key can
+// share its span with another: sections that are gone have no place of their own.
 func findingKey(path string, f checks.Finding, check string) string {
+	if f.Key != "" {
+		return fmt.Sprintf("%s\x00%s\x00%s", path, f.Key, check)
+	}
 	return fmt.Sprintf("%s\x00%d:%d:%d:%d\x00%s", path, f.Line, f.EndLine, f.FromCol, f.ToCol, check)
 }
 

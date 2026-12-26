@@ -138,7 +138,7 @@ func (s HandcarState) outlineRows(said bool) map[string]OutlineRow {
 		if k := s.OutlineCheck; k != nil && said {
 			if m, ok := k.Marks[line]; ok {
 				row.Lead, row.Without, row.Stale = m.Wants, "", false
-				if !k.Off {
+				if s.outlineLines() != nil {
 					row.Mark = m
 				}
 			}

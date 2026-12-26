@@ -16,7 +16,6 @@ import (
 
 	"github.com/livetemplate/handcar/csv"
 	"github.com/livetemplate/handcar/internal/checks"
-	"github.com/livetemplate/handcar/internal/plain"
 )
 
 // scriptReader says "no" to a line that has the word in no, and "yes" to others.
@@ -257,11 +256,6 @@ func TestOutlineCheck_EachEndOfABatch(t *testing.T) {
 			t.Errorf("step %d wakes: %v", i, got)
 		}
 	}
-	c.OutlineReader = nil
-	c.outlineTick(false, false)
-	if c.outlineTick(true, true); woke() {
-		t.Error("it wakes with no reader")
-	}
 }
 
 func TestOutlineCheck_OneAtATime(t *testing.T) {
@@ -434,6 +428,219 @@ func TestOutlineCheck_StaleResultIsGone(t *testing.T) {
 	}
 }
 
+// Each of these cost readers, or lost a line, in a review of this check.
+func TestOutlineCheck_Findings(t *testing.T) {
+	during := func(c *HandcarController, r *scriptReader, edit func(n int)) {
+		c.OutlineReader = readerFunc(func(ctx context.Context, task string) (string, error) {
+			n := len(r.asked())
+			if n > 10 {
+				return "", errors.New("too many readers")
+			}
+			edit(n)
+			return r.Read(ctx, task)
+		})
+	}
+	t.Run("one press is one reading while the agent works", func(t *testing.T) {
+		c, st, r := checkedReview(t)
+		agentDone(t, c, st)
+		during(c, r, func(n int) {
+			writePlan(t, c, strings.Replace(planEdited, "mail waits", fmt.Sprintf("mail waits %d", n), 1))
+		})
+		if err := c.compareOutline(context.Background(), "plan.md", true); err != nil || len(r.asked()) != 1 {
+			t.Errorf("%d readers, %v", len(r.asked()), err)
+		}
+	})
+	t.Run("a change by the reviewer ends it", func(t *testing.T) {
+		c, st, r := checkedReview(t)
+		agentDone(t, c, st)
+		c.outlineRuns.quiet.Store(true)
+		during(c, r, func(n int) {
+			c.outlineTick(false, false) // the reviewer writes
+			writePlan(t, c, planEdited)
+		})
+		if err := c.compareOutline(context.Background(), "plan.md", false); err != nil || len(r.asked()) != 1 {
+			t.Errorf("%d readers, %v", len(r.asked()), err)
+		}
+	})
+	t.Run("a question with no answer is not asked again by itself", func(t *testing.T) {
+		c, st, _ := checkedReview(t)
+		bad := &scriptReader{raw: "no JSON"}
+		c.OutlineReader = bad
+		agentDone(t, c, st)
+		c.outlineRuns.quiet.Store(true)
+		for range 4 {
+			_ = c.compareOutline(context.Background(), "plan.md", false)
+		}
+		if n := len(bad.asked()); n != 2 {
+			t.Errorf("asked %d times", n)
+		}
+		writePlan(t, c, planEdited)
+		if _ = c.compareOutline(context.Background(), "plan.md", false); len(bad.asked()) != 4 {
+			t.Error("a new text is not read")
+		}
+	})
+	t.Run("a question for each document", func(t *testing.T) {
+		c, st, r := checkedReview(t)
+		c.OutlineReader = nil
+		if err := os.WriteFile(filepath.Join(c.RepoPath, "other.md"), []byte("# Other\n\n## One\n\n1\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		c.SingleFile = ""
+		st = agentDone(t, c, remount(t, c, st))
+		st, err := c.CheckOutline(st, regionCtx("x", nil))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if st, err = c.selectFile(st, "other.md"); err != nil {
+			t.Fatal(err)
+		}
+		if st, err = c.EditOutline(st, nil); err != nil {
+			t.Fatal(err)
+		}
+		row := outlineList(st)[1]
+		if _, err = c.CheckOutline(st, regionCtx("x", map[string]any{"s-" + fileTag("other.md") + "-" + row.ID: "One."})); err != nil {
+			t.Fatal(err)
+		}
+		for _, file := range []string{"plan.md", "other.md"} {
+			task, err := os.ReadFile(outlineQuestionPath(c.CSVPath, loadOutlineChecks(c.CSVPath, file).Ask))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := AnswerOutline(c.CSVPath, file, r.answer(string(task))); err != nil {
+				t.Errorf("%s: %v", file, err)
+			}
+		}
+	})
+	t.Run("typing a line back keeps it", func(t *testing.T) {
+		c, st, _ := checkedReview(t)
+		st = batch(t, c, st, planEdited)
+		o, err := NewOutlineLines("plan.md", planEdited, []SectionSays{{Line: 17, Says: "Say MISSING things."}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := AppendJSONL(OutlinePath(c.CSVPath), o); err != nil {
+			t.Fatal(err)
+		}
+		if st, err = c.EditOutline(remount(t, c, st), nil); err != nil {
+			t.Fatal(err)
+		}
+		for _, s := range []string{"Say MISSING things. x", "Say MISSING things."} {
+			st = act(t, st, c.SetOutlineItem, "Risks", map[string]any{"s": s})
+		}
+		if n := len(outlineRes(t, remount(t, c, st)).Findings); n != 1 {
+			t.Errorf("%d findings: the line is gone", n)
+		}
+	})
+	t.Run("typing back a line that was only compared", func(t *testing.T) {
+		c, st := outlineEditReview(t)
+		c.OutlineReader = &scriptReader{}
+		row := outlineList(st)[4]
+		st, err := c.CheckOutline(st, regionCtx("x", map[string]any{"s-" + fileTag("plan.md") + "-" + row.ID: "A new one."}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, s := range []string{"A new one. x", "A new one."} {
+			st = act(t, st, c.SetOutlineItem, "Risks", map[string]any{"s": s})
+		}
+		if st, err = c.SendOutline(st, regionCtx("x", nil)); err != nil || len(st.Comments) != 1 {
+			t.Errorf("it is not sent: %q, %v", st.Flash, err)
+		}
+	})
+	t.Run("two sections are gone", func(t *testing.T) {
+		c, st, _ := checkedReview(t)
+		st = batch(t, c, st, planEdited)
+		st = batch(t, c, st, planDoc[:strings.Index(planDoc, "## Costs")])
+		st, err := c.QueueFinding(st, regionCtx("x", map[string]any{"path": "plan.md", "id": OutlineCheckID, "index": 0}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		n := len(st.Comments)
+		if st, err = c.QueueAllFindings(st, regionCtx("x", map[string]any{"id": OutlineCheckID})); err != nil || len(st.Comments) != n+1 {
+			t.Errorf("the other cannot be queued: %d comments, %v", len(st.Comments)-n, err)
+		}
+	})
+	t.Run("an ignored finding hides no line that is not compared", func(t *testing.T) {
+		c, st, _ := checkedReview(t)
+		st = batch(t, c, st, planEdited)
+		st, err := c.DismissFinding(st, regionCtx("x", map[string]any{"path": "plan.md", "id": OutlineCheckID, "index": 0}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		writePlan(t, c, strings.Replace(planEdited, "One server.", "Free of charge.", 1))
+		if res := outlineRes(t, remount(t, c, st)); res.Status != checks.StatusNotRun {
+			t.Errorf("the check says %q", res.Status)
+		}
+	})
+	t.Run("off and on show in the Outline at once", func(t *testing.T) {
+		c, st, _ := checkedReview(t)
+		st = batch(t, c, st, planEdited)
+		marks := func() (n int) {
+			for _, r := range st.OutlineRows() {
+				if r.Mark.Holds || r.Mark.Fails {
+					n++
+				}
+			}
+			return n
+		}
+		for _, want := range []int{0, 2} {
+			var err error
+			if st, err = c.ToggleCheckEnabled(st, regionCtx("x", map[string]any{"id": OutlineCheckID})); err != nil {
+				t.Fatal(err)
+			}
+			if got := marks(); got != want || strings.Contains(st.OutlineBar().Text, "See Checks") != (want > 0) {
+				t.Errorf("%d marks, want %d, and the bar says %q", got, want, st.OutlineBar().Text)
+			}
+		}
+	})
+	t.Run("sections are followed without a reader", func(t *testing.T) {
+		c, st, _ := checkedReview(t)
+		c.OutlineReader = nil
+		st = batch(t, c, st, planEdited)
+		moved := "# Plan\n\nWe move email to a queue.\n\n## Risks\n\nThe queue can be full. Then mail waits.\n\n## Design\n\nWorkers take one job.\n\n## Costs\n\nOne server.\n"
+		st = batch(t, c, st, moved)
+		st = batch(t, c, st, strings.Replace(moved, "## Risks", "## Dangers", 1))
+		st = batch(t, c, st, strings.NewReplacer("## Risks", "## Dangers", "The queue can be full. Then mail waits.", "All new.").Replace(moved))
+		if res := outlineRes(t, st); len(res.Findings) != 0 {
+			t.Errorf("%+v", res.Findings)
+		}
+	})
+	t.Run("a cut that is not sent changes no result", func(t *testing.T) {
+		c, st, _ := checkedReview(t)
+		st = batch(t, c, st, planEdited)
+		st, err := c.EditOutline(st, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		st = act(t, st, c.CutOutlineItem, "Risks", nil)
+		if res := outlineRes(t, remount(t, c, st)); len(res.Findings) != 1 {
+			t.Errorf("%+v", res)
+		}
+	})
+	t.Run("a section that is gone is no edit of the outline", func(t *testing.T) {
+		c, st, _ := checkedReview(t)
+		st = batch(t, c, st, planEdited)
+		st = batch(t, c, st, planDoc[:strings.Index(planDoc, "## Risks")])
+		st, err := c.EditOutline(st, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		st = act(t, st, c.SetOutlineItem, "Design", map[string]any{"s": "How it works."})
+		if st, err = c.SendOutline(st, regionCtx("x", nil)); err != nil {
+			t.Fatal(err)
+		}
+		if body := st.Comments[len(st.Comments)-1].Body; strings.Contains(body, "Risks") {
+			t.Errorf("the request:\n%s", body)
+		}
+		if res := outlineRes(t, st); len(res.Findings) != 1 {
+			t.Errorf("the check does not say it any more: %+v", res)
+		}
+	})
+}
+
+type readerFunc func(ctx context.Context, task string) (string, error)
+
+func (f readerFunc) Read(ctx context.Context, task string) (string, error) { return f(ctx, task) }
+
 // Check now also takes a line that was typed and not sent.
 func TestOutlineCheck_Now(t *testing.T) {
 	c, st := outlineEditReview(t)
@@ -480,11 +687,11 @@ func TestOutlineCheck_AgentStartsTheReader(t *testing.T) {
 	if res := outlineRes(t, st); res.Status != checks.StatusRunning {
 		t.Errorf("while the agent has it: %s", res.Status)
 	}
-	task, err := os.ReadFile(filepath.Join(filepath.Dir(c.CSVPath), outlineQuestionFile))
+	task, err := os.ReadFile(outlineQuestionPath(c.CSVPath, loadOutlineChecks(c.CSVPath, "plan.md").Ask))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(st.Comments[n].Body, outlineQuestionFile) || !strings.Contains(string(task), "Then mail waits.") {
+	if !strings.Contains(st.Comments[n].Body, outlineQuestionPath(c.CSVPath, loadOutlineChecks(c.CSVPath, "plan.md").Ask)) || !strings.Contains(string(task), "Then mail waits.") {
 		t.Errorf("the request:\n%s", st.Comments[n].Body)
 	}
 	if _, err := AnswerOutline(c.CSVPath, "plan.md", "yes to all"); err == nil {
@@ -500,7 +707,12 @@ func TestOutlineCheck_AgentStartsTheReader(t *testing.T) {
 	if res := outlineRes(t, st); len(res.Findings) != 1 || st.OutlineCheck.Marks[17].By != readByAgent {
 		t.Errorf("%+v, read by %q", res, st.OutlineCheck.Marks[17].By)
 	}
-	_ = plain.Document
+	if d := outlineRes(t, st).Description; !strings.Contains(d, "your agent did") || !strings.Contains(st.OutlineCheck.text(), "Your agent started the reader.") {
+		t.Errorf("the page does not say who started the reader: %q", d)
+	}
+	if left, _ := filepath.Glob(filepath.Join(filepath.Dir(c.CSVPath), "outline-question-*")); len(left) != 0 {
+		t.Errorf("the question is left: %v", left)
+	}
 }
 
 // A review of a folder shows the check too, for a document that no rule is for.

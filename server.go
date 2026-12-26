@@ -398,8 +398,8 @@ func run(repo, base, host string, explicitHost, explicitBase bool, port int, pub
 		// Claude Code only the agent can start one.
 		if reader, ok := outlineReader(); ok {
 			controller.OutlineReader = reader
-			defer inBackground(controller.RunOutlineChecks)()
 		}
+		defer inBackground(controller.RunOutlineChecks)()
 		go controller.WatchLLMStatus(stopWatch, review.LLMStatusPollInterval)
 	}
 	// Watch the checks rule folder in every mode, so editing a rule in your editor

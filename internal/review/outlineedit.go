@@ -37,6 +37,10 @@ const OutlineEditsFileName = "outline-edits.json"
 // OutlineEdit is the reviewer's outline of one document.
 type OutlineEdit struct {
 	Items []OutlineItem `json:"items"`
+	// Gone is the sections that had a line of the reviewer's and are not in the
+	// document any more, though nobody asked for that in the outline. They are no
+	// edit: the check of the lines says that they are gone (outlinecheck.go).
+	Gone []OutlineItem `json:"gone,omitempty"`
 	// Known is the items' SectionRef.Known, once.
 	Known []uint32 `json:"known,omitempty"`
 	// SentAt is when the agent was asked to make the document match, or "".
@@ -69,6 +73,8 @@ type OutlineItem struct {
 	// matches, and each later text of the section is compared with it
 	// (outlinecheck.go).
 	Wants string `json:"wants,omitempty"`
+	// Draft: Wants was compared and never sent.
+	Draft bool `json:"draft,omitempty"`
 	// Rewritten: the line is a change that the document does not hold yet.
 	Rewritten bool   `json:"rewritten,omitempty"`
 	Cut       bool   `json:"cut,omitempty"`
@@ -156,9 +162,11 @@ func (e *OutlineEdit) spreadKnown() {
 	if e == nil {
 		return
 	}
-	for _, it := range e.Items {
-		if it.Was != nil {
-			it.Was.Known = e.Known
+	for _, list := range [][]OutlineItem{e.Items, e.Gone} {
+		for _, it := range list {
+			if it.Was != nil {
+				it.Was.Known = e.Known
+			}
 		}
 	}
 }
@@ -166,11 +174,13 @@ func (e *OutlineEdit) spreadKnown() {
 // packKnown writes Known once, not with each item.
 func (e *OutlineEdit) packKnown() {
 	e.Known = nil
-	for i, it := range e.Items {
-		if it.Was != nil {
-			ref := *it.Was
-			e.Known, ref.Known = ref.Known, nil
-			e.Items[i].Was = &ref
+	for _, list := range [][]OutlineItem{e.Gone, e.Items} { // the newest last
+		for i, it := range list {
+			if it.Was != nil {
+				ref := *it.Was
+				e.Known, ref.Known = ref.Known, nil
+				list[i].Was = &ref
+			}
 		}
 	}
 }
@@ -218,7 +228,7 @@ func (c *HandcarController) saveOutline(state *HandcarState, fn func(e *OutlineE
 		}
 		e.spreadKnown()
 		if e.SentAt == "" {
-			e.Items = syncItems(e.Items, doc, false)
+			e.sync(doc, false)
 		}
 		if !fn(e, doc) {
 			return false, nil
@@ -499,7 +509,7 @@ func syncItems(items []OutlineItem, doc outlineDoc, sent bool) []OutlineItem {
 				with[to] = append(with[to], plainHeading(it.Source, doc.links))
 			}
 			continue
-		case !sent && !it.Lost && !it.Rewritten && it.Heading == it.Source && it.Wants == "":
+		case !sent && !it.Lost && !it.Rewritten && it.Heading == it.Source:
 			continue
 		default:
 			it.Lost = true
@@ -535,6 +545,47 @@ func syncItems(items []OutlineItem, doc outlineDoc, sent bool) []OutlineItem {
 		out = slices.Insert(out, at, OutlineItem{ID: itemID(id), Was: s, At: k, Source: source, Text: doc.hashes[k], Heading: source, Level: s.Level})
 	}
 	return out
+}
+
+// sync brings the outline up to the document (syncItems), and keeps the reviewer's
+// lines of the sections that left it.
+func (e *OutlineEdit) sync(doc outlineDoc, sent bool) {
+	before, roots := e.Items, outRoots(e.Items)
+	e.Items = syncItems(before, doc, sent)
+	for i, it := range before {
+		// What a sent outline cuts is meant to go. A cut that is not sent is only a plan,
+		// and can come to stand above a section that it was not made for.
+		meant := it.Cut || it.Joined != "" || (sent && roots[i] >= 0)
+		if it.Wants != "" && it.Was != nil && !meant && itemAt(e.Items, it.ID) < 0 {
+			e.Gone = append(slices.Clone(e.Gone), it)
+		}
+	}
+	if len(e.Gone) == 0 {
+		return
+	}
+	// One that is back gets its line again.
+	var fresh []int
+	var now []*SectionRef
+	for i, it := range e.Items {
+		if it.inDoc() && it.Wants == "" && itemAt(before, it.ID) < 0 {
+			fresh, now = append(fresh, i), append(now, it.Was)
+		}
+	}
+	was := make([]*SectionRef, len(e.Gone))
+	for i, it := range e.Gone {
+		was[i] = it.Was
+	}
+	to, _ := pairSections(was, now)
+	var gone []OutlineItem
+	for i, it := range e.Gone {
+		if to[i] < 0 {
+			gone = append(gone, it)
+			continue
+		}
+		back := &e.Items[fresh[to[i]]]
+		back.Says, back.Wants, back.Draft = it.Wants, it.Wants, it.Draft
+	}
+	e.Gone = gone
 }
 
 // itemEnd is the place after an item and all its parts.
@@ -810,12 +861,12 @@ func (s HandcarState) OutlineEditView() *OutlineEditView {
 	if !s.ShowOutlineEdit() {
 		return nil
 	}
-	var items []OutlineItem
-	gen := 0
+	var now OutlineEdit
 	if s.OutlineEdit != nil {
-		items, gen = s.OutlineEdit.Items, s.OutlineEdit.Gen
+		now = *s.OutlineEdit
 	}
-	items = syncItems(items, newOutlineDoc(s.CurrentDiff), false)
+	now.sync(newOutlineDoc(s.CurrentDiff), false)
+	items, gen := now.Items, now.Gen
 	leads, moved, roots := s.outlineLeads(), itemsMoved(items), outRoots(items)
 	v := &OutlineEditView{Tag: fileTag(s.CurrentDiff.Path), Rows: make([]OutlineRowEdit, len(items))}
 	for i, it := range items {
@@ -856,7 +907,7 @@ func (s HandcarState) OutlineBar() *OutlineBar {
 	if !s.mayOutline() || !s.ShowRenderedMarkdown() || s.ShowEdit() || s.ShowOutlineEdit() || (!s.ShowOutline() && (!sent || s.CanOutline())) {
 		return nil
 	}
-	lines := s.OutlineCheck
+	lines := s.outlineLines()
 	b := &OutlineBar{Edit: s.CanOutline(), Check: lines != nil && lines.canRun()}
 	if sent {
 		if s.outlinePending() {
@@ -1027,7 +1078,7 @@ func (c *HandcarController) settleOutline(state *HandcarState) {
 			e.unsend()
 			return true
 		}
-		e.Items = syncItems(e.Items, doc, true)
+		e.sync(doc, true)
 		for i := range e.Items {
 			e.Items[i].Rewritten, e.Items[i].Pushed = false, false
 		}
@@ -1063,7 +1114,7 @@ func (c *HandcarController) EditOutline(state HandcarState, ctx *livetemplate.Co
 		if e.SentAt == "" {
 			return false
 		}
-		e.Items = syncItems(e.Items, doc, !e.unchanged(doc))
+		e.sync(doc, !e.unchanged(doc))
 		e.unsend()
 		return true
 	})
@@ -1083,13 +1134,14 @@ func (c *HandcarController) ResetOutline(state HandcarState, ctx *livetemplate.C
 	return c.changeOutline(state, ctx, func(e *OutlineEdit) bool {
 		var kept []OutlineItem
 		for _, it := range e.Items {
-			if it.Was != nil && it.Wants != "" {
+			if it.Was != nil && it.Wants != "" && !it.Draft {
 				kept = append(kept, OutlineItem{ID: it.ID, Was: it.Was, At: it.At, Source: it.Source, Text: it.Text,
-					Heading: it.Source, Level: it.Was.Level, Says: it.Wants, Wants: it.Wants, Lost: it.Lost})
+					Heading: it.Source, Level: it.Was.Level, Says: it.Wants, Wants: it.Wants})
 			}
 		}
 		slices.SortStableFunc(kept, func(a, b OutlineItem) int { return a.At - b.At })
-		e.Items = syncItems(kept, newOutlineDoc(state.CurrentDiff), false)
+		e.Items = kept
+		e.sync(newOutlineDoc(state.CurrentDiff), false)
 		e.Gen++
 		return true
 	})
@@ -1167,10 +1219,10 @@ func (s HandcarState) takeFields(e *OutlineEdit, ctx *livetemplate.Context) bool
 				if line == "" {
 					it.Wants = ""
 				}
+			case line != "" && line == it.Wants:
+				it.Says, it.Rewritten = line, it.Draft
 			case line == "" || line == normLine(now):
 				it.Says, it.Rewritten, it.Wants = "", false, ""
-			case line == it.Wants:
-				it.Says, it.Rewritten = line, false
 			default:
 				it.Says, it.Rewritten = line, true
 			}
@@ -1318,13 +1370,14 @@ func (c *HandcarController) SendOutline(state HandcarState, ctx *livetemplate.Co
 	return state, nil
 }
 
-// keepLines makes the lines that the reviewer wrote those to check. added: also
-// those of the sections that are to be added.
-func (e *OutlineEdit) keepLines(added bool) {
+// keepLines makes the lines that the reviewer wrote those to check. sent: the agent
+// gets them now, also those of the sections that are to be added.
+func (e *OutlineEdit) keepLines(sent bool) {
 	roots := outRoots(e.Items)
 	for i := range e.Items {
 		it := &e.Items[i]
-		if roots[i] < 0 && it.Says != "" && (it.Rewritten || (added && it.Was == nil)) {
+		if roots[i] < 0 && it.Says != "" && (it.Rewritten || (sent && it.Was == nil)) {
+			it.Draft = !sent && (it.Draft || it.Wants != it.Says)
 			it.Wants = it.Says
 		}
 	}

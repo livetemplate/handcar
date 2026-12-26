@@ -37,8 +37,11 @@ const OutlineCheckID = "your-outline"
 // OutlineChecksFileName is SERVER-owned: what readers said, for each document.
 const OutlineChecksFileName = "outline-checks.json"
 
-// outlineQuestionFile holds the question for a reader that the agent starts.
-const outlineQuestionFile = "outline-question.md"
+// outlineQuestionPath is the file of a question for a reader that the agent starts.
+// Each question has its own: the agent can have one for each document.
+func outlineQuestionPath(csvPath, question string) string {
+	return filepath.Join(filepath.Dir(csvPath), "outline-question-"+question+".md")
+}
 
 // OutlineReader answers a question from its text alone. execrun.ClaudeReader is
 // one; this package cannot import it.
@@ -140,7 +143,11 @@ func AnswerOutline(csvPath, file, answer string) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	return len(said), saveOutlineAnswers(csvPath, file, readByAgent, k.Asked, said)
+	if err := saveOutlineAnswers(csvPath, file, readByAgent, k.Asked, said); err != nil {
+		return 0, err
+	}
+	_ = os.Remove(outlineQuestionPath(csvPath, k.Ask))
+	return len(said), nil
 }
 
 // ---- the lines ----
@@ -158,14 +165,14 @@ type wantedLine struct {
 // wantedLines is the reviewer's lines for a document. pending: the agent has the
 // outline, so a section that is not there yet is not gone.
 func wantedLines(e *OutlineEdit, doc outlineDoc, pending bool) []wantedLine {
-	if e == nil || !slices.ContainsFunc(e.Items, func(it OutlineItem) bool { return it.Wants != "" }) {
+	if !e.hasLines() {
 		return nil
 	}
 	sent := e.SentAt != ""
 	place, roots := placeItems(e.Items, doc, sent && !e.unchanged(doc)), outRoots(e.Items)
 	var out []wantedLine
 	for i, it := range e.Items {
-		if it.Wants == "" || roots[i] >= 0 {
+		if it.Wants == "" || (sent && roots[i] >= 0) { // a cut that is not sent is only a plan
 			continue
 		}
 		w := wantedLine{wants: it.Wants, name: doc.plain(it.Heading)}
@@ -188,7 +195,16 @@ func wantedLines(e *OutlineEdit, doc outlineDoc, pending bool) []wantedLine {
 		}
 		out = append(out, w)
 	}
+	for _, it := range e.Gone {
+		w := wantedLine{wants: it.Wants, name: doc.plain(it.Heading), gone: true}
+		w.where, w.outlineKey = w.name, outlineKey{Text: hash32("gone " + w.name), Line: hash32(normLine(it.Wants))}
+		out = append(out, w)
+	}
 	return out
+}
+
+func (e *OutlineEdit) hasLines() bool {
+	return e != nil && (len(e.Gone) > 0 || slices.ContainsFunc(e.Items, func(it OutlineItem) bool { return it.Wants != "" }))
 }
 
 // ---- what the page shows ----
@@ -199,9 +215,18 @@ type OutlineCheck struct {
 	Missing int                 `json:"missing"` // lines that nobody compared with this text
 	Failing int                 `json:"failing"`
 	Running bool                `json:"running"`
-	Asked   bool                `json:"asked"` // the agent has the question
-	Off     bool                `json:"off"`
+	Asked   bool                `json:"asked"`    // the agent has the question
+	ByAgent bool                `json:"by_agent"` // the agent started a reader
 	Err     string              `json:"err"`
+}
+
+// outlineLines is what is known of the reviewer's lines, nil when there is none or
+// the check is off.
+func (s HandcarState) outlineLines() *OutlineCheck {
+	if s.checkDisabled(OutlineCheckID) {
+		return nil
+	}
+	return s.OutlineCheck
 }
 
 // OutlineMark is the reviewer's line of one section, and whether the section says it.
@@ -213,13 +238,15 @@ type OutlineMark struct {
 	By    string `json:"by"`
 }
 
-func (k *OutlineCheck) canRun() bool { return k.Missing > 0 && !k.Running && !k.Asked && !k.Off }
+func (k *OutlineCheck) canRun() bool { return k.Missing > 0 && !k.Running && !k.Asked }
 
 // text is what the bar above the Outline says of the lines, or "".
 func (k *OutlineCheck) text() string {
+	by := ""
+	if k.ByAgent {
+		by = " Your agent started the reader."
+	}
 	switch {
-	case k.Off:
-		return ""
 	case k.Running:
 		return "A new reader is comparing the document with your lines."
 	case k.Asked && k.Missing > 0:
@@ -227,11 +254,11 @@ func (k *OutlineCheck) text() string {
 	case k.Err != "" && k.Missing > 0:
 		return "Your lines are not compared: " + strings.TrimRight(k.Err, ".") + "."
 	case k.Failing > 0:
-		return fmt.Sprintf("%d section%s not say your line. See Checks.", k.Failing, map[bool]string{true: " does", false: "s do"}[k.Failing == 1])
+		return fmt.Sprintf("%d section%s not say your line. See Checks.", k.Failing, map[bool]string{true: " does", false: "s do"}[k.Failing == 1]) + by
 	case k.Missing > 0:
 		return fmt.Sprintf("%d of your lines %s not compared with this text.", k.Missing, map[bool]string{true: "is", false: "are"}[k.Missing == 1])
 	}
-	return ""
+	return strings.TrimSpace(by)
 }
 
 // outlineResult is the check of the reviewer's lines of a document, as the other
@@ -272,7 +299,9 @@ func (c *HandcarController) outlineResult(file string, doc outlineDoc) (res chec
 			view.Missing++
 		case a.Holds:
 			m.Holds, m.By = true, a.By
+			view.ByAgent = view.ByAgent || a.By == readByAgent
 		default:
+			view.ByAgent = view.ByAgent || a.By == readByAgent
 			f := placeQuote(a.Quote, doc.lines, w.from, w.to)
 			f.Severity, f.Match, f.Key = checks.LevelWarning, w.name, w.String()
 			f.Message = fmt.Sprintf("“%s” must say: %s", w.name, sentence(w.wants))
@@ -291,8 +320,11 @@ func (c *HandcarController) outlineResult(file string, doc outlineDoc) (res chec
 		view.Marks[w.from] = m
 	}
 	view.Asked = known.Ask != "" && view.Missing > 0 && c.outlineAsked(file)
+	if view.ByAgent {
+		res.Description += " handcar could start no reader here: your agent did."
+	}
 	switch {
-	case len(res.Findings) > 0:
+	case view.Failing > 0: // an ignored one does not hide that a line is not compared
 		res.Status = checks.StatusFail
 	case view.Missing > 0 && (view.Running || view.Asked):
 		res.Status = checks.StatusRunning
@@ -360,7 +392,6 @@ func (c *HandcarController) applyOutlineCheck(state *HandcarState) {
 		return
 	}
 	if _, view, ok := c.outlineResult(state.CurrentDiff.Path, newOutlineDoc(state.CurrentDiff)); ok {
-		view.Off = state.checkDisabled(OutlineCheckID)
 		state.OutlineCheck = &view
 	}
 }
@@ -374,7 +405,9 @@ type outlineRuns struct {
 	now   map[string]bool // Check now was pressed for these
 	reads string          // the document that is being read
 	errs  map[string]string
-	// quiet: the agent is not in the middle of a batch.
+	// failed is the question that got no answer: it is not asked again by itself.
+	failed map[string]string
+	// quiet: neither the agent nor the reviewer is in the middle of a change.
 	quiet atomic.Bool
 }
 
@@ -419,25 +452,35 @@ func (r *outlineRuns) asked(file string) bool {
 	return was
 }
 
-func (r *outlineRuns) set(reads, file string, err error) {
+// set notes that a document is being read (reads), or how that ended: question is
+// what was asked.
+func (r *outlineRuns) set(reads, file, question string, err error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.reads = reads
 	if r.errs == nil {
-		r.errs = map[string]string{}
+		r.errs, r.failed = map[string]string{}, map[string]string{}
 	}
 	delete(r.errs, file)
+	delete(r.failed, file)
 	if err != nil {
-		r.errs[file] = err.Error()
+		r.errs[file], r.failed[file] = err.Error(), question
 	}
 }
 
-// outlineTick tells the worker how the agent stands. The watcher calls it on every
-// tick: there is no one sign that a batch has ended, so it is each time that the
-// agent becomes quiet, and each sign of the agent's while it is.
+func (r *outlineRuns) gaveUp(file, question string) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.failed[file] == question
+}
+
+// outlineTick tells the worker whether the document is at rest. The watcher calls it
+// on every tick: there is no one sign that a batch has ended, so it is each time
+// that this becomes so, and each sign of the agent's while it is. Without a reader
+// the worker only saves where the sections went.
 func (c *HandcarController) outlineTick(quiet, signal bool) {
 	was := c.outlineRuns.quiet.Swap(quiet)
-	if c.OutlineReader != nil && quiet && (!was || signal) {
+	if quiet && (!was || signal) {
 		c.outlineRuns.call("")
 	}
 }
@@ -471,22 +514,27 @@ func (c *HandcarController) RunOutlineChecks(ctx context.Context) {
 // compareOutline has a document read until each of its lines has an answer for the
 // text on disk.
 func (c *HandcarController) compareOutline(ctx context.Context, file string, now bool) error {
-	for c.OutlineReader != nil && ctx.Err() == nil {
+	for ctx.Err() == nil {
 		keys, lines, text, err := c.outlineDue(file, now)
-		if err != nil || len(keys) == 0 {
+		question := plain.OutlineHash(lines, text)
+		if err != nil || len(keys) == 0 || c.OutlineReader == nil || (!now && (c.outlineRuns.gaveUp(file, question) || c.outlineAsked(file))) {
 			return err
 		}
-		c.outlineRuns.set(file, file, nil)
+		c.outlineRuns.set(file, file, "", nil)
 		c.broadcastChecksSoon()
 		said, err := askOutlineReader(ctx, c.OutlineReader, lines, text)
 		if err == nil {
 			err = saveOutlineAnswers(c.CSVPath, file, readByHandcar, keys, said)
 		}
-		c.outlineRuns.set("", file, err)
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		c.outlineRuns.set("", file, question, err)
 		c.broadcastChecksSoon()
 		if err != nil {
 			return err
 		}
+		now = false // one press is one reading: what changed meanwhile waits for its turn
 	}
 	return nil
 }
@@ -508,7 +556,7 @@ func askOutlineReader(ctx context.Context, r OutlineReader, lines []plain.Outlin
 // outlineDue is the lines of a document that have no answer for the text on disk.
 // now: the reviewer asks, so it does not matter whether the agent is done.
 func (c *HandcarController) outlineDue(file string, now bool) (keys []outlineKey, lines []plain.OutlineLine, text string, err error) {
-	if (!now && !c.outlineRuns.quiet.Load()) || slices.Contains(loadUIPrefs(c.UIPrefsPath).DisabledChecks, OutlineCheckID) {
+	if !now && !c.outlineRuns.quiet.Load() {
 		return nil, nil, "", nil
 	}
 	full, err := gitdiff.ResolveWithin(c.RepoPath, file)
@@ -525,7 +573,7 @@ func (c *HandcarController) outlineDue(file string, now bool) (keys []outlineKey
 	text = string(data)
 	doc := newOutlineDoc(textDiff(text))
 	e, err := c.followOutline(file, doc)
-	if err != nil || e == nil {
+	if err != nil || e == nil || slices.Contains(loadUIPrefs(c.UIPrefsPath).DisabledChecks, OutlineCheckID) {
 		return nil, nil, "", err
 	}
 	if e.SentAt != "" && !now {
@@ -549,13 +597,15 @@ func (c *HandcarController) outlineDue(file string, now bool) (keys []outlineKey
 // got a new heading and a new text would not be.
 func (c *HandcarController) followOutline(file string, doc outlineDoc) (*OutlineEdit, error) {
 	e := loadOutlineEdits(c.CSVPath)[file]
-	if e == nil || e.SentAt != "" || !slices.ContainsFunc(e.Items, func(it OutlineItem) bool { return it.Wants != "" }) {
+	if !e.hasLines() || e.SentAt != "" {
 		return e, nil
 	}
 	same := func(a, b OutlineItem) bool {
 		return a.ID == b.ID && a.At == b.At && a.Text == b.Text && a.Source == b.Source && a.Lost == b.Lost
 	}
-	if slices.EqualFunc(e.Items, syncItems(e.Items, doc, false), same) {
+	then := *e
+	then.sync(doc, false)
+	if slices.EqualFunc(e.Items, then.Items, same) && slices.EqualFunc(e.Gone, then.Gone, same) {
 		return e, nil
 	}
 	err := library.EditJSON(filepath.Dir(c.CSVPath), outlineEditsPath(c.CSVPath), func(all *map[string]*OutlineEdit) (bool, error) {
@@ -564,7 +614,7 @@ func (c *HandcarController) followOutline(file string, doc outlineDoc) (*Outline
 			return false, nil
 		}
 		now.spreadKnown()
-		now.Items = syncItems(now.Items, doc, false)
+		now.sync(doc, false)
 		now.packKnown()
 		return true, nil
 	})
@@ -616,12 +666,12 @@ func (c *HandcarController) CheckOutline(state HandcarState, ctx *livetemplate.C
 
 // askAgentForReader has the agent start a reader for the question.
 func (c *HandcarController) askAgentForReader(state HandcarState, keys []outlineKey, lines []plain.OutlineLine, text string) (HandcarState, error) {
-	dir, file := filepath.Dir(c.CSVPath), state.CurrentDiff.Path
-	question := filepath.Join(dir, outlineQuestionFile)
+	dir, file, hash := filepath.Dir(c.CSVPath), state.CurrentDiff.Path, plain.OutlineHash(lines, text)
+	question := outlineQuestionPath(c.CSVPath, hash)
 	if err := library.WriteFileAtomic(question, []byte(plain.OutlineTask(lines, text)), 0o600); err != nil {
 		return state, err
 	}
-	err := editOutlineChecks(c.CSVPath, file, func(k *OutlineChecks) { k.Ask, k.Asked = plain.OutlineHash(lines, text), keys })
+	err := editOutlineChecks(c.CSVPath, file, func(k *OutlineChecks) { k.Ask, k.Asked = hash, keys })
 	if err != nil {
 		return state, err
 	}

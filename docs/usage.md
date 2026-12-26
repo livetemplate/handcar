@@ -108,8 +108,9 @@ your line changed.
   or your line changes. Nothing goes to your agent by itself.
 - A line covers its section with all its parts. The line of the title is about the whole
   document, so with one each batch starts a reader.
+- If a later batch removes a section that has your line, the check says that it is gone.
 - **Check now**, in the Outline and in its edit list, compares the lines at once, also those
-  that you typed and did not send.
+  that you typed and did not send. One press is one reading.
 
 The reader runs with Claude Code, on the account it is signed in with. Without Claude Code
 nothing runs by itself, and **Check now** asks your agent to start a reader. To stop the
