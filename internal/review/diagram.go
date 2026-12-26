@@ -107,8 +107,18 @@ func (s HandcarState) DiagramOffer() *DiagramOffer {
 
 // DiagramWhole reports whether the open box is for all of a diagram.
 func (s HandcarState) DiagramWhole() bool {
-	return s.CommentMode == "" && s.SelectionAnchor > 0 && s.ShowRenderedMarkdown() &&
+	return s.CommentMode == "" && s.SelectionText == "" && s.SelectionAnchor > 0 && s.ShowRenderedMarkdown() &&
 		s.diagramAt(s.SelectionAnchor, s.SelectionEnd) == [2]int{s.SelectionAnchor, s.SelectionEnd}
+}
+
+// DiagramPickedIn is the block key of the diagram that DiagramPicked is in:
+// another diagram on the page can have a part with the same name.
+func (s HandcarState) DiagramPickedIn() string {
+	if s.DiagramPicked() == "" {
+		return ""
+	}
+	d := s.diagramAt(s.SelectionAnchor, s.SelectionEnd)
+	return markdownBlockKey(d[0], d[1])
 }
 
 // DiagramPicked is the name of the part being commented on, for the same marks.

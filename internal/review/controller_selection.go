@@ -37,7 +37,8 @@ func (c *HandcarController) SelectLine(state HandcarState, ctx *livetemplate.Con
 	// Only on a FRESH click (no range in progress). Mid-range the reviewer is deliberately
 	// extending a selection across lines, and one of those lines happening to carry a comment
 	// must not hijack it.
-	if state.SelectionAnchor == 0 {
+	// Nor when it is the new place of a comment that lost its own.
+	if state.SelectionAnchor == 0 && state.ReanchorCommentID == "" {
 		if opened, ok := openThreadOnLine(state, n, side); ok {
 			return opened, nil
 		}
@@ -72,7 +73,9 @@ func (c *HandcarController) SelectLine(state HandcarState, ctx *livetemplate.Con
 // dropPhrase forgets the phrase that a comment box was open for, when the
 // reviewer picks lines or a block instead: the next comment is not on it.
 func dropPhrase(state *HandcarState) {
-	if state.CommentMode != commentKindText {
+	// A comment that is being moved to a part of a diagram has the part's name and
+	// no mode of its own.
+	if state.CommentMode != commentKindText && (state.CommentMode != "" || state.SelectionText == "") {
 		return
 	}
 	state.CommentMode, state.SelectionText = "", ""
@@ -157,8 +160,8 @@ func openThreadOnBlock(state HandcarState, from, to int) (HandcarState, bool) {
 		if cm.Resolved || cm.AnchorOutdated() {
 			continue
 		}
-		if diagram && cm.IsTextLevel() && cm.FromLine > from {
-			continue // on one part, which has its own tap; this one is for the whole
+		if diagram && cm.IsTextLevel() {
+			continue // on a part or a phrase of it; this tap is for the whole
 		}
 		// Un-collapse the block (#174's badge) so the thread is actually on screen.
 		delete(state.ToggledRows, markdownBlockKey(from, to))
@@ -212,7 +215,7 @@ func (c *HandcarController) SelectBlock(state HandcarState, ctx *livetemplate.Co
 	}
 
 	typed := "" // in the box of a part, before the reviewer chose the whole diagram
-	if state.DiagramOffer() != nil {
+	if o := state.DiagramOffer(); o != nil && o.From == from && o.To == to {
 		typed = state.DraftBody
 	}
 	dropPhrase(&state)
@@ -220,7 +223,8 @@ func (c *HandcarController) SelectBlock(state HandcarState, ctx *livetemplate.Co
 	// handler (lvt-fx:region-select), but drawing a box is an unambiguous "comment on THIS
 	// area" gesture, and the overlay that captures it only exists while armed — so an armed
 	// overlay is exactly the signal that the reviewer meant a new comment, not a read.
-	if !state.RegionSelectArmed {
+	// So is a comment that is being moved: the click is its new place.
+	if !state.RegionSelectArmed && state.ReanchorCommentID == "" {
 		if opened, ok := openThreadOnBlock(state, from, to); ok {
 			if typed != "" {
 				opened.ReplyDraft, opened.DraftBody = typed, ""
