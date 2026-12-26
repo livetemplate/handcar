@@ -2319,6 +2319,11 @@ html { scroll-padding-top: calc(var(--pr-bar-h) + 0.5rem); }
   border-left-color: var(--pr-add);
   background: var(--pico-card-sectioning-background-color);
 }
+/* In a comment box: comment on all of what this is a part of. */
+.composer button.whole-offer:not(#_) {
+  display: inline-flex; align-items: center; align-self: flex-start; width: fit-content; min-height: 2rem; margin: .3rem 0; padding: .1rem .6rem; font-size: .75rem;
+  background: transparent; color: var(--accent); border: 1px solid var(--accent); border-radius: 999px;
+}
 /* Per-level indent kept visually distinct but tighter than before — the
    old 1rem / 1.75rem / 2.5rem cascade ate so much horizontal space
    that L3 titles in the 220px sidebar had ≤7 chars of text room. New

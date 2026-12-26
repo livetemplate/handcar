@@ -245,7 +245,16 @@ func TestE2E_DiagramComment(t *testing.T) {
 			if err := chromedp.Run(p.ctx, chromedp.Evaluate("document.querySelector('.md-mermaid-svg').click()", nil)); err != nil {
 				t.Fatal(err)
 			}
-			waitJSDiag(t, p, "document.querySelector('.composer')?.textContent.includes('L4-L14')", "a box for the whole diagram", diag)
+			waitJSDiag(t, p, "document.querySelector('.composer')?.textContent.includes('the whole diagram · L4-L14')", "a box for the whole diagram", diag)
+			// Or from a part's box, which offers it and keeps what was typed.
+			tap(part("Web"))
+			quoted("Web server")
+			captureShot(t, p.ctx, "diagram-offer-"+tc.name)
+			if err := chromedp.Run(p.ctx, chromedp.SendKeys(".composer textarea", "too much in one", chromedp.ByQuery), chromedp.Sleep(400*time.Millisecond), chromedp.Click(".composer .whole-offer", chromedp.ByQuery)); err != nil {
+				t.Fatalf("%v%s", err, diag())
+			}
+			waitJSDiag(t, p, "document.querySelector('.composer')?.textContent.includes('the whole diagram · L4-L14') && !document.querySelector('.composer .whole-offer') && !document.querySelector('.dg-picked') && document.querySelector('.composer textarea').value === 'too much in one'", "the offer to change the box", diag)
+			captureShot(t, p.ctx, "diagram-whole-"+tc.name)
 
 			out, _, code := runCLI(t, 10*time.Second, p.binary, "comments", "--out", p.store, "--json")
 			var agent []struct {

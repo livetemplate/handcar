@@ -48,7 +48,7 @@ func (c *HandcarController) SelectDiagramPart(state HandcarState, ctx *livetempl
 
 // inDiagram reports whether lines from..to are of a diagram in the Preview.
 func (s HandcarState) inDiagram(from, to int) bool {
-	return slices.ContainsFunc(s.diagrams(), func(d [2]int) bool { return from >= d[0] && to <= d[1] })
+	return s.diagramAt(from, to) != [2]int{}
 }
 
 func (s HandcarState) diagrams() [][2]int {
@@ -82,6 +82,33 @@ func (s HandcarState) DiagramMarks() map[string]string {
 		out[markdownBlockKey(d[0], d[1])] = string(b)
 	}
 	return out
+}
+
+// diagramAt is the diagram in the Preview that lines from..to are of, or zeros.
+func (s HandcarState) diagramAt(from, to int) (d [2]int) {
+	if i := slices.IndexFunc(s.diagrams(), func(d [2]int) bool { return from >= d[0] && to <= d[1] }); from > 0 && i >= 0 {
+		d = s.diagrams()[i]
+	}
+	return d
+}
+
+// DiagramOffer is what the box of a new comment on a part offers: the whole
+// diagram instead. It is a tap beside the parts, said in words.
+type DiagramOffer struct{ From, To int }
+
+// DiagramOffer is nil when the box is not for a new comment on a part.
+func (s HandcarState) DiagramOffer() *DiagramOffer {
+	if s.DiagramPicked() == "" || s.EditingCommentID != "" {
+		return nil
+	}
+	d := s.diagramAt(s.SelectionAnchor, s.SelectionEnd)
+	return &DiagramOffer{From: d[0], To: d[1]}
+}
+
+// DiagramWhole reports whether the open box is for all of a diagram.
+func (s HandcarState) DiagramWhole() bool {
+	return s.CommentMode == "" && s.SelectionAnchor > 0 && s.ShowRenderedMarkdown() &&
+		s.diagramAt(s.SelectionAnchor, s.SelectionEnd) == [2]int{s.SelectionAnchor, s.SelectionEnd}
 }
 
 // DiagramPicked is the name of the part being commented on, for the same marks.

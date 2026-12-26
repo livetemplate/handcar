@@ -95,9 +95,11 @@
   {{- else if eq $.CommentMode "text" -}}
     {{if $.EditingCommentID}}Editing comment on {{else}}Comment on {{end}}{{$.SelectionLabel}} · “<span class="selection-snippet">{{$.SelectionText}}</span>”
   {{- else -}}
-    {{if $.ReanchorCommentID}}Re-anchoring comment to {{else if $.EditingCommentID}}Editing comment on {{else}}Comment on {{end}}{{$.SelectionLabel}}
+    {{if $.ReanchorCommentID}}Re-anchoring comment to {{else if $.EditingCommentID}}Editing comment on {{else}}Comment on {{end}}{{if $.DiagramWhole}}the whole diagram · {{end}}{{$.SelectionLabel}}
   {{- end -}}
   </strong>
+  {{- /* a tap on a part of a diagram is a comment on it; one more makes it the diagram's */ -}}
+  {{- with $.DiagramOffer}} <button type="button" class="whole-offer" lvt-on:click="selectBlock" data-from="{{.From}}" data-to="{{.To}}" title="Comment on the diagram, not on this part">Whole diagram</button>{{end}}
   {{- /* the "extend the selection" hint shows ONLY in the code/line view, not the rendered
          markdown/html block view; both have CommentMode=="" and can have SelectionAnchor==
          SelectionEnd (a single-line block), so gate on the view too */ -}}
@@ -134,6 +136,7 @@
       {{- else if eq $.CommentMode "file"}}What's wrong with this file?
       {{- else if eq $.CommentMode "area"}}What's wrong with this region?
       {{- else if $.DiagramPicked}}What's wrong with this part?
+      {{- else if $.DiagramWhole}}What's wrong with this diagram?
       {{- else if eq $.CommentMode "text"}}What's wrong with this text?
       {{- else}}What's wrong with these lines?{{end}}"
       required
