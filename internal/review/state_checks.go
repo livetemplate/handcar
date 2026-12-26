@@ -188,7 +188,12 @@ func (s HandcarState) queuedFindings() map[string]bool {
 
 // queuedFromCheck reports whether c is an open comment queued from a check's
 // finding or a judge's critique: its card shows Queued instead of offering it.
-func (c Comment) queuedFromCheck() bool { return c.Check != "" && !c.Resolved }
+//
+// A section that the agent changed for the reviewer's line, and that still does not
+// say it, has a new finding in the same place: that one can be queued again.
+func (c Comment) queuedFromCheck() bool {
+	return c.Check != "" && !c.Resolved && !(c.Check == OutlineCheckID && c.Processed)
+}
 
 // findingKey identifies a finding by file, span and check ID.
 func findingKey(path string, f checks.Finding, check string) string {

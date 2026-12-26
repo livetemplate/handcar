@@ -19,9 +19,11 @@ func runOutline(args []string) error {
 	fs := flag.NewFlagSet("outline", flag.ContinueOnError)
 	out := fs.String("out", "", "this review's store: the STORE path printed at launch (the reviewed file, or a directory whose .handcar/ holds the review, also work); defaults to the current directory")
 	file := fs.String("file", "", "read the JSON payload from this file, or \"-\" for stdin (the default when omitted)")
+	answers := fs.String("answers", "", "the file is the answer of a reader about this document: whether each section says the reviewer's line (an \"outline-check\" request)")
 	fs.Usage = func() {
 		fmt.Fprint(fs.Output(),
-			"Usage: handcar outline [--out <dir>] [--file <outline.json>]\n\n"+
+			"Usage: handcar outline [--out <dir>] [--file <outline.json>]\n"+
+				"       handcar outline [--out <dir>] --file <answer> --answers <document>\n\n"+
 				"  Say in one line what each section of a Markdown document says. The Outline\n"+
 				"  view shows the lines, and the reviewer edits them to say what the document\n"+
 				"  must say. Reads JSON from --file or stdin: one object, an array, or JSONL.\n\n"+
@@ -32,7 +34,9 @@ func runOutline(args []string) error {
 				"        {\"line\": 9, \"says\": \"What can go wrong.\"}\n"+
 				"      ]\n"+
 				"    }\n\n"+
-				"  Send only the sections that are new or changed: the other lines stay.\n")
+				"  Send only the sections that are new or changed: the other lines stay.\n\n"+
+				"  With --answers, the file is what a new reader said of the reviewer's lines, word\n"+
+				"  for word. The \"outline-check\" request says how to start the reader.\n")
 	}
 	if err := parseInterspersed(fs, args); err != nil {
 		return err
@@ -40,6 +44,9 @@ func runOutline(args []string) error {
 	raw, err := readPayload(*file)
 	if err != nil {
 		return err
+	}
+	if *answers != "" {
+		return saveOutlineAnswer(*out, *answers, string(raw))
 	}
 	docs, err := decodePayload[review.OutlinePayload](raw)
 	if err != nil {
@@ -99,5 +106,21 @@ func runOutline(args []string) error {
 		return fmt.Errorf("save the outline: %w", err)
 	}
 	fmt.Printf("saved %d line%s for %s\n", n, map[bool]string{true: "", false: "s"}[n == 1], strings.Join(files, ", "))
+	return nil
+}
+
+// saveOutlineAnswer keeps what a reader that the agent started said of the
+// reviewer's lines.
+func saveOutlineAnswer(out, doc, answer string) error {
+	dir, err := storeDir(out)
+	if err != nil {
+		return err
+	}
+	name := filepath.ToSlash(filepath.Clean(doc))
+	n, err := review.AnswerOutline(filepath.Join(dir, review.CommentsFileName), name, answer)
+	if err != nil {
+		return fmt.Errorf("the answer cannot be used: %w", err)
+	}
+	fmt.Printf("saved what the reader said of %d line%s in %s\n", n, map[bool]string{true: "", false: "s"}[n == 1], name)
 	return nil
 }

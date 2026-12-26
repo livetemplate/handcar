@@ -3923,6 +3923,13 @@ main.viewer > .quiz { min-height: 100%; display: flex; flex-direction: column; }
 /* What handcar says about a section is not text of the document (.since-note). */
 .outline-row [data-note]::before { content: attr(data-note); }
 .outline-lead.is-none { color: var(--text-muted); font-style: italic; }
+/* Whether a section says the reviewer's line (review/outlinecheck.go). */
+.outline-mark { padding: 0 .4rem; border: 1px solid; border-radius: 999px; white-space: nowrap; }
+.outline-mark.is-yes { color: var(--pr-add); background: var(--pr-add-bg); }
+.outline-mark.is-no { color: var(--pr-del); background: var(--pr-del-bg); }
+.md-view button.outline-row:not(#_):has(.outline-why) { flex-wrap: wrap; row-gap: .1rem; }
+.outline-row:has(.outline-why) .outline-lead { flex: 1 1 0; min-width: 12rem; }
+.outline-why { flex: 1 0 100%; color: var(--text-muted); font-size: .82rem; }
 /* The bar above the Outline, and the reviewer's outline to edit. */
 .outline-bar { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem .6rem; max-width: 60rem; margin: .8rem auto 0; padding: .6rem .9rem; border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent); border-radius: var(--radius-sm); font-size: .88rem; }
 .outline-bar-text { flex: 1 1 14rem; }
@@ -3960,6 +3967,9 @@ main.viewer > .quiz { min-height: 100%; display: flex; flex-direction: column; }
 .outline-size { flex: none; color: var(--text-muted); font-size: .75rem; font-variant-numeric: tabular-nums; }
 @media (max-width: 899px) {
   .md-view button.outline-row:not(#_) { flex-direction: column; gap: 0; min-height: 44px; }
+  .md-view button.outline-row:not(#_):has(.outline-why) { flex-wrap: nowrap; }
+  .outline-row:has(.outline-why) .outline-lead { flex: 1 1 auto; }
+  .outline-why { flex: none; }
   .md-view.is-outline .md-block { margin-bottom: .4rem; }
   .md-view.is-outline .md-block:has(> .md-rendered h3) { margin-left: .8rem; }
   .md-view.is-outline .md-block:has(> .md-rendered :is(h4, h5, h6)) { margin-left: 1.6rem; }

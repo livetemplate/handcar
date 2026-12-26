@@ -322,7 +322,7 @@ func TestRestructure_RequestSaysEachChange(t *testing.T) {
 	// All done. The next edit starts from the document.
 	writePlan(t, c, "# Plan\n\nWe move email to a queue.\n\n## What can go wrong\n\nThe queue fills up.\n\n## Design\n\nWorkers take one job. One server.\n")
 	st = agentDone(t, c, st)
-	if b := st.OutlineBar(); b == nil || b.Again || b.Text != "The headings match your outline." {
+	if b := st.OutlineBar(); b == nil || b.Again || !b.Check || b.Text != "The headings match your outline. 1 of your lines is not compared with this text." {
 		t.Errorf("when it matches: %+v", b)
 	}
 	st, err = c.EditOutline(st, nil)
@@ -621,6 +621,7 @@ func TestOutlineEdit_AfterSending(t *testing.T) {
 		return st
 	}
 	const matches = "The headings match your outline."
+	const oneLine = matches + " 1 of your lines is not compared with this text."
 
 	t.Run("numbered again", func(t *testing.T) {
 		c, st := start(t, "# P\n\n## Phase 1\n\n### Audit\n\na\n\n## Phase 2\n\n### Build\n\nb\n\n## Phase 3\n\n### Ship\n\ns\n")
@@ -639,7 +640,7 @@ func TestOutlineEdit_AfterSending(t *testing.T) {
 		}
 		st = act(t, st, c.SetOutlineItem, "New section", map[string]any{"h": "Keys", "s": "All keys."})
 		st = does(t, c, send(t, c, st), "# P\n\n## Editing\n\ne\n\n### Keys\n\nOld keys. And one more.\n\n## Costs\n\nc\n\n## Keys\n\nAll keys.\n")
-		bar(t, st, matches)
+		bar(t, st, oneLine)
 	})
 	t.Run("headings with reference links", func(t *testing.T) {
 		const log = "# Changes\n\n## [Unreleased]\n\nu\n\n## [1.2.0] - 2026-01-01\n\nx\n\n[1.2.0]: http://a.example/2\n[Unreleased]: http://a.example/u\n"
@@ -743,7 +744,7 @@ func TestOutlineEdit_AfterSending(t *testing.T) {
 		if st, err = c.selectFile(st, "plan.md"); err != nil {
 			t.Fatal(err)
 		}
-		bar(t, st, matches)
+		bar(t, st, oneLine)
 		if n := edit(t, c, st).OutlineEditView().Changed; n != 0 {
 			t.Errorf("%d changes are left", n)
 		}

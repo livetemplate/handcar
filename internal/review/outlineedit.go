@@ -65,6 +65,10 @@ type OutlineItem struct {
 	Heading string `json:"heading"` // as it is written, with its Markdown
 	Level   int    `json:"level"`
 	Says    string `json:"says,omitempty"` // "" for no line of the reviewer's
+	// Wants is the line that the reviewer last sent. It stays when the document
+	// matches, and each later text of the section is compared with it
+	// (outlinecheck.go).
+	Wants string `json:"wants,omitempty"`
 	// Rewritten: the line is a change that the document does not hold yet.
 	Rewritten bool   `json:"rewritten,omitempty"`
 	Cut       bool   `json:"cut,omitempty"`
@@ -173,6 +177,7 @@ func (e *OutlineEdit) packKnown() {
 
 // applyOutlineEdit reads the reviewer's outline of the open document.
 func (c *HandcarController) applyOutlineEdit(state *HandcarState) {
+	defer c.applyOutlineCheck(state)
 	state.OutlineEditSeen = statusFingerprint(outlineEditsPath(c.CSVPath))
 	state.OutlineEdit, state.OutlineBehind = nil, false
 	state.OutlineQueued, state.OutlineDone = false, false
@@ -494,7 +499,7 @@ func syncItems(items []OutlineItem, doc outlineDoc, sent bool) []OutlineItem {
 				with[to] = append(with[to], plainHeading(it.Source, doc.links))
 			}
 			continue
-		case !sent && !it.Lost && !it.Rewritten && it.Heading == it.Source:
+		case !sent && !it.Lost && !it.Rewritten && it.Heading == it.Source && it.Wants == "":
 			continue
 		default:
 			it.Lost = true
@@ -736,27 +741,34 @@ func (s HandcarState) outlinePending() bool {
 	return s.OutlineQueued
 }
 
-// readOutlineRequest reads what became of the request that has the outline. The
-// file is asked, not the tab: a tab does not get a comment that another one added
-// until it loads again.
+// readOutlineRequest reads what became of the request that has the outline.
 func (c *HandcarController) readOutlineRequest(state *HandcarState) {
+	state.OutlineDone, state.OutlineQueued = c.outlineRequest(state.OutlineEdit.Request)
+}
+
+// outlineRequest reports whether the agent marked a request done, and whether it
+// still has it. The file is asked, not a tab: a tab does not get a comment that
+// another one added until it loads again.
+func (c *HandcarController) outlineRequest(id string) (done, queued bool) {
 	all := c.loadCommentsFromDisk()
-	i := slices.IndexFunc(all, func(cm Comment) bool { return cm.ID == state.OutlineEdit.Request })
+	i := slices.IndexFunc(all, func(cm Comment) bool { return cm.ID == id })
 	if i < 0 {
-		return
+		return false, false
 	}
 	one := all[i : i+1]
 	applyProcessedMarks(one, c.CSVPath)
-	state.OutlineDone = one[0].Processed
-	state.OutlineQueued = !one[0].Processed && !one[0].Resolved
+	return one[0].Processed, !one[0].Processed && !one[0].Resolved
 }
 
-// shownLine is the line of an item: the reviewer's when it is a change, else
-// what the agent says now, else the reviewer's earlier one, else the first
+// shownLine is the line of an item: the reviewer's when it is a change or was sent,
+// else what the agent says now, else the reviewer's earlier one, else the first
 // sentence.
 func (s HandcarState) shownLine(it OutlineItem, leads map[int]string) (line string, stale bool) {
 	if it.Rewritten || !it.inDoc() {
-		return it.Says, false
+		return cmp.Or(it.Says, it.Wants), false
+	}
+	if it.Wants != "" {
+		return it.Wants, false
 	}
 	said, ok := s.OutlineSaid[it.Was.from]
 	if ok && !said.Stale {
@@ -830,6 +842,7 @@ type OutlineBar struct {
 	Write bool     // offer to ask for the lines
 	Edit  bool
 	Again bool // offer to send the outline again
+	Check bool // offer to have the lines compared now
 }
 
 // maxOutlineNotes bounds what the bar lists of a document that does not match.
@@ -843,7 +856,8 @@ func (s HandcarState) OutlineBar() *OutlineBar {
 	if !s.mayOutline() || !s.ShowRenderedMarkdown() || s.ShowEdit() || s.ShowOutlineEdit() || (!s.ShowOutline() && (!sent || s.CanOutline())) {
 		return nil
 	}
-	b := &OutlineBar{Edit: s.CanOutline()}
+	lines := s.OutlineCheck
+	b := &OutlineBar{Edit: s.CanOutline(), Check: lines != nil && lines.canRun()}
 	if sent {
 		if s.outlinePending() {
 			return &OutlineBar{Text: "Your agent is changing the document to match your outline."}
@@ -867,6 +881,11 @@ func (s HandcarState) OutlineBar() *OutlineBar {
 	switch {
 	case s.OutlineEdit != nil && s.OutlineEdit.Matched != 0 && s.OutlineEdit.Matched == newOutlineDoc(s.CurrentDiff).hash():
 		b.Text = "The headings match your outline."
+		if lines != nil && lines.text() != "" {
+			b.Text += " " + lines.text()
+		}
+	case lines != nil && lines.text() != "":
+		b.Text = lines.text()
 	case need == 0:
 		b.Text = "Edit the outline, and your agent changes the document to match."
 	case len(s.OutlineSaid) == 0:
@@ -1059,10 +1078,18 @@ func (c *HandcarController) StopOutline(state HandcarState, ctx *livetemplate.Co
 	return state, err
 }
 
-// ResetOutline forgets every change of the outline.
+// ResetOutline forgets every change of the outline. The lines that were sent stay.
 func (c *HandcarController) ResetOutline(state HandcarState, ctx *livetemplate.Context) (HandcarState, error) {
 	return c.changeOutline(state, ctx, func(e *OutlineEdit) bool {
-		e.Items = nil
+		var kept []OutlineItem
+		for _, it := range e.Items {
+			if it.Was != nil && it.Wants != "" {
+				kept = append(kept, OutlineItem{ID: it.ID, Was: it.Was, At: it.At, Source: it.Source, Text: it.Text,
+					Heading: it.Source, Level: it.Was.Level, Says: it.Wants, Wants: it.Wants, Lost: it.Lost})
+			}
+		}
+		slices.SortStableFunc(kept, func(a, b OutlineItem) int { return a.At - b.At })
+		e.Items = syncItems(kept, newOutlineDoc(state.CurrentDiff), false)
 		e.Gen++
 		return true
 	})
@@ -1131,19 +1158,24 @@ func (s HandcarState) takeFields(e *OutlineEdit, ctx *livetemplate.Context) bool
 		if line, ok := typedField(ctx, "s-"+tag+it.ID, 2*maxSays); ok {
 			shown, _ := s.shownLine(*it, leads)
 			plain := *it
-			plain.Says, plain.Rewritten = "", false
+			plain.Says, plain.Rewritten, plain.Wants = "", false, ""
 			now, _ := s.shownLine(plain, leads)
 			switch {
 			case line == normLine(shown): // as the page has it
 			case !it.inDoc():
 				it.Says, it.Rewritten = line, it.Lost && line != ""
+				if line == "" {
+					it.Wants = ""
+				}
 			case line == "" || line == normLine(now):
-				it.Says, it.Rewritten = "", false
+				it.Says, it.Rewritten, it.Wants = "", false, ""
+			case line == it.Wants:
+				it.Says, it.Rewritten = line, false
 			default:
 				it.Says, it.Rewritten = line, true
 			}
 		}
-		changed = changed || it.Heading != before.Heading || it.Says != before.Says || it.Rewritten != before.Rewritten
+		changed = changed || it.Heading != before.Heading || it.Says != before.Says || it.Rewritten != before.Rewritten || it.Wants != before.Wants
 	}
 	return changed
 }
@@ -1257,6 +1289,7 @@ func (c *HandcarController) SendOutline(state HandcarState, ctx *livetemplate.Co
 		if e.SentAt == "" {
 			if request.Body = restructureBody(state, e.Items); request.Body != "" {
 				e.Body, e.Text = request.Body, doc.hash()
+				e.keepLines(true)
 			}
 		} else if notes := matchOutline(e, doc).notes; len(notes) > 0 {
 			request.Body = c.againBody(e.Body, notes)
@@ -1281,7 +1314,20 @@ func (c *HandcarController) SendOutline(state HandcarState, ctx *livetemplate.Co
 		}))
 	}
 	state.OutlineEditing = false
+	c.reapplyChecks(&state)
 	return state, nil
+}
+
+// keepLines makes the lines that the reviewer wrote those to check. added: also
+// those of the sections that are to be added.
+func (e *OutlineEdit) keepLines(added bool) {
+	roots := outRoots(e.Items)
+	for i := range e.Items {
+		it := &e.Items[i]
+		if roots[i] < 0 && it.Says != "" && (it.Rewritten || (added && it.Was == nil)) {
+			it.Wants = it.Says
+		}
+	}
 }
 
 // againBody is a request that was not done in full.

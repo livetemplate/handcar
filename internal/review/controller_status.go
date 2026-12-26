@@ -56,7 +56,8 @@ func signalFingerprint(statusFP string, c *HandcarController) string {
 		statusFingerprint(JudgmentsPath(c.CSVPath)) + "|" +
 		statusFingerprint(WithdrawnPath(c.CSVPath)) + "|" +
 		statusFingerprint(AddedPath(c.CSVPath)) + "|" +
-		c.outlineSeen()
+		c.outlineSeen() + "|" +
+		statusFingerprint(outlineChecksPath(c.CSVPath))
 }
 
 // agentFileSeen is the fingerprint an agent item file is reloaded on: its own
@@ -350,6 +351,10 @@ func (c *HandcarController) LLMStatusChanged(state HandcarState, ctx *livetempla
 		c.applyOutlineEdit(&state) // also when the agent is done: the text can be new
 		c.settleOutline(&state)
 	}
+	// ...and when a reader compared the reviewer's lines with a document.
+	if statusFingerprint(outlineChecksPath(c.CSVPath)) != state.OutlineChecksSeen {
+		c.reapplyChecks(&state)
+	}
 	// ...and on a judgments.jsonl change (M2): re-apply checks so a fresh judge
 	// verdict replaces "not run" / the waiting state with no reload. Gated on that
 	// file's fingerprint: the watcher fans out for every agent signal, and most
@@ -596,6 +601,9 @@ func (c *HandcarController) WatchLLMStatus(stop <-chan struct{}, poll time.Durat
 				c.maybeAutoLearn()
 			}
 			wasIdle = idle
+			// An agent that says "working" to the end is done when it waits for more.
+			busy := cur.State == LLMStateWorking && !pres.Attached
+			c.outlineTick(!busy && !c.agentHasTurn() && (!editsPending || cur.State == LLMStateWorking), signalChanged)
 			prevState = cur.State
 
 			// #209: drain a new import here, once per server (no tab needed), then

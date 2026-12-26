@@ -225,8 +225,9 @@ var requestSummaries = map[string]string{
 	csv.RequestExplain:    "Asked your agent to walk you through the whole change",
 	csv.RequestExtraction: "Asked your agent to read past reviews",
 
-	csv.RequestOutline:     "Asked your agent for one line on each section",
-	csv.RequestRestructure: "Asked your agent to make this document match your outline",
+	csv.RequestOutline:      "Asked your agent for one line on each section",
+	csv.RequestRestructure:  "Asked your agent to make this document match your outline",
+	csv.RequestOutlineCheck: "Asked your agent to have your lines compared with this document",
 }
 
 // RequestSummary is the one line a request comment shows, with its prompt

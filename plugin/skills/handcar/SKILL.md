@@ -823,7 +823,7 @@ for the document in the same folder: a configuration, a script, an example.
 ## The reviewer's outline (`handcar outline`, #353)
 
 The Outline view shows a Markdown document as its headings, with one line for each: what
-the section says. The reviewer edits that outline to say what the document must say. Two
+the section says. The reviewer edits that outline to say what the document must say. Three
 requests come from it, each a `kind=file` comment with everything in its body.
 
 **`"request":"outline"`** asks for the lines. Read the sections that it names, and send one
@@ -864,6 +864,15 @@ document before you edit: the line numbers are those from before your first chan
 8. Send new lines with `handcar outline` for the sections whose text changed. Where the
    reviewer wrote the line and it is true, send theirs. Then `done` the request and
    `reply` with what you did.
+
+handcar then has a new reader compare each section with the reviewer's line. A section that
+does not say it can come back as a comment with `"check":"your-outline"`: "“Risks” must
+say: …". Change that section so that it makes the point, and keep its other facts.
+
+**`"request":"outline-check"`** comes when handcar can start no reader itself. Start a new
+agent that has not seen the work, with the question file that the body names and nothing
+else. Save its answer word for word, and send it with the command in the body. Never answer
+yourself: you know what the text was meant to say. Then `done` the request.
 
 ## Walkthroughs (`handcar explain`, #115)
 

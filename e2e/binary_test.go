@@ -78,9 +78,11 @@ func TestMain(m *testing.M) {
 	os.Setenv("HANDCAR_HOME", filepath.Join(lib, "agent-home"))   // never write the real ~/.claude, ~/.agents
 	// No server starts the real Claude Code to read a draft.
 	reader := filepath.Join(root, "claude")
-	if err := os.WriteFile(reader, []byte("#!/bin/sh\n"+execruntest.ClearReader+"exit 1\n"), 0o755); err == nil {
-		os.Setenv("HANDCAR_EXEC_CLAUDE", reader)
+	if err := os.WriteFile(reader, []byte("#!/bin/sh\n"+execruntest.ClearReader+"exit 1\n"), 0o755); err != nil {
+		fmt.Fprintln(os.Stderr, "e2e: no reader for the tests, and they must not start the real one:", err)
+		os.Exit(1)
 	}
+	os.Setenv("HANDCAR_EXEC_CLAUDE", reader)
 	code := m.Run()
 	done()
 	os.Exit(code)
