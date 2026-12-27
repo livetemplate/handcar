@@ -397,10 +397,15 @@ func TestWriter_BulkChangeIsUnknown(t *testing.T) {
 // oneWrite writes the files names after the watcher has ticked ticks times, and
 // fails if that starts the reviewer's hold. The watcher can look between two of
 // the files: it then sees two small saves, which are a reviewer's. Writing right
-// after a tick makes that rare, but a slow machine still does it, so only a hold
-// in every try is a failure.
+// after a tick, with a watcher that looks seldom, makes that rare, but a slow machine
+// still does it, so only a hold in every try is a failure.
 func oneWrite(t *testing.T, extra []string, ticks int, names ...string) {
 	t.Helper()
+	// To write over a file can take some milliseconds on a busy disk. The four files
+	// then took longer than a tick of 10 ms, in every try.
+	old := watcherPoll
+	watcherPoll = 100 * time.Millisecond
+	t.Cleanup(func() { watcherPoll = old })
 	const tries = 5
 	for range tries {
 		h := newSettleHarness(t, time.Hour, extra...)
