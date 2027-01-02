@@ -326,24 +326,34 @@ func sentence(s string) string {
 // placeQuote is where a quote stands in the lines from..to, whatever the space
 // between its words, or the heading on line from when it is not there.
 func placeQuote(quote string, lines []string, from, to int) checks.Finding {
-	words := strings.Fields(quote)
-	if len(words) > 0 {
-		for i, w := range words {
-			words[i] = regexp.QuoteMeta(w)
-		}
-		text := strings.Join(lines[from-1:to], "\n")
-		if at := regexp.MustCompile(strings.Join(words, `[\s\p{Z}]+`)).FindStringIndex(text); at != nil {
-			spot := func(n int) (line, col int) {
-				before := text[:n]
-				return from + strings.Count(before, "\n"), utf8.RuneCountInString(before[strings.LastIndex(before, "\n")+1:])
-			}
-			var f checks.Finding
-			f.Line, f.FromCol = spot(at[0])
-			f.EndLine, f.ToCol = spot(at[1])
-			return f
-		}
+	if at := quotePlaces(quote, lines, from, to, 1); len(at) > 0 {
+		return at[0]
 	}
 	return checks.Finding{Line: from, EndLine: from}
+}
+
+// quotePlaces is the places of a quote in the lines from to to, at most n.
+func quotePlaces(quote string, lines []string, from, to, n int) []checks.Finding {
+	words := strings.Fields(quote)
+	if len(words) == 0 {
+		return nil
+	}
+	for i, w := range words {
+		words[i] = regexp.QuoteMeta(w)
+	}
+	text := strings.Join(lines[from-1:to], "\n")
+	spot := func(n int) (line, col int) {
+		before := text[:n]
+		return from + strings.Count(before, "\n"), utf8.RuneCountInString(before[strings.LastIndex(before, "\n")+1:])
+	}
+	var out []checks.Finding
+	for _, at := range regexp.MustCompile(strings.Join(words, `[\s\p{Z}]+`)).FindAllStringIndex(text, n) {
+		var f checks.Finding
+		f.Line, f.FromCol = spot(at[0])
+		f.EndLine, f.ToCol = spot(at[1])
+		out = append(out, f)
+	}
+	return out
 }
 
 // applyOutlineCheck reads what is known of the lines of the document on screen.

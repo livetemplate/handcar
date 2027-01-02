@@ -6,8 +6,10 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/livetemplate/handcar/csv"
 	"github.com/livetemplate/handcar/internal/checks"
@@ -306,7 +308,14 @@ func TestClaims_AgentStartsTheReader(t *testing.T) {
 	if n, err := AnswerClaims(c.CSVPath, "plan.md", claimsDoc, claimsAnswer(string(task))); err != nil || n != 3 {
 		t.Fatalf("%d claims, %v", n, err)
 	}
-	st = agentDone(t, c, st)
+	// The agent sent the answer and did not mark the request done yet.
+	late := remount(t, c, st)
+	writePlan(t, c, claimsDoc+"\nLate.\n")
+	if late, err = c.ListClaims(remount(t, c, late), regionCtx("x", nil)); err != nil || !late.ClaimsPanel().Asked {
+		t.Errorf("the button does nothing: %v, %q", err, late.ClaimsPanel().Text())
+	}
+	writePlan(t, c, claimsDoc)
+	st = agentDone(t, c, late)
 	if v := st.ClaimsPanel(); v.Count() != 3 || v.CanList() || !strings.Contains(v.Text(), "Your agent started the reader.") {
 		t.Errorf("%q", v.Text())
 	}
@@ -315,10 +324,10 @@ func TestClaims_AgentStartsTheReader(t *testing.T) {
 	}
 	// Nothing runs by itself: each new text needs a press.
 	st = edited(t, c, st, claimsDoc+"\nMore.\n")
-	if v := st.ClaimsPanel(); len(st.Comments) != 1 || v.ListLabel() != "Read it again" || !v.CanList() {
+	if v := st.ClaimsPanel(); len(st.Comments) != 2 || v.ListLabel() != "Read it again" || !v.CanList() {
 		t.Errorf("after a change: %d comments, %q", len(st.Comments), v.ListLabel())
 	}
-	if press(); len(st.Comments) != 2 {
+	if press(); len(st.Comments) != 3 {
 		t.Error("a press does not ask again")
 	}
 }
@@ -350,46 +359,102 @@ func TestClaims_Sentence(t *testing.T) {
 		"holds 500 mails": "The queue holds 500 mails, **and more.**", "It is fast.": "It is fast.", "5 s": "| a | 5 s |",
 		"Two 6": "Two 6.", "We use": "We use a queue.", "A": "# A",
 	} {
-		at, _ := placeClaim(quote, doc)
-		if got := sentenceAt(doc, at); got != want {
+		_, got, _ := placeClaim(quote, doc, func(string) bool { return true })
+		if got != want {
 			t.Errorf("%q is in %q, want %q", quote, got, want)
 		}
 	}
 }
 
-// The next reader takes other words, or lists the claims in another order: each claim
-// keeps its name, and no other claim gets it.
+// The next readers take other words, list the claims in another order, or miss one:
+// each claim keeps its name, and no other claim gets it.
 func TestClaims_NamesFromOneReadingToTheNext(t *testing.T) {
-	lines := []string{"It fell from 40 to 9 dollars. The queue is the fastest one and no customer ever lost a mail."}
-	read := func(old []savedClaim, quotes ...string) []savedClaim {
-		t.Helper()
-		var rows []savedClaim
-		for _, q := range quotes {
-			at, ok := placeClaim(q, lines)
-			if !ok {
-				t.Fatalf("%q is not there", q)
+	const first, second = "Customers pay 40 dollars a month for the storage.", "The price fell to 9 dollars and the queue is the fastest."
+	type reading struct {
+		text, quotes string // the quotes of the list, each with the name that it must get
+	}
+	for name, steps := range map[string][]reading{
+		"other words, another order": {
+			{"", "a: Customers pay 40 dollars | b: 40 dollars a month for the storage"},
+			{"", "b: pay 40 dollars a month for the storage | a: Customers pay 40"},
+		},
+		"a reading misses it": {
+			{"", "a: Customers pay 40 dollars"},
+			{"", "b: queue is the fastest"},
+			{"", "a: pay 40 dollars a | b: the queue is the fastest"},
+		},
+		"one wide quote, then two": {
+			{"", "a: price fell to 9 dollars"},
+			{"", "a: The price fell to 9 dollars and the queue is the fastest"},
+			{"", "b: the queue is the fastest | a: The price fell to 9 dollars"},
+		},
+		"the same words in an earlier sentence": {
+			{"", "a: pay 40 dollars"},
+			{"Some say you pay 40 dollars in Spain. ", "a: pay 40 dollars a month | b: you pay 40 dollars in"},
+			{"Some say you pay 40 dollars in Spain. ", "a: pay 40 dollars"},
+		},
+		"another number in the quote": {
+			{"It fell from 40 to 9 dollars. ", "a: to 9 dollars"},
+			{"It fell from 40 to 9 dollars. ", "a: fell from 40 to 9 dollars"},
+		},
+	} {
+		var names []claimName
+		is := map[string]string{}
+		for n, r := range steps {
+			var rows []savedClaim
+			var want []string
+			for _, q := range strings.Split(r.quotes, " | ") {
+				key, quote, _ := strings.Cut(q, ": ")
+				rows, want = append(rows, savedClaim{Claim: plain.Claim{Quote: quote, Problems: []string{plain.NoSource}}}), append(want, key)
 			}
-			rows = append(rows, savedClaim{Claim: plain.Claim{Quote: q, Problems: []string{plain.NoSource}}, In: sentenceHash(lines, at)})
+			names = nameClaims(rows, names, []string{r.text + first + " " + second})
+			for i, row := range rows {
+				if old := is[want[i]]; old != "" && old != row.ID {
+					t.Errorf("%s, reading %d: %q lost its name", name, n+1, row.Quote)
+				}
+				for key, id := range is {
+					if id == row.ID && key != want[i] {
+						t.Errorf("%s, reading %d: %q has the name of %s", name, n+1, row.Quote, key)
+					}
+				}
+				is[want[i]] = row.ID
+			}
 		}
-		nameClaims(rows, old, lines)
-		return rows
 	}
-	first := read(nil, "to 9 dollars", "is the fastest one", "no customer ever lost a mail")
-	next := read(first, "customer ever lost a mail", "The queue is the fastest one", "fell from 40 to 9 dollars")
-	if next[0].ID != first[2].ID || next[1].ID != first[1].ID || next[2].ID != first[0].ID {
-		t.Errorf("first %+v\nnext %+v", first, next)
+	named := func(text string, names []claimName, problem string) (string, []claimName) {
+		rows := []savedClaim{{Claim: plain.Claim{Quote: "pay 40 dollars", Problems: []string{problem}}}}
+		names = nameClaims(rows, names, []string{text})
+		return rows[0].In + rows[0].ID, names
 	}
-	if alone := read(first[:2], "no customer ever lost a mail"); alone[0].ID == first[0].ID || alone[0].ID == first[1].ID {
-		t.Error("a new claim has the name of another one")
-	}
-	bad := []savedClaim{first[0]}
-	bad[0].ID, bad[0].Problems = "", []string{plain.Disagrees}
-	if nameClaims(bad, first, lines); bad[0].ID == first[0].ID {
+	was, names := named(first, nil, plain.NoSource)
+	if now, _ := named(first, names, plain.Disagrees); now == was {
 		t.Error("a place that disagrees is hidden with the missing source")
 	}
-	lines[0] = strings.Replace(lines[0], "ever lost", "has ever lost", 1)
-	if changed := read(first, "has ever lost a mail"); changed[0].ID == first[2].ID {
+	if now, _ := named(strings.Replace(first, "a month", "a year", 1), names, plain.NoSource); now == was {
 		t.Error("the sentence changed, and the claim keeps its name")
+	}
+}
+
+// Many claims in one sentence that never ends.
+func TestClaims_NamesOfALongList(t *testing.T) {
+	var rows []savedClaim
+	var text strings.Builder
+	for i := range 500 {
+		q := fmt.Sprintf("part %d has %d mails", i, i*7)
+		text.WriteString(q + " and ")
+		rows = append(rows, savedClaim{Claim: plain.Claim{Quote: q}})
+	}
+	names := nameClaims(rows, nil, []string{text.String()})
+	slices.Reverse(rows)
+	for i := range rows {
+		rows[i].ID = ""
+	}
+	at := time.Now()
+	if got := nameClaims(rows, names, []string{text.String()}); len(got) != 500 {
+		t.Errorf("%d names", len(got))
+	}
+	if took := time.Since(at); took > 10*time.Second {
+		t.Errorf("it took %s", took)
 	}
 }
 
@@ -513,8 +578,8 @@ func TestClaims_BoxIsForAClaim(t *testing.T) {
 
 func TestClaims_TextThatIsNotUTF8(t *testing.T) {
 	doc := []string{strings.Repeat("\xff", 40) + " \xc3\xa9. It has 5 parts\xff"}
-	at, ok := placeClaim("has 5 parts", doc)
-	if got := sentenceAt(doc, at); !ok || got != "It has 5 parts\xff" {
+	_, got, ok := placeClaim("has 5 parts", doc, func(string) bool { return true })
+	if !ok || got != "It has 5 parts\xff" {
 		t.Errorf("%v %q", ok, got)
 	}
 }

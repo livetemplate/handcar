@@ -41,8 +41,9 @@ type ClaimList struct {
 	At   string       `json:"at,omitempty"`
 	Rows []savedClaim `json:"rows,omitempty"`
 	// Missed is the lines with a number that the reader said nothing about.
-	Missed []int  `json:"missed,omitempty"`
-	Ask    string `json:"ask,omitempty"` // the question that the agent has
+	Missed []int       `json:"missed,omitempty"`
+	Names  []claimName `json:"names,omitempty"`
+	Ask    string      `json:"ask,omitempty"` // the question that the agent has
 }
 
 // savedClaim is a claim, and the sentence that it was in when the text was read.
@@ -82,24 +83,37 @@ func saveClaims(csvPath, file, hash, by, doc, answer string) (int, error) {
 	lines := splitLines(strings.ReplaceAll(doc, "\r\n", "\n"))
 	rows := make([]savedClaim, 0, len(claims))
 	for _, cl := range claims {
-		at, _ := placeClaim(cl.Quote, lines)
-		rows = append(rows, savedClaim{Claim: cl, In: sentenceHash(lines, at)})
+		rows = append(rows, savedClaim{Claim: cl})
 	}
 	return len(rows), editClaims(csvPath, file, func(l *ClaimList) {
-		nameClaims(rows, l.Rows, lines)
+		l.Names = nameClaims(rows, l.Names, lines)
 		l.Read, l.By, l.At, l.Rows, l.Missed = hash, by, time.Now().UTC().Format(time.RFC3339), rows, missed
 	})
 }
 
-// placeClaim finds the words of a claim. ok is false when they are not there.
-func placeClaim(quote string, lines []string) (f checks.Finding, ok bool) {
-	if quote == "" || len(lines) == 0 {
-		return f, false
+// placeClaim finds the words of a claim. They can stand in the document more than
+// once: the place whose sentence is one of want is the better one. ok is false when
+// they are not there.
+func placeClaim(quote string, lines []string, want func(sentence string) bool) (at checks.Finding, sentence string, ok bool) {
+	for i, f := range claimPlaces(quote, lines) {
+		s := sentenceAt(lines, f)
+		wanted := want(sentenceHash(s))
+		if i == 0 || wanted {
+			at, sentence, ok = f, s, true
+		}
+		if wanted {
+			break
+		}
 	}
-	if f = placeQuote(quote, lines, 1, len(lines)); f.ToCol == 0 {
-		return checks.Finding{}, false
+	return at, sentence, ok
+}
+
+// claimPlaces is the first places of a claim's words.
+func claimPlaces(quote string, lines []string) []checks.Finding {
+	if len(lines) == 0 {
+		return nil
 	}
-	return f, true
+	return quotePlaces(quote, lines, 1, len(lines), 20)
 }
 
 var (
@@ -150,45 +164,87 @@ func sentenceAt(lines []string, at checks.Finding) string {
 	return normLine(block[from:to])
 }
 
-func sentenceHash(lines []string, at checks.Finding) string {
-	if at.Line == 0 {
-		return ""
-	}
-	return fmt.Sprintf("%08x", hash32(sentenceAt(lines, at)))
+func sentenceHash(sentence string) string { return fmt.Sprintf("%08x", hash32(sentence)) }
+
+// claimName is a name that a claim got, and the words that it got it for: a part of a
+// sentence. The list keeps it also when a reading misses the claim.
+type claimName struct {
+	ID        string `json:"id"`
+	In        string `json:"in"` // the sentence, a hash
+	From      int    `json:"from"`
+	To        int    `json:"to"`
+	Disagrees bool   `json:"disagrees,omitempty"`
 }
 
-// nameClaims names the claims of a new list. One that was in the old list keeps its
-// name: the sentence is the same, and the words that the two readers took overlap. A
-// place that disagrees is news, also where the reviewer ignored that no source is
-// named.
-func nameClaims(rows, old []savedClaim, lines []string) {
-	disagrees := func(c savedClaim) bool { return slices.Contains(c.Problems, plain.Disagrees) }
-	taken := map[string]bool{}
-	take := func(same func(a, b savedClaim) bool) {
-		for i := range rows {
-			for _, o := range old {
-				if rows[i].ID == "" && !taken[o.ID] && o.In == rows[i].In && disagrees(o) == disagrees(rows[i]) && same(rows[i], o) {
-					rows[i].ID, taken[o.ID] = o.ID, true
+// maxClaimNames bounds the names that are kept; the oldest go first.
+const maxClaimNames = 4 * 500
+
+// nameClaims names the claims of a new list, and returns the names with the new ones.
+// A claim gets the name that fits its words best, in a sentence that is the same. A
+// third of the longer of the two must be common: a wider quote is the same claim, and
+// one more word in common is not. A place that disagrees is news, also where the
+// reviewer ignored that no source is named.
+func nameClaims(rows []savedClaim, names []claimName, lines []string) []claimName {
+	in, used := map[string][]int{}, map[string]bool{}
+	for i, n := range names {
+		in[n.In] = append(in[n.In], i)
+		used[n.ID] = true
+	}
+	type fit struct {
+		row, name int
+		share     float64
+	}
+	var fits []fit
+	spots := make([]claimName, len(rows))
+	for i := range rows {
+		quote := normLine(rows[i].Quote)
+		best, found := 0.0, false
+		var here []fit
+		for _, at := range claimPlaces(rows[i].Quote, lines) {
+			sentence := sentenceAt(lines, at)
+			from := max(0, strings.Index(sentence, quote))
+			s := claimName{In: sentenceHash(sentence), From: from, To: from + len(quote), Disagrees: slices.Contains(rows[i].Problems, plain.Disagrees)}
+			if !found {
+				spots[i], found = s, true
+			}
+			for _, j := range in[s.In] {
+				n := names[j]
+				common := min(s.To, n.To) - max(s.From, n.From)
+				longer := max(s.To-s.From, n.To-n.From)
+				if n.Disagrees != s.Disagrees || common <= 0 || 3*common < longer {
+					continue
+				}
+				share := float64(common) / float64(longer)
+				if s.In != spots[i].In && share > best || best == 0 {
+					here, spots[i] = nil, s // the words stand in more sentences: this one is the better
+				}
+				if s.In == spots[i].In {
+					here, best = append(here, fit{i, j, share}), max(best, share)
 				}
 			}
 		}
+		rows[i].In = spots[i].In
+		fits = append(fits, here...)
 	}
-	take(func(a, b savedClaim) bool { return normLine(a.Quote) == normLine(b.Quote) })
-	take(func(a, b savedClaim) bool {
-		x, okX := placeClaim(a.Quote, lines)
-		y, okY := placeClaim(b.Quote, lines)
-		return okX && okY && before(x.Line, x.FromCol, y.EndLine, y.ToCol) && before(y.Line, y.FromCol, x.EndLine, x.ToCol)
-	})
+	slices.SortStableFunc(fits, func(a, b fit) int { return cmp.Compare(b.share, a.share) })
+	taken := map[int]bool{}
+	for _, f := range fits {
+		if rows[f.row].ID == "" && !taken[f.name] {
+			rows[f.row].ID, taken[f.name] = names[f.name].ID, true
+		}
+	}
+	names = slices.Clone(names)
 	for i := range rows {
 		for n := 0; rows[i].ID == ""; n++ {
-			if id := fmt.Sprintf("%08x", hash32(fmt.Sprint(rows[i].In, normLine(rows[i].Quote), disagrees(rows[i]), n))); !taken[id] {
-				rows[i].ID, taken[id] = id, true
+			if id := fmt.Sprintf("%08x", hash32(fmt.Sprint(spots[i], n))); !used[id] {
+				used[id] = true
+				rows[i].ID, spots[i].ID = id, id
+				names = append(names, spots[i])
 			}
 		}
 	}
+	return names[max(0, len(names)-maxClaimNames):]
 }
-
-func before(line, col, line2, col2 int) bool { return line < line2 || line == line2 && col < col2 }
 
 // AnswerClaims keeps the answer of a reader that the agent started, about a document
 // whose text is doc now, and returns how many claims it has.
@@ -387,7 +443,7 @@ func (c *HandcarController) claimsResult(file string, doc outlineDoc) (res check
 			view.Err = "" // the agent's reader read it after all, or the text is another one now
 		}
 	}
-	view.Asked = l.Ask != "" && l.Ask != l.Read && c.agentHasQuestion(csv.RequestClaims, file)
+	view.Asked = c.agentReadsClaims(file, l)
 	res = checks.Result{ID: ClaimsCheckID, Name: "Claims", Type: "claims", Level: checks.LevelWarning, Source: checks.SourceGuide, Category: "Claims",
 		Description: "A reader that has not seen the work lists the numbers and facts of the document, and marks those with no source or comparison and those that disagree. It can miss some.", Status: checks.StatusPass}
 	if view.ByAgent {
@@ -405,14 +461,14 @@ func (c *HandcarController) claimsResult(file string, doc outlineDoc) (res check
 	}
 	for _, cl := range l.Rows {
 		r := ClaimRow{Claim: cl.Claim}
-		var found bool
-		if r.At, found = placeClaim(cl.Quote, doc.lines); found {
-			r.Section = section(r.At)
+		in := cl.In
+		at, words, found := placeClaim(cl.Quote, doc.lines, func(s string) bool { return s == cl.In })
+		if found {
+			r.At, r.Section, in = at, section(at), sentenceHash(words)
 		}
-		if r.Else, found = placeClaim(cl.Other, doc.lines); found {
-			r.ElseIn = section(r.Else)
+		if at, _, found := placeClaim(cl.Other, doc.lines, func(string) bool { return true }); found {
+			r.Else, r.ElseIn = at, section(at)
 		}
-		in := cmp.Or(sentenceHash(doc.lines, r.At), cl.In)
 		r.Changed = in != cl.In || r.Gone()
 		r.Key = in + cl.ID // an ignore ends when the sentence changes
 		if len(cl.Problems) == 0 || r.Gone() {
@@ -457,6 +513,12 @@ func claimRank(r ClaimRow) int {
 
 func claimsHash(lines []string) string { return plain.ClaimsHash(strings.Join(lines, "\n")) }
 
+// agentReadsClaims reports whether the agent has a question about the claims that is
+// not answered. It can have sent the answer and not marked the request done yet.
+func (c *HandcarController) agentReadsClaims(file string, l *ClaimList) bool {
+	return l != nil && l.Ask != "" && l.Ask != l.Read && c.agentHasQuestion(csv.RequestClaims, file)
+}
+
 // agentGaveUpReading reports whether the agent is done with a request to start a
 // reader, and there is no answer: no file says so.
 func (c *HandcarController) agentGaveUpReading(state HandcarState) bool {
@@ -464,7 +526,7 @@ func (c *HandcarController) agentGaveUpReading(state HandcarState) bool {
 		return false
 	}
 	file := state.CurrentDiff.Path
-	return state.ClaimsKnown != nil && state.ClaimsKnown.Asked && !c.agentHasQuestion(csv.RequestClaims, file) ||
+	return state.ClaimsKnown != nil && state.ClaimsKnown.Asked && !c.agentReadsClaims(file, loadClaims(c.CSVPath)[file]) ||
 		state.OutlineCheck != nil && state.OutlineCheck.Asked && !c.agentHasQuestion(csv.RequestOutlineCheck, file)
 }
 
@@ -539,7 +601,7 @@ func (c *HandcarController) ListClaims(state HandcarState, ctx *livetemplate.Con
 	q, err := c.claimsQuestion(file, true)
 	running, _ := c.readers.state(claimsKey(file))
 	switch {
-	case err != nil || q == nil || running || c.agentHasQuestion(csv.RequestClaims, file):
+	case err != nil || q == nil || running || c.agentReadsClaims(file, loadClaims(c.CSVPath)[file]):
 	case c.Reader != nil && !c.readers.gaveUp(claimsKey(file), q.hash):
 		c.readers.call(claimsKey(file))
 	default:
