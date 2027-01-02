@@ -622,7 +622,7 @@ mistake.
   sends your answer to the agent.
 - **Several questions** show as tabs. A pick moves to the next unanswered one, and
   you can tap any tab to go back. **Submit** at the bottom sends them all once
-  every question is answered. A question marked *Pick any* takes several options.
+  every question is answered. A question marked *Pick any* takes several options, and **Next** leads on.
 - **Something else…** takes a typed answer when no option fits.
 - **Change** reopens a sent card, until the agent marks it done. Your new answer
   reaches the agent the same way.

@@ -19,6 +19,10 @@ type QuestionCard struct {
 	// Other is the step's typed answer; OtherOpen shows its text box.
 	Other     string
 	OtherOpen bool
+	// Next is the question after one with any number of answers, once it has one:
+	// the card does not move on by itself there. HasNext is false when none is left.
+	Next    int
+	HasNext bool
 	// Complete: every question is answered, so Submit can send the set.
 	Complete bool
 	// Rewrite is the reviewer's rewrite that a learner's question asks about,
@@ -178,6 +182,10 @@ func (s HandcarState) questionCard(set QuestionSet, threads map[string][]ThreadE
 	a := s.QuestionAnswers[questionAnswerKey(set.ID, c.Step.ID)]
 	c.Other = a.Other
 	c.OtherOpen = s.QuestionOther[set.ID] == c.Step.ID
+	if c.Step.Multi && len(a.Picked) > 0 {
+		c.Next = nextUnanswered(set, s.QuestionAnswers, c.StepIndex)
+		c.HasNext = c.Next >= 0
+	}
 	for i, o := range c.Step.Options {
 		c.Options = append(c.Options, QuestionOptionView{Index: i, Label: o.Label, Detail: o.Detail,
 			Recommended: c.Step.Recommended != nil && *c.Step.Recommended == i,

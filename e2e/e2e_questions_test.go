@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -201,6 +202,39 @@ func TestE2E_QuestionSteps(t *testing.T) {
 		}
 		a := qs[0].Answers
 		return a[0].Picked[0] == "Redis" && a[1].Picked[0] == "8 hours" && strings.Join(a[2].Picked, ",") == "Web,iOS"
+	}, diag)
+}
+
+// TestE2E_QuestionAnyOfFirst (#446): a question with any number of answers stays on
+// screen while the reviewer ticks options, also when they used no tab before, and
+// Next leads on.
+func TestE2E_QuestionAnyOfFirst(t *testing.T) {
+	p := bootChromeAgainstPrereview(t, 390, 844, "--agent")
+	p.waitReadyAt(390, 844)
+	diag := captureDiag(t, p)
+	p.clickFile("edited.go")
+	runAgentVerb(t, p, "ask", `{"id":"q4","file":"edited.go","kind":"file","steps":[
+  {"id":"scope","header":"Scope","prompt":"ANY-A Which apps?","multi":true,"options":[{"label":"Web"},{"label":"iOS"},{"label":"Admin"}]},
+  {"id":"store","header":"Storage","prompt":"ANY-B Where?","options":[{"label":"Redis"},{"label":"Postgres"}]}]}`)
+	card := `.question-card[data-key='question-q4']`
+	showing := func(marker string) string {
+		return `document.querySelector("` + card + ` .question-prompt")?.innerText.includes('` + marker + `')`
+	}
+	picked := `document.querySelectorAll("` + card + ` .question-option.is-picked").length`
+	next := `[...document.querySelectorAll("` + card + ` .question-actions button")].find(b => b.textContent.trim() === 'Next')`
+	waitJSDiag(t, p, showing("ANY-A")+` && !`+next, "the first question, with no Next before a tick", diag)
+	for i, n := range []string{"1", "2", "3"} {
+		tapIn(t, p, card+` .question-option-form:nth-of-type(`+n+`) button[name='pickQuestionOption']`, "option "+n, diag)
+		waitJSDiag(t, p, showing("ANY-A")+` && `+picked+` === `+strconv.Itoa(i+1)+` && !!`+next, "still on the question after tick "+n, diag)
+	}
+	if err := chromedp.Run(p.ctx, chromedp.Evaluate(next+`.click()`, nil)); err != nil {
+		t.Fatalf("Next: %v%s", err, diag())
+	}
+	waitJSDiag(t, p, showing("ANY-B"), "Next leads to the second question", diag)
+	tapIn(t, p, card+` button[name='pickQuestionOption']`, "Redis", diag)
+	tapIn(t, p, card+` button[name='sendQuestionAnswers']:not([disabled])`, "Submit", diag)
+	waitQuestions(t, p, "after Submit", func(qs []review.StreamQuestion) bool {
+		return len(qs) == 1 && len(qs[0].Answers) == 2 && strings.Join(qs[0].Answers[0].Picked, ",") == "Web,iOS,Admin"
 	}, diag)
 }
 
