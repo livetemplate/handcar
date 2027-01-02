@@ -1026,8 +1026,9 @@ wrong, re-submit its id with new content. When it has no job left, withdraw it. 
 replace it with a different item, withdraw it first, then ask or suggest the new one
 under a new id.
 
-**Write the reason for the reviewer.** It is all they see on the collapsed line: say
-what changed, in one sentence ("The paragraph it edited was cut."), not "outdated".
+**The item leaves the reviewer's page, with nothing in its place.** The reason is for
+the record (`handcar items --all`): say what changed, in one sentence. If the reviewer
+had replied on the item, answer them where they will see it, such as on their comment.
 Ids: a quiz question is `<quiz-id>:<question-id>`, a walkthrough step
 `<walkthrough-id>:<step-id>`; a bare quiz or walkthrough id withdraws all of it. An
 applied suggestion can't be withdrawn: restore its text and run `handcar reverted`

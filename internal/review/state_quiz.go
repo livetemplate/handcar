@@ -93,9 +93,6 @@ func (s HandcarState) allQuizItems() []QuizItem {
 				item.Correct = a.Choice == qu.Answer
 				item.Settled = !s.QuizJustAnswered[answerKey(q.ID, qu.ID)]
 			}
-			if qu.Withdrawn != "" {
-				item.Settled = true // the agent took it back: folded, like an old answer
-			}
 			out = append(out, item)
 		}
 	}

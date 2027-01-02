@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"hash/fnv"
 	"path/filepath"
-	"strings"
+	"slices"
 )
 
 // Withdrawals: the agent takes back an item it added — a suggestion, a quiz or
@@ -17,8 +17,8 @@ import (
 // line is pinned to the content it withdrew (Fingerprint), so re-submitting the
 // id with new content brings the item back; an Undo line brings it back as is.
 //
-// A withdrawn item stays in state, stamped with its reason (Withdrawn), so its
-// card collapses where it stood; everything that counts work skips it.
+// A loaded item that is withdrawn is stamped with its reason (Withdrawn). The page
+// leaves it out.
 
 // WithdrawnFileName is the agent-owned withdrawals file in a review's store.
 const WithdrawnFileName = "withdrawn.jsonl"
@@ -243,72 +243,46 @@ func ResolveWithdrawTarget(csvPath, id string) (t WithdrawTarget, ok bool) {
 	return WithdrawTarget{}, false
 }
 
-// WithdrawnView is a withdrawn item as its collapsed line renders it: the
-// reason on the line, and what the item said behind Show.
-type WithdrawnView struct {
-	Key    string
-	Reason string
-	What   string // the kind, in the reviewer's words
-	Detail string
+// ---- what the page shows ----
+//
+// The page shows nothing of what the agent withdrew (#447): each of these takes the
+// withdrawn items out of what was loaded, before the page reads it. So the cards,
+// the lists and the counts all leave them out. `handcar items --all` reads the files.
+
+func withoutWithdrawnSuggestions(all []Suggestion) []Suggestion {
+	return slices.DeleteFunc(all, func(s Suggestion) bool { return s.Withdrawn != "" })
 }
 
-// WithdrawnView is the suggestion's collapsed line.
-func (s Suggestion) WithdrawnView() WithdrawnView {
-	detail := "Replace:\n" + s.OriginalText + "\nwith:\n" + s.ProposedText
-	if s.OriginalText == "" {
-		detail = "Insert:\n" + s.ProposedText
+func withoutWithdrawnQuizzes(all []Quiz) []Quiz {
+	for i := range all {
+		all[i].Questions = slices.DeleteFunc(all[i].Questions, func(q Question) bool { return q.Withdrawn != "" })
 	}
-	return WithdrawnView{Key: "sg-" + s.ID, Reason: s.Withdrawn, What: "suggestion", Detail: detail}
+	return slices.DeleteFunc(all, func(q Quiz) bool { return q.Withdrawn != "" || len(q.Questions) == 0 })
 }
 
-// WithdrawnView is the quiz question's collapsed line.
-func (it QuizItem) WithdrawnView() WithdrawnView {
-	return WithdrawnView{Key: "qz-" + it.ThreadID, Reason: it.Withdrawn, What: "quiz question", Detail: it.Prompt}
-}
-
-// WithdrawnView is the question set's collapsed line.
-func (s QuestionSet) WithdrawnView() WithdrawnView {
-	prompts := make([]string, len(s.Steps))
-	for i, st := range s.Steps {
-		prompts[i] = st.Prompt
-	}
-	return WithdrawnView{Key: "qs-" + s.ID, Reason: s.Withdrawn, What: "question", Detail: strings.Join(prompts, "\n")}
-}
-
-// WithdrawnView is the walkthrough's collapsed line.
-func (e Explanation) WithdrawnView() WithdrawnView {
-	titles := make([]string, 0, len(e.Steps)+1)
-	if e.Summary != "" {
-		titles = append(titles, e.Summary)
-	}
-	for i, st := range e.Steps {
-		titles = append(titles, fmt.Sprintf("%d. %s", i+1, st.Title))
-	}
-	return WithdrawnView{Key: "walk-" + e.ID, Reason: e.Withdrawn, What: "walkthrough", Detail: strings.Join(titles, "\n")}
-}
-
-// WithdrawnWalkSteps is the collapsed lines of the walkthrough's withdrawn
-// steps, listed after the steps it still walks. Only while the Walkthrough tab
-// is on screen, like WalkSteps.
-func (s HandcarState) WithdrawnWalkSteps() []WithdrawnView {
-	e := s.CurrentExplanation()
-	if e == nil || e.Withdrawn != "" || !s.ShowUnderstand || s.UnderstandTabOn() != understandTabWalkthrough {
-		return nil
-	}
-	var out []WithdrawnView
-	for _, st := range e.Steps {
-		if st.Withdrawn != "" {
-			out = append(out, st.WithdrawnView())
+// withoutWithdrawnQuestions also drops a set that a withdrawn one had replaced in its
+// thread: the agent does not ask the older one again by taking the newer one back.
+func withoutWithdrawnQuestions(all []QuestionSet, answers map[string]QuestionAnswer) []QuestionSet {
+	var gone []QuestionSet
+	for _, s := range all {
+		if s.Withdrawn != "" {
+			gone = append(gone, s)
 		}
 	}
-	return out
+	return slices.DeleteFunc(all, func(s QuestionSet) bool {
+		return s.Withdrawn != "" || s.For != "" && !questionSetSent(s, answers) &&
+			slices.ContainsFunc(gone, func(g QuestionSet) bool { return g.For == s.For && g.askedAt() > s.askedAt() })
+	})
 }
 
-// WithdrawnView is the walkthrough step's collapsed line.
-func (st Step) WithdrawnView() WithdrawnView {
-	detail := st.Title
-	if st.Body != "" {
-		detail += "\n" + st.Body
+// withoutWithdrawnExplanations is empty when the newest walkthrough is withdrawn: an
+// older one that it had replaced does not come back.
+func withoutWithdrawnExplanations(all []Explanation) []Explanation {
+	for i := range all {
+		all[i].Steps = slices.DeleteFunc(all[i].Steps, func(s Step) bool { return s.Withdrawn != "" })
 	}
-	return WithdrawnView{Key: "step-" + st.ID, Reason: st.Withdrawn, What: "step", Detail: detail}
+	if n := len(all); n > 0 && (all[n-1].Withdrawn != "" || len(all[n-1].Steps) == 0) {
+		return nil
+	}
+	return slices.DeleteFunc(all, func(e Explanation) bool { return e.Withdrawn != "" })
 }

@@ -23,7 +23,7 @@ func (c *HandcarController) applyExplain(state *HandcarState) {
 // may share (groundUnderstand).
 func (c *HandcarController) applyExplainWith(state *HandcarState, citableFiles func() *citable) {
 	state.ExplainSeen = c.agentFileSeen(ExplainPath(c.CSVPath))
-	state.Explanations = LoadExplanations(c.CSVPath)
+	state.Explanations = withoutWithdrawnExplanations(LoadExplanations(c.CSVPath))
 	c.placeExplanation(state)
 	state.NotExplained, state.Mechanical = nil, nil
 	if len(state.Explanations) == 0 {

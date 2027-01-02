@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -118,17 +119,53 @@ func TestStream_FilesChangedOutdated(t *testing.T) {
 	}
 }
 
-func TestWithdrawn_WalkSkipsWithdrawnSteps(t *testing.T) {
-	st := HandcarState{Explanations: []Explanation{{ID: "ex", Steps: []Step{{ID: "a", Title: "A"}, {ID: "b", Title: "B", Withdrawn: "r"}}}}}
-	if got := st.walkSteps(); len(got) != 1 || got[0].ID != "a" {
-		t.Errorf("walkSteps = %+v, want only a", got)
+// The page gets nothing of what the agent withdrew (#447).
+func TestWithdrawn_LeavesThePage(t *testing.T) {
+	if got := withoutWithdrawnSuggestions([]Suggestion{{ID: "a", Withdrawn: "r"}, {ID: "b"}}); len(got) != 1 || got[0].ID != "b" {
+		t.Errorf("suggestions: %+v", got)
 	}
-	if len(st.Explanations[0].Steps) != 2 {
-		t.Error("walkSteps must not change the explanation's own steps")
+	quizzes := withoutWithdrawnQuizzes([]Quiz{
+		{ID: "one", Questions: []Question{{ID: "a", Withdrawn: "r"}, {ID: "b"}}},
+		{ID: "each", Questions: []Question{{ID: "a", Withdrawn: "r"}}},
+		{ID: "whole", Withdrawn: "r", Questions: []Question{{ID: "a", Withdrawn: "r"}}},
+	})
+	if len(quizzes) != 1 || len(quizzes[0].Questions) != 1 || quizzes[0].Questions[0].ID != "b" {
+		t.Errorf("quizzes: %+v", quizzes)
 	}
-	st.Explanations[0].Withdrawn = "r"
-	if got := st.walkSteps(); got != nil {
-		t.Errorf("a withdrawn walkthrough has no steps to walk, got %+v", got)
+	// A walkthrough: a step leaves. When the newest one leaves, the one that it had
+	// replaced does not come back.
+	old := Explanation{ID: "old", Steps: []Step{{ID: "s"}}}
+	if got := withoutWithdrawnExplanations([]Explanation{old, {ID: "new", Steps: []Step{{ID: "a"}, {ID: "b", Withdrawn: "r"}}}}); len(got) != 2 || len(got[1].Steps) != 1 {
+		t.Errorf("walkthroughs: %+v", got)
+	}
+	for _, newest := range []Explanation{{ID: "new", Withdrawn: "r", Steps: []Step{{ID: "a", Withdrawn: "r"}}}, {ID: "new", Steps: []Step{{ID: "a", Withdrawn: "r"}}}} {
+		if got := withoutWithdrawnExplanations([]Explanation{old, newest}); len(got) != 0 {
+			t.Errorf("the older walkthrough is back: %+v", got)
+		}
+	}
+	// A question set, and the one that it had replaced in the same thread.
+	step := []QuestionStep{{ID: "s", Options: []QuestionOption{{Label: "A"}}}}
+	sets := func() []QuestionSet {
+		return []QuestionSet{
+			{ID: "first", For: "c1", CreatedAt: "2026-01-01T00:00:00Z", Steps: step},
+			{ID: "second", For: "c1", CreatedAt: "2026-01-02T00:00:00Z", Steps: step, Withdrawn: "r"},
+			{ID: "other", For: "c2", CreatedAt: "2026-01-01T00:00:00Z", Steps: step},
+			{ID: "alone", CreatedAt: "2026-01-01T00:00:00Z", Steps: step},
+		}
+	}
+	ids := func(got []QuestionSet) string {
+		var out []string
+		for _, s := range got {
+			out = append(out, s.ID)
+		}
+		return strings.Join(out, " ")
+	}
+	if got := ids(withoutWithdrawnQuestions(sets(), nil)); got != "other alone" {
+		t.Errorf("questions: %s", got)
+	}
+	sent := map[string]QuestionAnswer{questionAnswerKey("first", "s"): {SetID: "first", StepID: "s", Picked: []int{0}, Sent: true}}
+	if got := ids(withoutWithdrawnQuestions(sets(), sent)); got != "first other alone" {
+		t.Errorf("an answer that the reviewer sent is gone: %s", got)
 	}
 }
 

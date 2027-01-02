@@ -1,9 +1,8 @@
 //go:build browser
 
 // End-to-end for `handcar withdraw`: the agent takes back a suggestion, a quiz
-// question, a question set and a walkthrough step it added. Each card collapses
-// live, with no reload, to one line carrying the agent's reason, and Show opens
-// what it said.
+// question, a question set and a walkthrough step it added. Each card leaves the
+// page live, with no reload, and nothing stays in its place (#447).
 //
 // Run with: go test -tags=browser -run TestE2E_Withdraw ./e2e/...
 
@@ -55,49 +54,41 @@ func TestE2E_Withdraw(t *testing.T) {
 		t.Fatalf("withdraw exit %d\n%s\n%s", code, out, errOut)
 	}
 
-	// Each card collapses to its line, live: no reload.
-	for _, c := range []struct{ gone, line string }{
-		{`.inline-suggestion[data-key="sg-wsg"]`, `.withdrawn-line[data-key="wd-sg-wsg"]`},
-		{`.quiz-card[data-key='quiz-a']`, `.withdrawn-line[data-key="wd-qz-wq:a"]`},
-		{`.question-card[data-key='question-wset']`, `.withdrawn-line[data-key="wd-qs-wset"]`},
-	} {
-		if err := chromedp.Run(p.ctx,
-			chromedp.WaitNotPresent(c.gone, chromedp.ByQuery),
-			chromedp.WaitVisible(c.line, chromedp.ByQuery),
-		); err != nil {
-			t.Fatalf("%s should collapse to %s: %v%s", c.gone, c.line, err, diag())
+	// Each card leaves, live: no reload.
+	for _, gone := range []string{`.inline-suggestion[data-key="sg-wsg"]`, `.quiz-card[data-key='quiz-a']`, `.question-card[data-key='question-wset']`} {
+		if err := chromedp.Run(p.ctx, chromedp.WaitNotPresent(gone, chromedp.ByQuery)); err != nil {
+			t.Fatalf("%s is still there: %v%s", gone, err, diag())
 		}
 	}
+	nothing := func(where string) {
+		t.Helper()
+		if txt := evalStr(t, p, `document.body.innerText`); strings.Contains(txt, "WD-REASON") || strings.Contains(strings.ToLower(txt), "withdrawn") {
+			t.Errorf("%s still speaks of what was withdrawn:\n%s%s", where, txt, diag())
+		}
+	}
+	nothing("the file")
 	// The other quiz question is untouched.
 	if err := chromedp.Run(p.ctx, chromedp.WaitVisible(`.quiz-card[data-key='quiz-b']`, chromedp.ByQuery)); err != nil {
 		t.Fatalf("withdrawing one question hid the other: %v%s", err, diag())
 	}
 
-	line := `.withdrawn-line[data-key="wd-sg-wsg"]`
-	if txt := evalStr(t, p, `document.querySelector(`+jsQuote(line)+`).innerText`); !strings.Contains(txt, "WD-REASON") || strings.Contains(txt, "WSG-PROPOSED") {
-		t.Errorf("the collapsed line should show the reason and hide the proposal until Show, got %q%s", txt, diag())
-	}
-	// Show opens what it said.
-	if err := chromedp.Run(p.ctx,
-		chromedp.Click(line+` summary`, chromedp.ByQuery),
-		chromedp.WaitVisible(line+` .withdrawn-detail`, chromedp.ByQuery),
-	); err != nil {
-		t.Fatalf("Show should open the withdrawn suggestion: %v%s", err, diag())
-	}
-	if txt := evalStr(t, p, `document.querySelector(`+jsQuote(line+` .withdrawn-detail`)+`).innerText`); !strings.Contains(txt, "WSG-PROPOSED") {
-		t.Errorf("Show should reveal the proposal, got %q", txt)
-	}
-
-	// The walkthrough walks one step; the withdrawn one is listed after it.
+	// The walkthrough keeps one step.
 	p.openUnderstandTab("walkthrough")
-	if err := chromedp.Run(p.ctx,
-		chromedp.WaitVisible(`.walk-step[data-key="step-one"]`, chromedp.ByQuery),
-		chromedp.WaitVisible(`.withdrawn-line[data-key="wd-step-two"]`, chromedp.ByQuery),
-	); err != nil {
-		t.Fatalf("the walkthrough should keep step one and collapse step two: %v%s", err, diag())
+	if err := chromedp.Run(p.ctx, chromedp.WaitVisible(`.walk-step[data-key="step-one"]`, chromedp.ByQuery)); err != nil {
+		t.Fatalf("the walkthrough should keep step one: %v%s", err, diag())
 	}
+	nothing("the walkthrough")
 	if n := evalInt(t, p, `document.querySelectorAll('.walk-step[data-key="step-two"]').length`); n != 0 {
 		t.Errorf("the withdrawn step is still a walk stop%s", diag())
+	}
+
+	// Undo brings a card back as it was.
+	if out, errOut, code := runCLI(t, 10*time.Second, p.binary, "withdraw", "--out", p.repo, "--undo", "wsg"); code != 0 {
+		t.Fatalf("undo exit %d\n%s\n%s", code, out, errOut)
+	}
+	p.clickFile("edited.go")
+	if err := chromedp.Run(p.ctx, chromedp.WaitVisible(`.inline-suggestion[data-key="sg-wsg"]`, chromedp.ByQuery)); err != nil {
+		t.Fatalf("the suggestion does not come back: %v%s", err, diag())
 	}
 }
 
