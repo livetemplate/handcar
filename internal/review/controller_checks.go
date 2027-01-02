@@ -426,7 +426,8 @@ func (c *HandcarController) applyChecks(state *HandcarState) {
 	}
 	res, _ := c.results(cs, d.Path, key, rules, func() []string { return lines })
 	if c.checksDocument(d.Path) {
-		res = append(res, c.DocumentChecks.of(key, lines)...)
+		guide := c.DocumentChecks.of(key, lines)
+		res = append(withoutTwice(res, guide), guide...)
 	}
 	if len(own) > 0 {
 		res = append(slices.Clone(res), own...)

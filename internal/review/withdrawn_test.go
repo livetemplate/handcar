@@ -7,6 +7,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/livetemplate/handcar/internal/checks"
 )
 
 // withdrawStore is a store dir with csvPath inside; lines are appended to name.
@@ -125,9 +127,9 @@ func TestWithdrawn_LeavesThePage(t *testing.T) {
 		t.Errorf("suggestions: %+v", got)
 	}
 	quizzes := withoutWithdrawnQuizzes([]Quiz{
-		{ID: "one", Questions: []Question{{ID: "a", Withdrawn: "r"}, {ID: "b"}}},
-		{ID: "each", Questions: []Question{{ID: "a", Withdrawn: "r"}}},
-		{ID: "whole", Withdrawn: "r", Questions: []Question{{ID: "a", Withdrawn: "r"}}},
+		{ID: "one", File: "one", Questions: []Question{{ID: "a", Withdrawn: "r"}, {ID: "b"}}},
+		{ID: "each", File: "each", Questions: []Question{{ID: "a", Withdrawn: "r"}}},
+		{ID: "whole", File: "whole", Withdrawn: "r", Questions: []Question{{ID: "a", Withdrawn: "r"}}},
 	})
 	if len(quizzes) != 1 || len(quizzes[0].Questions) != 1 || quizzes[0].Questions[0].ID != "b" {
 		t.Errorf("quizzes: %+v", quizzes)
@@ -160,12 +162,59 @@ func TestWithdrawn_LeavesThePage(t *testing.T) {
 		}
 		return strings.Join(out, " ")
 	}
-	if got := ids(withoutWithdrawnQuestions(sets(), nil)); got != "other alone" {
+	if got := ids(withoutWithdrawnQuestions(sets(), nil, nil)); got != "other alone" {
 		t.Errorf("questions: %s", got)
 	}
 	sent := map[string]QuestionAnswer{questionAnswerKey("first", "s"): {SetID: "first", StepID: "s", Picked: []int{0}, Sent: true}}
-	if got := ids(withoutWithdrawnQuestions(sets(), sent)); got != "first other alone" {
+	if got := ids(withoutWithdrawnQuestions(sets(), sent, nil)); got != "first other alone" {
 		t.Errorf("an answer that the reviewer sent is gone: %s", got)
+	}
+	if got := ids(withoutWithdrawnQuestions(sets(), nil, map[string]bool{"c2": true})); got != "alone" {
+		t.Errorf("a question in the thread of a withdrawn item: %s", got)
+	}
+	// The newest quiz about a file is withdrawn: the older one stays hidden. One that
+	// still asks about the file changes nothing.
+	old2, was := Quiz{ID: "old", File: "f", Questions: []Question{{ID: "a"}}}, func(w string) Quiz {
+		return Quiz{ID: "new", File: "f", Questions: []Question{{ID: "a", Withdrawn: "r"}, {ID: "b", Withdrawn: w}}}
+	}
+	if got := withoutWithdrawnQuizzes([]Quiz{old2, was("r")}); len(got) != 0 {
+		t.Errorf("the older quiz is back: %+v", got)
+	}
+	if got := withoutWithdrawnQuizzes([]Quiz{old2, was("")}); len(got) != 2 {
+		t.Errorf("quizzes: %+v", got)
+	}
+	// A thread does not tell of a question that is gone.
+	st := HandcarState{Comments: []Comment{{ID: "c1", File: "f", FromLine: 1, ToLine: 1}}, ThreadEntries: []ThreadEntry{
+		{TargetID: "c1", Author: AuthorAgent, Body: "Asked: p", At: 1, Question: "q1"},
+		{TargetID: "c1", Author: AuthorAgent, Body: "Withdrew the question: r", At: 2, Question: "q1"},
+		{TargetID: "c1", Author: AuthorAgent, Body: "Done.", At: 3},
+	}}
+	if got := st.ThreadViews()["c1"]; len(got) != 1 || got[0].Body != "Done." {
+		t.Errorf("thread: %+v", got)
+	}
+}
+
+// A wrong answer can hold a push, so the reviewer must be able to take it again.
+func TestWithdraw_KeepsAWrongAnswer(t *testing.T) {
+	csvPath := filepath.Join(t.TempDir(), "comments.csv")
+	appendLine(t, QuizPath(csvPath), Quiz{ID: "z", File: "f", Questions: []Question{{ID: "a", Prompt: "p", Options: []string{"x", "y"}, Answer: 1}, {ID: "b", Prompt: "p", Options: []string{"x", "y"}, Answer: 1}}})
+	if err := saveQuizAnswers(filepath.Join(filepath.Dir(csvPath), QuizAnswersFileName), map[string]QuizAnswer{
+		answerKey("z", "a"): {QuizID: "z", QuestionID: "a", Choice: 0}, answerKey("z", "b"): {QuizID: "z", QuestionID: "b", Choice: 1}}); err != nil {
+		t.Fatal(err)
+	}
+	for id, refused := range map[string]bool{"z": true, "z:a": true, "z:b": false} {
+		if got, ok := ResolveWithdrawTarget(csvPath, id); !ok || (got.Refuse != "") != refused {
+			t.Errorf("%s: %+v, %v", id, got, ok)
+		}
+	}
+}
+
+func TestChecks_NotTwice(t *testing.T) {
+	long := checks.Finding{Line: 3, Message: "long"}
+	res := []checks.Result{{ID: "a", Status: checks.StatusFail, Findings: []checks.Finding{long}}, {ID: "b", Status: checks.StatusFail, Findings: []checks.Finding{long, {Line: 4, Message: "long"}}}}
+	got := withoutTwice(res, []checks.Result{{ID: "guide", Findings: []checks.Finding{long}}})
+	if len(got[0].Findings) != 0 || got[0].Status != checks.StatusPass || len(got[1].Findings) != 1 || got[1].Status != checks.StatusFail || len(res[0].Findings) != 1 {
+		t.Errorf("%+v\nfrom %+v", got, res)
 	}
 }
 

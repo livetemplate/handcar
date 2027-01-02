@@ -19,7 +19,7 @@ import (
 func (c *HandcarController) loadQuestions(state *HandcarState) {
 	state.QuestionsSeen = c.agentFileSeen(QuestionsPath(c.CSVPath))
 	loadQuestionState(c.CSVPath, state)
-	state.QuestionSets = withoutWithdrawnQuestions(state.QuestionSets, state.QuestionAnswers)
+	state.QuestionSets = withoutWithdrawnQuestions(state.QuestionSets, state.QuestionAnswers, withdrawnThreads(c.CSVPath))
 	c.placeQuestions(state)
 }
 

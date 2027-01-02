@@ -145,7 +145,7 @@ func TestWithdraw_ThreadEntryForSet(t *testing.T) {
 	if err := json.Unmarshal([]byte(strings.TrimSpace(string(b))), &e); err != nil {
 		t.Fatal(err)
 	}
-	if e.TargetID != "c1" || e.Author != review.AuthorAgent || e.Body != "Withdrew the question: We settled it in the comment." {
+	if e.TargetID != "c1" || e.Author != review.AuthorAgent || e.Question != "q1" || e.Body != "Withdrew the question: We settled it in the comment." {
 		t.Errorf("thread entry = %+v", e)
 	}
 }

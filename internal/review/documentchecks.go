@@ -1,6 +1,7 @@
 package review
 
 import (
+	"slices"
 	"sync"
 
 	"github.com/livetemplate/handcar/internal/checks"
@@ -46,4 +47,33 @@ func (c *HandcarController) ShowDocumentChecks(run func(lines []string) []checks
 	d.run, d.key, d.res = run, "", nil
 	d.mu.Unlock()
 	c.broadcastChecksSoon()
+}
+
+// withoutTwice is res without the findings that guide has too: the same message on
+// the same line. A built-in check and the writing guide can look for one thing, such
+// as a long sentence. res itself does not change: it is kept for the next render.
+func withoutTwice(res, guide []checks.Result) []checks.Result {
+	type said struct {
+		line    int
+		message string
+	}
+	has := map[said]bool{}
+	for _, r := range guide {
+		for _, f := range r.Findings {
+			has[said{f.Line, f.Message}] = true
+		}
+	}
+	res = slices.Clone(res)
+	for i := range res {
+		r := &res[i]
+		twice := func(f checks.Finding) bool { return has[said{f.Line, f.Message}] }
+		if !slices.ContainsFunc(r.Findings, twice) {
+			continue
+		}
+		r.Findings = slices.DeleteFunc(slices.Clone(r.Findings), twice)
+		if len(r.Findings) == 0 && r.Status == checks.StatusFail {
+			r.Status = checks.StatusPass
+		}
+	}
+	return res
 }

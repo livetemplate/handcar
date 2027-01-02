@@ -425,7 +425,8 @@ handcar check     [--json] <file>...
   required and stays in the file, for `handcar items --all`. It leaves your snapshot,
   and the reviewer's answers to it are kept.
   Your own items only: a comment is the reviewer's, a learner's question is the
-  learner's, and an applied suggestion needs `handcar reverted` first. Every id is
+  learner's, and an applied suggestion needs `handcar reverted` first. A quiz question that the
+  reviewer answered wrong stays, so that they can take it again. Every id is
   checked before anything is written. Re-submitting a withdrawn id with new content
   brings it back; `--undo` brings it back as it was. Appends to
   `.handcar/withdrawn.jsonl`.

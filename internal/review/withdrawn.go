@@ -199,6 +199,8 @@ type WithdrawTarget struct {
 	Refuse string
 }
 
+const wrongAnswerStays = "the reviewer answered it wrong and can take it again: if the question itself is wrong, revise it under the same id"
+
 // ResolveWithdrawTarget finds the agent's item id names in the store whose
 // CSV is at csvPath. ok is false when no item of the agent's has that id.
 func ResolveWithdrawTarget(csvPath, id string) (t WithdrawTarget, ok bool) {
@@ -221,12 +223,25 @@ func ResolveWithdrawTarget(csvPath, id string) (t WithdrawTarget, ok bool) {
 		}
 	}
 	for _, q := range LoadQuizzes(csvPath) {
+		// A wrong answer can hold a push until the reviewer takes the quiz again. They
+		// can do that only while the page shows the question.
+		refuse := ""
+		wrong := func(qu Question) bool {
+			a, ok := LoadQuizAnswers(csvPath)[answerKey(q.ID, qu.ID)]
+			return ok && a.Choice != qu.Answer && qu.Withdrawn == ""
+		}
 		if q.ID == id {
-			return WithdrawTarget{Kind: TargetQuiz, Fingerprint: quizFingerprint(q)}, true
+			if slices.ContainsFunc(q.Questions, wrong) {
+				refuse = wrongAnswerStays
+			}
+			return WithdrawTarget{Kind: TargetQuiz, Fingerprint: quizFingerprint(q), Refuse: refuse}, true
 		}
 		for _, qu := range q.Questions {
 			if QuizThreadID(q.ID, qu.ID) == id {
-				return WithdrawTarget{Kind: TargetQuizQuestion, Fingerprint: questionFingerprint(qu)}, true
+				if wrong(qu) {
+					refuse = wrongAnswerStays
+				}
+				return WithdrawTarget{Kind: TargetQuizQuestion, Fingerprint: questionFingerprint(qu), Refuse: refuse}, true
 			}
 		}
 	}
@@ -253,16 +268,34 @@ func withoutWithdrawnSuggestions(all []Suggestion) []Suggestion {
 	return slices.DeleteFunc(all, func(s Suggestion) bool { return s.Withdrawn != "" })
 }
 
+// withoutWithdrawnQuizzes also drops what an older quiz asks about a file, when the
+// newest quiz about that file is withdrawn: a file shows its newest quiz, and the
+// older one does not come back.
 func withoutWithdrawnQuizzes(all []Quiz) []Quiz {
-	for i := range all {
-		all[i].Questions = slices.DeleteFunc(all[i].Questions, func(q Question) bool { return q.Withdrawn != "" })
+	newest, live := map[string]int{}, map[string]bool{} // by file; live: the newest still asks about it
+	for i, q := range all {
+		for _, qu := range q.Questions {
+			f := q.fileOf(qu)
+			if at, ok := newest[f]; !ok || at != i {
+				newest[f], live[f] = i, false
+			}
+			live[f] = live[f] || qu.Withdrawn == ""
+		}
+	}
+	for i, q := range all {
+		all[i].Questions = slices.DeleteFunc(q.Questions, func(qu Question) bool {
+			f := q.fileOf(qu)
+			return qu.Withdrawn != "" || newest[f] != i && !live[f]
+		})
 	}
 	return slices.DeleteFunc(all, func(q Quiz) bool { return q.Withdrawn != "" || len(q.Questions) == 0 })
 }
 
-// withoutWithdrawnQuestions also drops a set that a withdrawn one had replaced in its
-// thread: the agent does not ask the older one again by taking the newer one back.
-func withoutWithdrawnQuestions(all []QuestionSet, answers map[string]QuestionAnswer) []QuestionSet {
+// withoutWithdrawnQuestions also drops a set that waits for an answer in the thread of
+// a withdrawn item (threads), and one that a withdrawn set had replaced in its thread:
+// the agent does not ask the older one again by taking the newer one back. What the
+// reviewer sent stays, for the agent still acts on it.
+func withoutWithdrawnQuestions(all []QuestionSet, answers map[string]QuestionAnswer, threads map[string]bool) []QuestionSet {
 	var gone []QuestionSet
 	for _, s := range all {
 		if s.Withdrawn != "" {
@@ -271,8 +304,30 @@ func withoutWithdrawnQuestions(all []QuestionSet, answers map[string]QuestionAns
 	}
 	return slices.DeleteFunc(all, func(s QuestionSet) bool {
 		return s.Withdrawn != "" || s.For != "" && !questionSetSent(s, answers) &&
-			slices.ContainsFunc(gone, func(g QuestionSet) bool { return g.For == s.For && g.askedAt() > s.askedAt() })
+			(threads[s.For] || slices.ContainsFunc(gone, func(g QuestionSet) bool { return g.For == s.For && g.askedAt() > s.askedAt() }))
 	})
+}
+
+// withdrawnThreads names the withdrawn items that can have a question in their thread:
+// suggestions and quiz questions.
+func withdrawnThreads(csvPath string) map[string]bool {
+	if len(loadWithdrawals(filepath.Dir(csvPath))) == 0 {
+		return nil
+	}
+	out := map[string]bool{}
+	for _, s := range LoadSuggestions(csvPath) {
+		if s.Withdrawn != "" {
+			out[s.ID] = true
+		}
+	}
+	for _, q := range LoadQuizzes(csvPath) {
+		for _, qu := range q.Questions {
+			if qu.Withdrawn != "" {
+				out[QuizThreadID(q.ID, qu.ID)] = true
+			}
+		}
+	}
+	return out
 }
 
 // withoutWithdrawnExplanations is empty when the newest walkthrough is withdrawn: an

@@ -232,11 +232,18 @@ func (s HandcarState) ThreadViews() map[string][]ThreadItem {
 	for i := range list {
 		cards[list[i].ID] = &list[i]
 	}
+	known := map[string]bool{}
+	for _, set := range s.QuestionSets {
+		known[set.ID] = true
+	}
 	out := make(map[string][]ThreadItem, len(threads))
 	placed := map[string]bool{}
 	for id, th := range threads {
 		items := make([]ThreadItem, 0, len(th))
 		for _, e := range th {
+			if e.Question != "" && !known[e.Question] {
+				continue // "Asked: …" and "Withdrew …" of a set that is withdrawn
+			}
 			it := ThreadItem{ThreadEntry: e}
 			if s.Guest() && e.Author == AuthorReviewer && e.Name == "" {
 				it.Name = ownerByline

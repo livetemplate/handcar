@@ -149,6 +149,26 @@ func TestAnswerView_LaterAndHeldCard(t *testing.T) {
 	}
 }
 
+// Accept moves on from a question with any number of answers, also when it takes the
+// recommended one: only a tick stays (#446).
+func TestAnswer_AcceptLeavesAnyOf(t *testing.T) {
+	c, state := answerFixture(t)
+	rec := 1
+	opts := []QuestionOption{{Label: "A"}, {Label: "B"}}
+	state.QuestionSets = []QuestionSet{{ID: "q", File: state.SelectedFile, Steps: []QuestionStep{
+		{ID: "any", Prompt: "p", Multi: true, Options: opts, Recommended: &rec}, {ID: "one", Prompt: "p", Options: opts}}}}
+	at := func() int { return state.questionStepAt(state.QuestionSets[0]) }
+	state = mustAct(t)(c.PickQuestionOption(state, checksCtx("pickQuestionOption", map[string]interface{}{"set": "q", "step": "any", "choice": 0})))
+	card := state.questionCard(state.QuestionSets[0], nil, nil)
+	if at() != 0 || !card.HasNext || card.Next != 1 {
+		t.Fatalf("after a tick: question %d, next %v %d", at(), card.HasNext, card.Next)
+	}
+	state.QuestionAnswers, state.QuestionView = nil, nil
+	if state = mustAct(t)(c.AnswerAccept(state, checksCtx("answerAccept", map[string]interface{}{"set": "q", "step": "any"}))); at() != 1 {
+		t.Errorf("Accept stays on question %d", at())
+	}
+}
+
 // On the page, an answer scrolls to the next open question of the file. Esc
 // pauses that, and the bar's control turns it back on.
 func TestAnswer_AutoAdvance(t *testing.T) {

@@ -470,18 +470,20 @@ handcar withdraw --out "$STORE" --reason "The paragraph it edited was cut." s-3 
 handcar withdraw --out "$STORE" --undo s-3  # bring it back as it was
 ```
 
-- **What you can withdraw:** a suggestion, a quiz (`<quiz-id>`) or one question
-  (`<quiz-id>:<question-id>`), a question set you asked, a walkthrough
-  (`<walkthrough-id>`) or one step (`<walkthrough-id>:<step-id>`). Not comments (the
-  reviewer's), not the learner's questions, and not an applied suggestion: restore its
-  original text and run `handcar reverted` first.
+- **What you can withdraw:** a suggestion, a question set you asked, a quiz (`<quiz-id>`)
+  or one question (`<quiz-id>:<question-id>`), a walkthrough (`<walkthrough-id>`) or one
+  step (`<walkthrough-id>:<step-id>`).
+- **What you can't:** comments (the reviewer's) and the learner's questions. For an applied
+  suggestion, restore its original text and run `handcar reverted` first. A quiz question
+  that the reviewer answered wrong stays, so that they can take it again. Revise it if the
+  question itself is wrong.
 - **What the reviewer sees:** nothing. The card leaves the page with its thread, and so
   does a withdrawn walkthrough step. A question that the set had replaced in the same
   thread does not come back.
 - **What changes for you:** the item leaves the snapshot (`suggestions`, `questions`,
   `quizzes`) and stops counting as work or toward the quiz score. The reviewer's
   answers to it are kept. A set asked in a thread gets an entry there, "Withdrew the
-  question: <reason>".
+  question: <reason>", which you can read and the page does not show.
 - **Bringing it back:** re-submitting the id with new content brings it back as a
   revision; the same content stays withdrawn. `--undo` brings it back unchanged.
 - **When to look:** `files_changed` carries `outdated`, the ids its change left

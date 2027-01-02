@@ -91,11 +91,11 @@ func runWithdraw(args []string) error {
 		}
 		lines = append(lines, review.Withdrawal{ID: id, Kind: t.Kind, Reason: *reason, Fingerprint: t.Fingerprint, At: at})
 		// A set asked in a thread left "Asked: …" there; say it is gone, or the
-		// thread still waits on it.
+		// thread still waits on it. The page shows neither.
 		if t.Kind == review.TargetQuestionSet {
 			if t.For != "" {
 				replies = append(replies, review.ThreadEntry{TargetID: t.For, Author: review.AuthorAgent,
-					Body: "Withdrew the question: " + *reason, At: time.Now().UnixNano()})
+					Body: "Withdrew the question: " + *reason, At: time.Now().UnixNano(), Question: id})
 			}
 		}
 		fmt.Printf("withdrew %s (%s)\n", id, t.Kind)
