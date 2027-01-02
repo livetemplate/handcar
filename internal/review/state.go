@@ -824,6 +824,12 @@ type HandcarState struct {
 	// (outline.go). It is for this visit, not a preference: a document opens to be
 	// read.
 	Outline bool `json:"outline" lvt:"persist"`
+	// Claims shows the document's claims instead (claims.go).
+	Claims      bool        `json:"claims" lvt:"persist"`
+	ClaimsKnown *ClaimsView `json:"claims_known"`
+	ClaimsSeen  string      `json:"claims_seen"`
+	ClaimBox    string      `json:"claim_box"`  // the claim that a comment is written on
+	HasReader   bool        `json:"has_reader"` // handcar can start a reader itself
 	// OutlineEditing: the outline shows as a list to edit (outlineedit.go).
 	OutlineEditing bool `json:"outline_editing" lvt:"persist"`
 	// OutlineSaid is the agent's line for each section of the open document, by

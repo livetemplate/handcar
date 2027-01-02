@@ -151,7 +151,11 @@ func (c *HandcarController) DismissFinding(state HandcarState, ctx *livetemplate
 	if path == "" {
 		path = state.SelectedFile
 	}
-	r, f, ok := state.findingIn(path, ctx.GetString("id"), ctx.GetInt("index"))
+	return c.dismissFinding(state, path, ctx.GetString("id"), ctx.GetInt("index"))
+}
+
+func (c *HandcarController) dismissFinding(state HandcarState, path, id string, idx int) (HandcarState, error) {
+	r, f, ok := state.findingIn(path, id, idx)
 	if !ok {
 		return state, nil // gone already (another tab, an edit)
 	}

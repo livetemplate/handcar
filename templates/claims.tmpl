@@ -1,0 +1,33 @@
+{{/* The Claims view (review/claims.go): the numbers and facts that a document rests
+     on, those with a problem first. A row's text is the document's own; what
+     handcar and the reader say of it stands under it. */}}
+{{define "claimsView"}}{{with $.ClaimsPanel}}<div class="claims" data-key="claims-{{$.SelectedFile}}">
+  <div class="outline-bar" role="status">
+    <span class="outline-bar-text">{{.Text}}</span>
+    {{- if $.CanListClaims}}{{if .CanList}}<button type="button" class="outline" lvt-on:click="listClaims">{{.ListLabel}}</button>{{end}}
+    {{- if .On}}<button type="button" class="outline" lvt-on:click="stopClaims" title="Later changes of the text start no reader. The list stays.">Stop</button>{{end}}{{end -}}
+  </div>
+  {{if .Bad}}<h2 class="claims-head">With a problem</h2>
+  <ol class="claims-list">{{range .Bad}}{{template "claimRow" .}}{{end}}</ol>{{end}}
+  {{if .Fine}}<details class="claims-rest" data-key="claims-rest{{if not .Bad}}-all{{end}}" lvt-ignore-attrs{{if not .Bad}} open{{end}}><summary>{{if .Bad}}The others{{else}}All{{end}} · {{len .Fine}}</summary>
+  <ol class="claims-list">{{range .Fine}}{{template "claimRow" .}}{{end}}</ol></details>{{end}}
+  {{if and .Read (eq .Count 0)}}<p class="empty"><small>The reader found no number and no fact that needs a source.</small></p>{{end}}
+  {{- /* The comment box is over the list, as that for a file is: a row can be long,
+         and on a phone the box would push it off the screen. */}}
+  {{if $.ClaimComposing}}<div class="fc-modal-backdrop" data-key="claim-backdrop" lvt-on:click="clearSelection" aria-hidden="true"></div>
+  <div class="fc-modal" data-key="claim-modal" role="dialog" aria-modal="true" aria-label="Comment on this claim">{{template "composer" $}}</div>{{end}}
+</div>{{end}}{{end}}
+{{define "claimRow"}}<li class="claim{{if .Composing}} is-composing{{end}}" data-key="claim-{{.Key}}">
+  <p class="claim-quote">{{.Quote}}</p>
+  {{if .Problems}}<p class="claim-marks">{{range .Problems}}<span class="outline-mark is-no">{{.}}</span> {{end}}{{if .Ignored}}<span class="ck-pill">ignored</span>{{end}}{{if .Queued}}<span class="ck-pill ck-open">Queued</span>{{end}}</p>{{end}}
+  {{with .Why}}<p class="claim-why">{{.}}</p>{{end}}
+  {{if .Other}}<p class="claim-other"><q>{{.Other}}</q>{{with .ElseIn}} <small>In: {{.}}</small>{{end}}</p>{{end}}
+  <p class="claim-facts">{{if .Changed}}<span class="toc-since" title="This sentence changed after the document was read">changed since</span> {{end}}{{with .Section}}<small>In: {{.}}</small>{{end}}{{if .Source}} <small>Source: {{.Source}}</small>{{else if not .Problems}} <small>Source: none named</small>{{end}}{{with .Compared}} <small>Compared with: {{.}}</small>{{end}}{{with .Date}} <small>Data from: {{.}}</small>{{end}}{{if .Comments}} <small>{{.Comments}} comment{{if ne .Comments 1}}s{{end}}</small>{{end}}</p>
+  {{if not .Gone}}<div class="claim-buttons">
+    <button type="button" class="outline" lvt-on:click="readClaim" data-claim="{{.Key}}">Show in the document</button>
+    {{- if .Else.Line}}<button type="button" class="outline" lvt-on:click="readClaim" data-claim="{{.Key}}" data-place="other">Show the other place</button>{{end}}
+    <button type="button" class="outline" lvt-on:click="commentOnClaim" data-claim="{{.Key}}">Comment</button>
+    {{- if and .Open (not .Queued)}}<button type="button" class="outline" lvt-on:click="queueClaim" data-claim="{{.Key}}">Queue</button>
+    <button type="button" class="outline secondary" lvt-on:click="ignoreClaim" data-claim="{{.Key}}" title="It is fine here: stop marking this one">Ignore</button>{{end}}
+  </div>{{end}}
+</li>{{end}}

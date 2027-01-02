@@ -264,6 +264,8 @@
 {{template "htmlView" $}}
   {{else if $.ShowOutlineEdit}}
 {{template "outlineEdit" $}}
+  {{else if $.ShowClaims}}
+{{template "claimsView" $}}
   {{else if $.ShowRenderedMarkdown}}
 {{template "outlineBar" $}}{{template "markdownView" $}}
   {{else if .Lines}}

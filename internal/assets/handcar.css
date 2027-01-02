@@ -3930,6 +3930,30 @@ main.viewer > .quiz { min-height: 100%; display: flex; flex-direction: column; }
 .md-view button.outline-row:not(#_):has(.outline-why) { flex-wrap: wrap; row-gap: .1rem; }
 .outline-row:has(.outline-why) .outline-lead { flex: 1 1 0; min-width: 12rem; }
 .outline-why { flex: 1 0 100%; color: var(--text-muted); font-size: .82rem; }
+/* The Claims view (review/claims.go). */
+.claims { max-width: 60rem; margin: 0 auto; padding: 0 1.8rem 2rem; }
+.claims .outline-bar { max-width: none; }
+.claims-head { margin: 1.1rem 0 .2rem; font-size: .95rem; }
+.claims-rest { margin-top: 1.1rem; }
+.claims-rest > summary { font-weight: 650; font-size: .95rem; }
+.claims-list { margin: 0; padding: 0; list-style: none; }
+.claim { margin: 0; padding: .7rem 0; border-bottom: 1px solid var(--pico-muted-border-color); list-style: none; }
+.claim p { margin: 0 0 .2rem; }
+.claim-quote { color: var(--text-strong); }
+.claim-quote::before { content: "“"; }
+.claim-quote::after { content: "”"; }
+.claim-marks { font-size: .75rem; }
+.claim-why { font-size: .9rem; }
+.claim-other { padding-left: .6rem; border-left: 3px solid var(--pr-del); font-size: .9rem; }
+.claim-facts { display: flex; flex-wrap: wrap; gap: 0 .9rem; color: var(--text-muted); }
+.claim :is(p, small, q) { min-width: 0; overflow-wrap: anywhere; }
+.claim-buttons { display: flex; flex-wrap: wrap; gap: .35rem; margin-top: .4rem; }
+.claim-buttons button:not(#_) { width: auto; min-height: 0; margin: 0; padding: .25rem .7rem; font-size: .82rem; }
+@media (max-width: 899px) {
+  .claims { padding: 0 1rem 1.5rem; }
+  .claims .outline-bar { margin-inline: 0; }
+  .claim-buttons button:not(#_) { min-height: 44px; min-width: 44px; }
+}
 /* The bar above the Outline, and the reviewer's outline to edit. */
 .outline-bar { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem .6rem; max-width: 60rem; margin: .8rem auto 0; padding: .6rem .9rem; border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent); border-radius: var(--radius-sm); font-size: .88rem; }
 .outline-bar-text { flex: 1 1 14rem; }

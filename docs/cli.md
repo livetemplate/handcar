@@ -287,6 +287,8 @@ handcar import    [--out <dir>] [--file <payload.json>]
   for the Outline view; writes `.handcar/outline.jsonl`. With `--answers <document>` it takes
   what a reader said of the reviewer's lines instead. The payload is in
   [skill/reference.md](../skill/reference.md#agent-subcommands).
+- `handcar claims --file <answer> --answers <document>` - send what a new reader said of a
+  document's claims, when handcar can start no reader itself (a `claims` request).
 - `handcar explain` - submit a walkthrough of the whole change: steps in reading
   order, each citing the lines it explains, which the reviewer follows on the
   Understand page; writes `.handcar/explain.jsonl`. handcar checks every cited
@@ -1662,6 +1664,7 @@ Alongside `comments.csv`, `.handcar/` holds a set of sidecar files. Those the
 | `outline.jsonl` | **agent** (`handcar outline`) | what each section of a document says, in one line; the later line for a section wins (durable, append-only) |
 | `outline-edits.json` | server | your outline of each document: the sections in your order, with your headings and lines, and when you sent it (durable) |
 | `outline-checks.json` | server, and `handcar outline --answers` | whether each section says your line for it: the answer, the reason and who read it, by the text that was read (durable) |
+| `claims.json` | server, and `handcar claims` | the claims of each document that you asked about: the rows, the text that was read, who read it, and whether to make the list again after a batch (durable) |
 | `first-seen.json` | server | the diff each walkthrough was first seen against, so the page can say it predates the latest edit (durable) |
 | `questions.jsonl` | **agent** (`handcar ask`) | question sets with options, deduped by set id, last write wins (durable, append-only) |
 | `question-answers.jsonl` | server | the reviewer's picks per question set (durable) |

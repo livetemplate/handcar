@@ -396,10 +396,10 @@ func run(repo, base, host string, explicitHost, explicitBase bool, port int, pub
 		defer close(stopWatch)
 		// A reader compares the reviewer's outline with the document (#353). Without
 		// Claude Code only the agent can start one.
-		if reader, ok := outlineReader(); ok {
-			controller.OutlineReader = reader
+		if reader, ok := documentReader(); ok {
+			controller.Reader = reader
 		}
-		defer inBackground(controller.RunOutlineChecks)()
+		defer inBackground(controller.RunReaders)()
 		go controller.WatchLLMStatus(stopWatch, review.LLMStatusPollInterval)
 	}
 	// Watch the checks rule folder in every mode, so editing a rule in your editor

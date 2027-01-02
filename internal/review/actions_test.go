@@ -17,7 +17,7 @@ import (
 // ownerOnly, and a guest's page shows none of them.
 var ownerActions = strings.Fields(`
 	AddOutlineItem CutOutlineItem EditOutline JoinOutlineItem MoveOutlineItem RequestOutline ResetOutline
-	RestoreOutlineItem SendOutline SetOutlineItem CheckOutline
+	RestoreOutlineItem SendOutline SetOutlineItem CheckOutline ListClaims StopClaims
 	Edit ToggleEditing AskUnlock UnlockAndPause ToggleSuggestAsIWrite UseDiskText DismissClash RestoreVersion
 	AddBenchmarkCase CopyCheckToUserFolder CreateBenchmark RunBenchmark CreateSkill DismissLearned
 	DismissPastReviews ReadPastReviews OpenPastReviews ToggleBootStore DismissSkillNotice	DismissSkillScope ForgetImport HideShortcut ShowShortcut ImportSkill LabelJudgment
@@ -34,7 +34,7 @@ var guestActions = strings.Fields(`
 	AnswerPick AnswerQuestion AnswerQuestionOther AnswerSend AnswerSkip AnswerSummaryOpen
 	ApproveAndEnd BenchmarksUpdated CancelNextStep CancelReply CancelUnlock ChangeQuestionAnswers
 	ChecksUpdated ClearFlash ClearSelection ClearSuggestionDecision CloseFiles CloseMoreMenu
-	ClosePreviewCard CloseQuestionOther CloseSearch CloseShare CloseTOC CommentsChanged CursorDown
+	ClosePreviewCard CloseQuestionOther CloseSearch CloseShare CloseTOC CommentOnClaim IgnoreClaim QueueClaim ReadClaim CommentsChanged CursorDown
 	CursorUp CycleScheme CycleTheme DeleteComment DiffSinceLook DiffVersion DismissAllFindings
 	DismissFinding DismissNav DismissResolveUndo DismissSinceLook DismissSiteRun DismissUndo
 	EditComment EndSession EndWalkthrough EnqueueComment EscapeKey ExitVersionView ExpandCheck

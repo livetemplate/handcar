@@ -107,7 +107,7 @@ func (c *HandcarController) ReportViewport(state HandcarState, ctx *livetemplate
 		}
 		return state, nil
 	}
-	if state.ShowOutline() { // the end of it on screen is not the document read
+	if state.ShowOutline() || state.ShowClaims() { // the end of it on screen is not the document read
 		state.ScrollToReadKey = ""
 		return state, nil
 	}
@@ -183,7 +183,7 @@ func (s HandcarState) HasReadFrontier() bool {
 // JumpToReadFrontier is the "resume reading" action: a one-shot scroll to the
 // furthest-read element, so the reviewer lands back where they left off.
 func (c *HandcarController) JumpToReadFrontier(state HandcarState, ctx *livetemplate.Context) (HandcarState, error) {
-	state.Outline = false
+	state.Outline, state.Claims = false, false
 	state.ScrollToReadKey = state.ReadFrontierKey()
 	return state, nil
 }

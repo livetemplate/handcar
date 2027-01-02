@@ -9,12 +9,22 @@ import (
 // ClearReader is a shell case that stands in for the Claude Code handcar starts
 // to read a draft: it finds every text clear. Asked whether a document says the
 // lines of an outline, it says "no" for a line with the word MISSING, until the
-// document has the words "NOT MISSING", and "yes" for the others. Other uses fall
-// through.
+// document has the words "NOT MISSING", and "yes" for the others. Of the claims of a
+// document it lists the lines with the words UNSOURCED, LONELY, DISAGREES and MEASURED.
+// Other uses fall through.
 const ClearReader = `case "$*" in
 *"--no-session-persistence"*)
 	task=$(cat)
 	check=$(printf '%s\n' "$task" | sed -n 's/^{"check": "\([0-9a-f]*\)".*/\1/p' | head -n1)
+	case "$task" in *'"skipped": ['*)
+		row() { sed -n "/^The document:\$/,/^The places with a number:\$/p" | sed -n "s/^\\(.*$1.*\\)\$/{\\\\\"quote\\\\\":\\\\\"\\1\\\\\",$2}/p"; }
+		rows=$({ printf '%s\n' "$task" | row UNSOURCED '\\"problems\\":[\\"no source\\"],\\"why\\":\\"Nobody says where it is from.\\"'
+			printf '%s\n' "$task" | row LONELY '\\"problems\\":[\\"no comparison\\"],\\"why\\":\\"Out of how many?\\"'
+			printf '%s\n' "$task" | row DISAGREES '\\"problems\\":[\\"disagrees\\"],\\"other\\":\\"There are 60 in all.\\",\\"why\\":\\"Another place says 60.\\"'
+			printf '%s\n' "$task" | row MEASURED '\\"source\\":\\"the test\\",\\"problems\\":[]'; } | paste -sd, -)
+		printf '%s\n' "{\"result\":\"{\\\"check\\\":\\\"$check\\\",\\\"rows\\\":[$rows]}\",\"is_error\":false,\"subtype\":\"success\"}"
+		exit 0 ;;
+	esac
 	if [ -n "$check" ]; then
 		no=MISSING
 		case "$task" in *"NOT MISSING"*) no=NOTHING-IS ;; esac

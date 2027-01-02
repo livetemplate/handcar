@@ -1212,7 +1212,7 @@ func (s HandcarState) FileLevelComments() []Comment {
 		if s.commentHiddenFromView(c) {
 			continue
 		}
-		if (c.Request == csv.RequestOutline || c.Request == csv.RequestOutlineCheck) && !slices.ContainsFunc(s.ThreadEntries, func(e ThreadEntry) bool { return e.TargetID == c.ID }) {
+		if (c.Request == csv.RequestOutline || c.Request == csv.RequestOutlineCheck || c.Request == csv.RequestClaims) && !slices.ContainsFunc(s.ThreadEntries, func(e ThreadEntry) bool { return e.TargetID == c.ID }) {
 			continue // the bar above the Outline says it, and the lines are the answer
 		}
 		if c.Request == csv.RequestRestructure && slices.ContainsFunc(s.Comments, func(o Comment) bool {
