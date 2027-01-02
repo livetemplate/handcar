@@ -22,7 +22,7 @@ The goal is in {{.GoalPath}} and the task in {{.InputPath}}.
 {{with .Guide}}
 {{.}}
 {{end}}{{with .SendRules}}
-The {{if .Small}}user{{else}}reviewer{{end}} approved these house rules for the change request. Follow them in
+The {{if $.Small}}user{{else}}reviewer{{end}} approved these house rules for the change request. Follow them in
 the title and the description:
 {{.}}
 {{end}}
