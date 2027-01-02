@@ -186,7 +186,7 @@ func annRow(e annEntry) AnnListRow {
 	case e.sugg != nil:
 		r.Label, r.Span, r.Text = "Suggestion", e.sugg.LineSpan(), firstLine(suggestionQueueBody(*e.sugg))
 		if e.Settled {
-			r.State = settledLabel(e.sugg.Withdrawn, "decided")
+			r.State = "decided"
 		}
 	case e.question != nil:
 		r.Label, r.Span = "Question", e.question.AnchorLabel()
@@ -194,7 +194,7 @@ func annRow(e annEntry) AnnListRow {
 			r.Text = firstLine(e.question.Steps[0].Prompt)
 		}
 		if e.Settled {
-			r.State = settledLabel(e.question.Withdrawn, "sent")
+			r.State = "sent"
 		}
 	case e.quiz != nil:
 		r.Label, r.Span, r.Text = "Quiz", "file", firstLine(e.quiz.Prompt)
@@ -202,19 +202,10 @@ func annRow(e annEntry) AnnListRow {
 			r.Span = e.quiz.AnchorLabel()
 		}
 		if e.Settled {
-			r.State = settledLabel(e.quiz.Withdrawn, "answered")
+			r.State = "answered"
 		}
 	}
 	return r
-}
-
-// settledLabel names a settled row's state: "withdrawn" when the agent took
-// it back, else the kind's own word.
-func settledLabel(withdrawn, own string) string {
-	if withdrawn != "" {
-		return "withdrawn"
-	}
-	return own
 }
 
 func firstLine(s string) string {

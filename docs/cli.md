@@ -421,11 +421,12 @@ handcar check     [--json] <file>...
   `outdated` when the text it points at is gone from the file on disk. `--all`
   includes withdrawn items; `--json` prints them as an array.
 - **`handcar withdraw`** — take back items you added that no longer fit, because
-  their text changed or the direction did. `--reason` is required: the reviewer
-  sees the item collapsed to one line with your reason, and can open it to read
-  what it said. It leaves your snapshot, and the reviewer's answers to it are kept.
+  their text changed or the direction did. The item leaves the reviewer's page, with nothing in its place. `--reason` is
+  required and stays in the file, for `handcar items --all`. It leaves your snapshot,
+  and the reviewer's answers to it are kept.
   Your own items only: a comment is the reviewer's, a learner's question is the
-  learner's, and an applied suggestion needs `handcar reverted` first. Every id is
+  learner's, and an applied suggestion needs `handcar reverted` first. A quiz question that the
+  reviewer answered wrong stays, so that they can take it again. Every id is
   checked before anything is written. Re-submitting a withdrawn id with new content
   brings it back; `--undo` brings it back as it was. Appends to
   `.handcar/withdrawn.jsonl`.

@@ -12,7 +12,9 @@ func sentenceLength(t *testing.T) *Rule {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return rule(t, string(data))
+	// The page's own prose has sentences of 26 to 35 words, which the check finds.
+	// Here the question is what is no prose, so the limit is the one of #298.
+	return rule(t, strings.Replace(string(data), "max: 25", "max: 35", 1))
 }
 
 // TestHTMLLayoutHasNoFalseLongSentences: #298. A Markdown page laid out in

@@ -5,7 +5,10 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
+
+	"github.com/livetemplate/handcar/internal/checks"
 )
 
 // withdrawStore is a store dir with csvPath inside; lines are appended to name.
@@ -118,17 +121,100 @@ func TestStream_FilesChangedOutdated(t *testing.T) {
 	}
 }
 
-func TestWithdrawn_WalkSkipsWithdrawnSteps(t *testing.T) {
-	st := HandcarState{Explanations: []Explanation{{ID: "ex", Steps: []Step{{ID: "a", Title: "A"}, {ID: "b", Title: "B", Withdrawn: "r"}}}}}
-	if got := st.walkSteps(); len(got) != 1 || got[0].ID != "a" {
-		t.Errorf("walkSteps = %+v, want only a", got)
+// The page gets nothing of what the agent withdrew (#447).
+func TestWithdrawn_LeavesThePage(t *testing.T) {
+	if got := withoutWithdrawnSuggestions([]Suggestion{{ID: "a", Withdrawn: "r"}, {ID: "b"}}); len(got) != 1 || got[0].ID != "b" {
+		t.Errorf("suggestions: %+v", got)
 	}
-	if len(st.Explanations[0].Steps) != 2 {
-		t.Error("walkSteps must not change the explanation's own steps")
+	quizzes := withoutWithdrawnQuizzes([]Quiz{
+		{ID: "one", File: "one", Questions: []Question{{ID: "a", Withdrawn: "r"}, {ID: "b"}}},
+		{ID: "each", File: "each", Questions: []Question{{ID: "a", Withdrawn: "r"}}},
+		{ID: "whole", File: "whole", Withdrawn: "r", Questions: []Question{{ID: "a", Withdrawn: "r"}}},
+	})
+	if len(quizzes) != 1 || len(quizzes[0].Questions) != 1 || quizzes[0].Questions[0].ID != "b" {
+		t.Errorf("quizzes: %+v", quizzes)
 	}
-	st.Explanations[0].Withdrawn = "r"
-	if got := st.walkSteps(); got != nil {
-		t.Errorf("a withdrawn walkthrough has no steps to walk, got %+v", got)
+	// A walkthrough: a step leaves. When the newest one leaves, the one that it had
+	// replaced does not come back.
+	old := Explanation{ID: "old", Steps: []Step{{ID: "s"}}}
+	if got := withoutWithdrawnExplanations([]Explanation{old, {ID: "new", Steps: []Step{{ID: "a"}, {ID: "b", Withdrawn: "r"}}}}); len(got) != 2 || len(got[1].Steps) != 1 {
+		t.Errorf("walkthroughs: %+v", got)
+	}
+	for _, newest := range []Explanation{{ID: "new", Withdrawn: "r", Steps: []Step{{ID: "a", Withdrawn: "r"}}}, {ID: "new", Steps: []Step{{ID: "a", Withdrawn: "r"}}}} {
+		if got := withoutWithdrawnExplanations([]Explanation{old, newest}); len(got) != 0 {
+			t.Errorf("the older walkthrough is back: %+v", got)
+		}
+	}
+	// A question set, and the one that it had replaced in the same thread.
+	step := []QuestionStep{{ID: "s", Options: []QuestionOption{{Label: "A"}}}}
+	sets := func() []QuestionSet {
+		return []QuestionSet{
+			{ID: "first", For: "c1", CreatedAt: "2026-01-01T00:00:00Z", Steps: step},
+			{ID: "second", For: "c1", CreatedAt: "2026-01-02T00:00:00Z", Steps: step, Withdrawn: "r"},
+			{ID: "other", For: "c2", CreatedAt: "2026-01-01T00:00:00Z", Steps: step},
+			{ID: "alone", CreatedAt: "2026-01-01T00:00:00Z", Steps: step},
+		}
+	}
+	ids := func(got []QuestionSet) string {
+		var out []string
+		for _, s := range got {
+			out = append(out, s.ID)
+		}
+		return strings.Join(out, " ")
+	}
+	if got := ids(withoutWithdrawnQuestions(sets(), nil, nil)); got != "other alone" {
+		t.Errorf("questions: %s", got)
+	}
+	sent := map[string]QuestionAnswer{questionAnswerKey("first", "s"): {SetID: "first", StepID: "s", Picked: []int{0}, Sent: true}}
+	if got := ids(withoutWithdrawnQuestions(sets(), sent, nil)); got != "first other alone" {
+		t.Errorf("an answer that the reviewer sent is gone: %s", got)
+	}
+	if got := ids(withoutWithdrawnQuestions(sets(), nil, map[string]bool{"c2": true})); got != "alone" {
+		t.Errorf("a question in the thread of a withdrawn item: %s", got)
+	}
+	// The newest quiz about a file is withdrawn: the older one stays hidden. One that
+	// still asks about the file changes nothing.
+	old2, was := Quiz{ID: "old", File: "f", Questions: []Question{{ID: "a"}}}, func(w string) Quiz {
+		return Quiz{ID: "new", File: "f", Questions: []Question{{ID: "a", Withdrawn: "r"}, {ID: "b", Withdrawn: w}}}
+	}
+	if got := withoutWithdrawnQuizzes([]Quiz{old2, was("r")}); len(got) != 0 {
+		t.Errorf("the older quiz is back: %+v", got)
+	}
+	if got := withoutWithdrawnQuizzes([]Quiz{old2, was("")}); len(got) != 2 {
+		t.Errorf("quizzes: %+v", got)
+	}
+	// A thread does not tell of a question that is gone.
+	st := HandcarState{Comments: []Comment{{ID: "c1", File: "f", FromLine: 1, ToLine: 1}}, ThreadEntries: []ThreadEntry{
+		{TargetID: "c1", Author: AuthorAgent, Body: "Asked: p", At: 1, Question: "q1"},
+		{TargetID: "c1", Author: AuthorAgent, Body: "Withdrew the question: r", At: 2, Question: "q1"},
+		{TargetID: "c1", Author: AuthorAgent, Body: "Done.", At: 3},
+	}}
+	if got := st.ThreadViews()["c1"]; len(got) != 1 || got[0].Body != "Done." {
+		t.Errorf("thread: %+v", got)
+	}
+}
+
+// A wrong answer can hold a push, so the reviewer must be able to take it again.
+func TestWithdraw_KeepsAWrongAnswer(t *testing.T) {
+	csvPath := filepath.Join(t.TempDir(), "comments.csv")
+	appendLine(t, QuizPath(csvPath), Quiz{ID: "z", File: "f", Questions: []Question{{ID: "a", Prompt: "p", Options: []string{"x", "y"}, Answer: 1}, {ID: "b", Prompt: "p", Options: []string{"x", "y"}, Answer: 1}}})
+	if err := saveQuizAnswers(filepath.Join(filepath.Dir(csvPath), QuizAnswersFileName), map[string]QuizAnswer{
+		answerKey("z", "a"): {QuizID: "z", QuestionID: "a", Choice: 0}, answerKey("z", "b"): {QuizID: "z", QuestionID: "b", Choice: 1}}); err != nil {
+		t.Fatal(err)
+	}
+	for id, refused := range map[string]bool{"z": true, "z:a": true, "z:b": false} {
+		if got, ok := ResolveWithdrawTarget(csvPath, id); !ok || (got.Refuse != "") != refused {
+			t.Errorf("%s: %+v, %v", id, got, ok)
+		}
+	}
+}
+
+func TestChecks_NotTwice(t *testing.T) {
+	long := checks.Finding{Line: 3, Message: "long"}
+	res := []checks.Result{{ID: "a", Status: checks.StatusFail, Findings: []checks.Finding{long}}, {ID: "b", Status: checks.StatusFail, Findings: []checks.Finding{long, {Line: 4, Message: "long"}}}}
+	got := withoutTwice(res, []checks.Result{{ID: "guide", Findings: []checks.Finding{long}}})
+	if len(got[0].Findings) != 0 || got[0].Status != checks.StatusPass || len(got[1].Findings) != 1 || got[1].Status != checks.StatusFail || len(res[0].Findings) != 1 {
+		t.Errorf("%+v\nfrom %+v", got, res)
 	}
 }
 

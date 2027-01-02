@@ -19,6 +19,7 @@ import (
 func (c *HandcarController) loadQuestions(state *HandcarState) {
 	state.QuestionsSeen = c.agentFileSeen(QuestionsPath(c.CSVPath))
 	loadQuestionState(c.CSVPath, state)
+	state.QuestionSets = withoutWithdrawnQuestions(state.QuestionSets, state.QuestionAnswers, withdrawnThreads(c.CSVPath))
 	c.placeQuestions(state)
 }
 
@@ -222,6 +223,10 @@ func (c *HandcarController) saveAnswer(state *HandcarState, set *QuestionSet, st
 		if next := nextUnanswered(*set, answers, step); next >= 0 {
 			state.QuestionView = withEntry(state.QuestionView, set.ID, next)
 		}
+	default:
+		// More options can follow. With no question picked, the card shows the
+		// first one without an answer, and this one just got its first.
+		state.QuestionView = withEntry(state.QuestionView, set.ID, step)
 	}
 	return nil
 }

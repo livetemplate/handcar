@@ -906,6 +906,16 @@ func (d Deps) cardsFor(ctx context.Context, r *Run, tree, decisions string) ([]B
 		if c.Agent || c.Rule == digestRule || c.promise() != "" {
 			continue // a promise is ruled on once, whatever else the work changes
 		}
+		// The card for work outside the plan's files is asked once, by design: its
+		// answer is about the run, not about one content. So its id and the key of
+		// its answer name no content. With one in the key alone, a change of the work
+		// asked it again under the id that the review had marked done, and hid it.
+		if c.Rule == scopeRule {
+			if r.answeredBefore(c.ID) {
+				r.BriefSettled[c.settled()] = true
+			}
+			continue
+		}
 		c.Seen = tree
 		if c.Around != "" {
 			c.Seen = c.Around
@@ -917,13 +927,20 @@ func (d Deps) cardsFor(ctx context.Context, r *Run, tree, decisions string) ([]B
 		// The question carries the content too, so an answer given for other
 		// content is no answer to it. No "-": the id stays in its family, and
 		// asking it closes the earlier card.
-		// The card for work outside the plan's files is asked once, by design:
-		// its answer is about the run, not about one content.
-		if c.Rule != scopeRule {
-			c.ID += "s" + c.Seen[:min(len(c.Seen), 12)]
-		}
+		c.ID += "s" + c.Seen[:min(len(c.Seen), 12)]
 	}
 	return cards, nil
+}
+
+// answeredBefore reports whether the reviewer let the card id stand in a run of
+// v0.56.0 or older, which kept that answer with the content: "<id>@<tree>".
+func (r *Run) answeredBefore(id string) bool {
+	for key := range r.BriefSettled {
+		if strings.HasPrefix(key, id+"@") {
+			return true
+		}
+	}
+	return false
 }
 
 // informs reports whether c only tells the reviewer something: the list of

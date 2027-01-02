@@ -674,7 +674,43 @@ func TestBuild_LeavesPlanFilesAsksOnce(t *testing.T) {
 	if c = scope(r); c == nil || c.ID != id {
 		t.Fatalf("the card changed its id, so it is asked again: %+v", c)
 	}
-	// Split: the work goes back with the files to take out.
+	// The work changes during the review, and the reviewer approves what the page shows: the answer is
+	// there, so nothing is left to judge on a card that the page no longer shows.
+	for _, c := range r.Brief {
+		s.reviews.cards[c.ID] = []string{briefFine}
+	}
+	work(t, r, "billing/tax.go", "package billing\n\nvar rate = 1\n")
+	s.approve()
+	out, r, _ := s.call(true)
+	if r.Stage == StageCodeReview || strings.Contains(out, "new lines for you to judge") || !r.BriefSettled[id] {
+		t.Fatalf("the answered card opens the review again: stage %q, settled %v\n%s", r.Stage, r.BriefSettled, out)
+	}
+}
+
+// An answer that v0.56.0 kept with the work's content still counts.
+func TestBrief_ScopeAnswerOfAnOlderRun(t *testing.T) {
+	r := &Run{BriefSettled: map[string]bool{"exec-page-brief-1-c@tree": true}}
+	if !r.answeredBefore("exec-page-brief-1-c") || r.answeredBefore("exec-page-brief-1") || r.answeredBefore("exec-page-brief-1-c2") {
+		t.Error("an older answer is not read by its card's id")
+	}
+}
+
+// Split: the work goes back with the files to take out.
+func TestBuild_LeavesPlanFilesSplit(t *testing.T) {
+	s, r := toBuild(t, buildGoal)
+	r.PlanPaths = planPaths("Change `login.go`.\n")
+	if err := s.store.Save(r); err != nil {
+		t.Fatal(err)
+	}
+	work(t, r, "done.txt", "ok\n")
+	work(t, r, "login.go", "package login\n")
+	work(t, r, "a.txt", "one\n"+strings.Repeat("more\n", 13))
+	_, r, _ = s.call(true)
+	i := slices.IndexFunc(r.Brief, func(c BriefCard) bool { return c.Rule == scopeRule })
+	if i < 0 {
+		t.Fatalf("no card: %+v", r.Brief)
+	}
+	id := r.Brief[i].ID
 	s.reviews.cards = map[string][]string{id: {"Split the rest into a follow-up"}}
 	s.approve()
 	out, r, _ := s.call(true)

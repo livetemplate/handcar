@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"hash/fnv"
 	"path/filepath"
-	"strings"
+	"slices"
 )
 
 // Withdrawals: the agent takes back an item it added — a suggestion, a quiz or
@@ -17,8 +17,8 @@ import (
 // line is pinned to the content it withdrew (Fingerprint), so re-submitting the
 // id with new content brings the item back; an Undo line brings it back as is.
 //
-// A withdrawn item stays in state, stamped with its reason (Withdrawn), so its
-// card collapses where it stood; everything that counts work skips it.
+// A loaded item that is withdrawn is stamped with its reason (Withdrawn). The page
+// leaves it out.
 
 // WithdrawnFileName is the agent-owned withdrawals file in a review's store.
 const WithdrawnFileName = "withdrawn.jsonl"
@@ -199,6 +199,8 @@ type WithdrawTarget struct {
 	Refuse string
 }
 
+const wrongAnswerStays = "the reviewer answered it wrong and can take it again: if the question itself is wrong, revise it under the same id"
+
 // ResolveWithdrawTarget finds the agent's item id names in the store whose
 // CSV is at csvPath. ok is false when no item of the agent's has that id.
 func ResolveWithdrawTarget(csvPath, id string) (t WithdrawTarget, ok bool) {
@@ -221,12 +223,25 @@ func ResolveWithdrawTarget(csvPath, id string) (t WithdrawTarget, ok bool) {
 		}
 	}
 	for _, q := range LoadQuizzes(csvPath) {
+		// A wrong answer can hold a push until the reviewer takes the quiz again. They
+		// can do that only while the page shows the question.
+		refuse := ""
+		wrong := func(qu Question) bool {
+			a, ok := LoadQuizAnswers(csvPath)[answerKey(q.ID, qu.ID)]
+			return ok && a.Choice != qu.Answer && qu.Withdrawn == ""
+		}
 		if q.ID == id {
-			return WithdrawTarget{Kind: TargetQuiz, Fingerprint: quizFingerprint(q)}, true
+			if slices.ContainsFunc(q.Questions, wrong) {
+				refuse = wrongAnswerStays
+			}
+			return WithdrawTarget{Kind: TargetQuiz, Fingerprint: quizFingerprint(q), Refuse: refuse}, true
 		}
 		for _, qu := range q.Questions {
 			if QuizThreadID(q.ID, qu.ID) == id {
-				return WithdrawTarget{Kind: TargetQuizQuestion, Fingerprint: questionFingerprint(qu)}, true
+				if wrong(qu) {
+					refuse = wrongAnswerStays
+				}
+				return WithdrawTarget{Kind: TargetQuizQuestion, Fingerprint: questionFingerprint(qu), Refuse: refuse}, true
 			}
 		}
 	}
@@ -243,72 +258,86 @@ func ResolveWithdrawTarget(csvPath, id string) (t WithdrawTarget, ok bool) {
 	return WithdrawTarget{}, false
 }
 
-// WithdrawnView is a withdrawn item as its collapsed line renders it: the
-// reason on the line, and what the item said behind Show.
-type WithdrawnView struct {
-	Key    string
-	Reason string
-	What   string // the kind, in the reviewer's words
-	Detail string
+// ---- what the page shows ----
+//
+// The page shows nothing of what the agent withdrew (#447): each of these takes the
+// withdrawn items out of what was loaded, before the page reads it. So the cards,
+// the lists and the counts all leave them out. `handcar items --all` reads the files.
+
+func withoutWithdrawnSuggestions(all []Suggestion) []Suggestion {
+	return slices.DeleteFunc(all, func(s Suggestion) bool { return s.Withdrawn != "" })
 }
 
-// WithdrawnView is the suggestion's collapsed line.
-func (s Suggestion) WithdrawnView() WithdrawnView {
-	detail := "Replace:\n" + s.OriginalText + "\nwith:\n" + s.ProposedText
-	if s.OriginalText == "" {
-		detail = "Insert:\n" + s.ProposedText
+// withoutWithdrawnQuizzes also drops what an older quiz asks about a file, when the
+// newest quiz about that file is withdrawn: a file shows its newest quiz, and the
+// older one does not come back.
+func withoutWithdrawnQuizzes(all []Quiz) []Quiz {
+	newest, live := map[string]int{}, map[string]bool{} // by file; live: the newest still asks about it
+	for i, q := range all {
+		for _, qu := range q.Questions {
+			f := q.fileOf(qu)
+			if at, ok := newest[f]; !ok || at != i {
+				newest[f], live[f] = i, false
+			}
+			live[f] = live[f] || qu.Withdrawn == ""
+		}
 	}
-	return WithdrawnView{Key: "sg-" + s.ID, Reason: s.Withdrawn, What: "suggestion", Detail: detail}
-}
-
-// WithdrawnView is the quiz question's collapsed line.
-func (it QuizItem) WithdrawnView() WithdrawnView {
-	return WithdrawnView{Key: "qz-" + it.ThreadID, Reason: it.Withdrawn, What: "quiz question", Detail: it.Prompt}
-}
-
-// WithdrawnView is the question set's collapsed line.
-func (s QuestionSet) WithdrawnView() WithdrawnView {
-	prompts := make([]string, len(s.Steps))
-	for i, st := range s.Steps {
-		prompts[i] = st.Prompt
+	for i, q := range all {
+		all[i].Questions = slices.DeleteFunc(q.Questions, func(qu Question) bool {
+			f := q.fileOf(qu)
+			return qu.Withdrawn != "" || newest[f] != i && !live[f]
+		})
 	}
-	return WithdrawnView{Key: "qs-" + s.ID, Reason: s.Withdrawn, What: "question", Detail: strings.Join(prompts, "\n")}
+	return slices.DeleteFunc(all, func(q Quiz) bool { return q.Withdrawn != "" || len(q.Questions) == 0 })
 }
 
-// WithdrawnView is the walkthrough's collapsed line.
-func (e Explanation) WithdrawnView() WithdrawnView {
-	titles := make([]string, 0, len(e.Steps)+1)
-	if e.Summary != "" {
-		titles = append(titles, e.Summary)
+// withoutWithdrawnQuestions also drops a set that waits for an answer in the thread of
+// a withdrawn item (threads), and one that a withdrawn set had replaced in its thread:
+// the agent does not ask the older one again by taking the newer one back. What the
+// reviewer sent stays, for the agent still acts on it.
+func withoutWithdrawnQuestions(all []QuestionSet, answers map[string]QuestionAnswer, threads map[string]bool) []QuestionSet {
+	var gone []QuestionSet
+	for _, s := range all {
+		if s.Withdrawn != "" {
+			gone = append(gone, s)
+		}
 	}
-	for i, st := range e.Steps {
-		titles = append(titles, fmt.Sprintf("%d. %s", i+1, st.Title))
-	}
-	return WithdrawnView{Key: "walk-" + e.ID, Reason: e.Withdrawn, What: "walkthrough", Detail: strings.Join(titles, "\n")}
+	return slices.DeleteFunc(all, func(s QuestionSet) bool {
+		return s.Withdrawn != "" || s.For != "" && !questionSetSent(s, answers) &&
+			(threads[s.For] || slices.ContainsFunc(gone, func(g QuestionSet) bool { return g.For == s.For && g.askedAt() > s.askedAt() }))
+	})
 }
 
-// WithdrawnWalkSteps is the collapsed lines of the walkthrough's withdrawn
-// steps, listed after the steps it still walks. Only while the Walkthrough tab
-// is on screen, like WalkSteps.
-func (s HandcarState) WithdrawnWalkSteps() []WithdrawnView {
-	e := s.CurrentExplanation()
-	if e == nil || e.Withdrawn != "" || !s.ShowUnderstand || s.UnderstandTabOn() != understandTabWalkthrough {
+// withdrawnThreads names the withdrawn items that can have a question in their thread:
+// suggestions and quiz questions.
+func withdrawnThreads(csvPath string) map[string]bool {
+	if len(loadWithdrawals(filepath.Dir(csvPath))) == 0 {
 		return nil
 	}
-	var out []WithdrawnView
-	for _, st := range e.Steps {
-		if st.Withdrawn != "" {
-			out = append(out, st.WithdrawnView())
+	out := map[string]bool{}
+	for _, s := range LoadSuggestions(csvPath) {
+		if s.Withdrawn != "" {
+			out[s.ID] = true
+		}
+	}
+	for _, q := range LoadQuizzes(csvPath) {
+		for _, qu := range q.Questions {
+			if qu.Withdrawn != "" {
+				out[QuizThreadID(q.ID, qu.ID)] = true
+			}
 		}
 	}
 	return out
 }
 
-// WithdrawnView is the walkthrough step's collapsed line.
-func (st Step) WithdrawnView() WithdrawnView {
-	detail := st.Title
-	if st.Body != "" {
-		detail += "\n" + st.Body
+// withoutWithdrawnExplanations is empty when the newest walkthrough is withdrawn: an
+// older one that it had replaced does not come back.
+func withoutWithdrawnExplanations(all []Explanation) []Explanation {
+	for i := range all {
+		all[i].Steps = slices.DeleteFunc(all[i].Steps, func(s Step) bool { return s.Withdrawn != "" })
 	}
-	return WithdrawnView{Key: "step-" + st.ID, Reason: st.Withdrawn, What: "step", Detail: detail}
+	if n := len(all); n > 0 && (all[n-1].Withdrawn != "" || len(all[n-1].Steps) == 0) {
+		return nil
+	}
+	return slices.DeleteFunc(all, func(e Explanation) bool { return e.Withdrawn != "" })
 }

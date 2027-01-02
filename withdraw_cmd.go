@@ -14,8 +14,8 @@ import (
 
 // runWithdraw implements `handcar withdraw [--out <dir>] --reason "…" <id>...`:
 // the agent takes back items it added that no longer fit: a suggestion, a quiz
-// or one question, a question set, a walkthrough or one step. Each collapses
-// to one line with the reason on the reviewer's page and leaves the snapshot.
+// or one question, a question set, a walkthrough or one step. Each
+// leaves the reviewer's page and the snapshot.
 // `--undo` brings an item back.
 //
 // Every id is checked before anything is written, so one bad id leaves the
@@ -23,7 +23,7 @@ import (
 func runWithdraw(args []string) error {
 	fs := flag.NewFlagSet("withdraw", flag.ContinueOnError)
 	out := fs.String("out", "", "this review's store: the STORE path printed at launch; defaults to the current directory")
-	reason := fs.String("reason", "", "why the item no longer fits, shown to the reviewer on its collapsed line (required)")
+	reason := fs.String("reason", "", "why the item no longer fits, kept for the record (required)")
 	undo := fs.Bool("undo", false, "bring the items back as they were")
 	fs.Usage = func() { fmt.Fprint(fs.Output(), withdrawUsage) }
 	if err := parseInterspersed(fs, args); err != nil {
@@ -91,11 +91,11 @@ func runWithdraw(args []string) error {
 		}
 		lines = append(lines, review.Withdrawal{ID: id, Kind: t.Kind, Reason: *reason, Fingerprint: t.Fingerprint, At: at})
 		// A set asked in a thread left "Asked: …" there; say it is gone, or the
-		// thread still waits on it.
+		// thread still waits on it. The page shows neither.
 		if t.Kind == review.TargetQuestionSet {
 			if t.For != "" {
 				replies = append(replies, review.ThreadEntry{TargetID: t.For, Author: review.AuthorAgent,
-					Body: "Withdrew the question: " + *reason, At: time.Now().UnixNano()})
+					Body: "Withdrew the question: " + *reason, At: time.Now().UnixNano(), Question: id})
 			}
 		}
 		fmt.Printf("withdrew %s (%s)\n", id, t.Kind)
@@ -130,8 +130,8 @@ func undoWithdraw(csvPath string, ids []string) error {
 const withdrawUsage = "Usage: handcar withdraw [--out <dir>] --reason \"…\" <id>...\n" +
 	"       handcar withdraw [--out <dir>] --undo <id>...\n\n" +
 	"  Take back items you added that no longer fit, because the text under them\n" +
-	"  changed or the direction did. The reviewer sees each one collapsed to a line\n" +
-	"  with your reason, and it leaves your snapshot. Ids, from `handcar items`:\n\n" +
+	"  changed or the direction did. Each one leaves the reviewer's page and\n" +
+	"  your snapshot, with nothing in its place. Ids, from `handcar items`:\n\n" +
 	"    <suggestion>               a suggestion (not one whose edit is applied:\n" +
 	"                               restore the text and run `handcar reverted` first)\n" +
 	"    <quiz> or <quiz>:<question> a whole quiz, or one question\n" +

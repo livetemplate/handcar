@@ -232,7 +232,7 @@ func relocateSuggestions(suggestions []Suggestion, file string, diff *gitdiff.Fi
 // in relocateSuggestionsSelected once the selected diff is loaded. Cheap and
 // safe to call from both Mount and the watcher fan-out (LLMStatusChanged).
 func (c *HandcarController) applySuggestions(state *HandcarState) {
-	sugs := loadSuggestions(c.suggestionsPath())
+	sugs := withoutWithdrawnSuggestions(loadSuggestions(c.suggestionsPath()))
 	for i := range sugs {
 		sugs[i].Anchor = CommentAnchor{Text: normJoinText(sugs[i].OriginalText)}
 		sugs[i].AnchorStatus = anchorOK

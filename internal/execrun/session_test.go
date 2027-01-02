@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"text/template/parse"
 	"time"
 
 	"github.com/livetemplate/handcar/internal/execrun/execruntest"
@@ -662,6 +663,61 @@ func TestPromptsRender(t *testing.T) {
 	for _, name := range []string{"review", "code-review", "paused"} {
 		if p := prompt(name, draftFill(map[string]string{"What": "w", "Output": "o", "Link": "l", "Store": "s", "Extra": "", "Reason": "r", "Cmd": "handcar", "Run": "r-1", "Dir": "d", "Copy": "", "GoalPath": "g", "DecisionsPath": "x", "HouseChecks": "", "CommitMsg": "", "GoesOn": "", "Merge": ""})); !strings.Contains(p, "`--since -1`") {
 			t.Errorf("%s does not say how to watch after a relaunch:\n%s", name, p)
+		}
+	}
+}
+
+// Inside {{with .X}}, "." is the text of X: a field read there panics, and only in a
+// run that has an X. So it must be $.Field.
+func TestPrompts_NoFieldInsideWith(t *testing.T) {
+	var look func(name string, n parse.Node, with bool)
+	look = func(name string, n parse.Node, with bool) {
+		switch n := n.(type) {
+		case *parse.ListNode:
+			if n != nil {
+				for _, c := range n.Nodes {
+					look(name, c, with)
+				}
+			}
+		case *parse.WithNode:
+			look(name, n.Pipe, with)
+			look(name, n.List, true)
+			look(name, n.ElseList, with)
+		case *parse.RangeNode:
+			look(name, n.Pipe, with)
+			look(name, n.List, false) // an element can have fields
+			look(name, n.ElseList, with)
+		case *parse.IfNode:
+			look(name, n.Pipe, with)
+			look(name, n.List, with)
+			look(name, n.ElseList, with)
+		case *parse.ActionNode:
+			look(name, n.Pipe, with)
+		case *parse.TemplateNode:
+			if n.Pipe != nil {
+				look(name, n.Pipe, with)
+			}
+		case *parse.PipeNode:
+			for _, c := range n.Cmds {
+				for _, a := range c.Args {
+					look(name, a, with)
+				}
+			}
+		case *parse.FieldNode:
+			if with {
+				t.Errorf("%s reads %s inside a with", name, n)
+			}
+		}
+	}
+	for _, tmpl := range prompts().Templates() {
+		if tmpl.Tree != nil {
+			look(tmpl.Name(), tmpl.Tree.Root, false)
+		}
+	}
+	for _, small := range []string{"", "yes"} {
+		p := prompt("commit", draftFill(map[string]string{"SendRules": "- Name the ticket.", "Guide": "g", "Merge": "m", "GoesOn": "", "Small": small}))
+		if who := map[string]string{"": "The reviewer approved", "yes": "The user approved"}[small]; !strings.Contains(p, who+" these house rules") || !strings.Contains(p, "- Name the ticket.") {
+			t.Errorf("small %q:\n%s", small, p)
 		}
 	}
 }

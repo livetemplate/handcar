@@ -275,7 +275,8 @@ func (c *HandcarController) AnswerAccept(state HandcarState, ctx *livetemplate.C
 		if err := c.saveAnswer(&state, set, step, exactly(QuestionAnswer{Picked: []int{*st.Recommended}}), true); err != nil {
 			return state, err
 		}
-	} else if next := nextUnanswered(*set, state.QuestionAnswers, step); next >= 0 {
+	}
+	if next := nextUnanswered(*set, state.QuestionAnswers, step); next >= 0 {
 		state.QuestionView = withEntry(state.QuestionView, set.ID, next)
 	}
 	return c.answerNext(state, set.ID)

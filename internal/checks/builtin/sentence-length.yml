@@ -1,10 +1,10 @@
 # Long sentences are harder to follow. Counts words per sentence.
 extends: occurrence
 name: Sentence length
-description: Sentences over 35 words.
-message: "This sentence is over 35 words; consider splitting it."
+description: Sentences over 25 words. Aim for an average of 15 to 20 words, with 25 as the soft maximum (GOV.UK, ASD-STE100) and 35 as the hard stop. Vary the length, keep one idea per sentence and put the subject and verb early.
+message: "This sentence has more than 25 words. First compress it: keep one idea, put the subject and verb early and cut words that carry no fact. Split it only if compressing doesn't bring it under 25 words, and keep how the facts relate."
 level: suggestion
 category: Readability
 scope: sentence
-max: 35
+max: 25
 token: '\b[\p{L}\p{N}''’-]+\b'
